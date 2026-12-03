@@ -56,6 +56,11 @@ TEST(BlockPoolTest, SampleBatchPoolBasic) {
 TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
     hantek::service::AcquisitionHistory history;
 
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 100000.0;
+    constexpr double FIXTURE_BLOCK_PERIOD_S = 0.01;
+    constexpr int FIXTURE_CHANNEL_COUNT = 8;
+    constexpr int FIXTURE_SAMPLES_PER_CHANNEL = 1000;
+    constexpr int MAX_QUERY_BLOCKS = 16;
     constexpr size_t test_budget = 512 * 1024;
     history.reset(test_budget);
 
@@ -70,10 +75,10 @@ TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
     for (uint64_t seq = 0; seq < num_blocks; ++seq) {
         hantek::core::SampleBatch b;
         b.sequence_id = seq;
-        b.sample_rate_hz = 100000.0;
-        b.timestamp_seconds = static_cast<double>(seq) * 0.01;
-        for (size_t ch = 0; ch < 8; ++ch) {
-            b.channels[ch].assign(1000, static_cast<float>(seq + ch));
+        b.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
+        b.timestamp_seconds = static_cast<double>(seq) * FIXTURE_BLOCK_PERIOD_S;
+        for (size_t ch = 0; ch < FIXTURE_CHANNEL_COUNT; ++ch) {
+            b.channels[ch].assign(FIXTURE_SAMPLES_PER_CHANNEL, static_cast<float>(seq + ch));
         }
         history.publish(b);
 
@@ -93,7 +98,7 @@ TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
 
     const uint64_t first_available = *final_status.first;
     const size_t available_count = static_cast<size_t>(*final_status.last - first_available + 1);
-    const size_t query_count = std::min<size_t>(available_count, 16);
+    const size_t query_count = std::min<size_t>(available_count, MAX_QUERY_BLOCKS);
 
     auto range = history.read_range(final_status.generation, first_available, query_count);
     ASSERT_TRUE(range.has_value());
@@ -107,11 +112,19 @@ TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
     auto span = history.read_continuous_channel_span(final_status.generation, first_available,
                                                      query_count, 0, continuous);
     EXPECT_TRUE(continuous);
-    EXPECT_EQ(span.size(), query_count * 1000);
+    EXPECT_EQ(span.size(), query_count * FIXTURE_SAMPLES_PER_CHANNEL);
 }
 
 TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
     hantek::service::AcquisitionHistory history;
+    constexpr int PUBLISHED_BLOCKS = 3000;
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 200000.0;
+    constexpr double FIXTURE_BLOCK_SPACING_S = 0.005;
+    constexpr int FIXTURE_CHANNEL_COUNT = 4;
+    constexpr int FIXTURE_SAMPLES_PER_CHANNEL = 500;
+    constexpr int PRODUCER_YIELD_INTERVAL_BLOCKS = 100;
+    constexpr int MAX_RANGE_READ_BLOCKS = 8;
+    constexpr int CONTIGUOUS_READ_BLOCKS = 2;
     constexpr size_t test_budget = 4 * 1024 * 1024;
     history.reset(test_budget);
 
@@ -120,17 +133,17 @@ TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
     std::atomic<uint64_t> read_success_count{0};
 
     std::thread producer([&] {
-        for (uint64_t seq = 0; seq < 3000; ++seq) {
+        for (uint64_t seq = 0; seq < PUBLISHED_BLOCKS; ++seq) {
             hantek::core::SampleBatch b;
             b.sequence_id = seq;
-            b.sample_rate_hz = 200000.0;
-            b.timestamp_seconds = static_cast<double>(seq) * 0.005;
-            for (size_t ch = 0; ch < 4; ++ch) {
-                b.channels[ch].assign(500, static_cast<float>(seq));
+            b.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
+            b.timestamp_seconds = static_cast<double>(seq) * FIXTURE_BLOCK_SPACING_S;
+            for (size_t ch = 0; ch < FIXTURE_CHANNEL_COUNT; ++ch) {
+                b.channels[ch].assign(FIXTURE_SAMPLES_PER_CHANNEL, static_cast<float>(seq));
             }
             history.publish(b);
             published_count.fetch_add(1, std::memory_order_relaxed);
-            if (seq % 100 == 0) {
+            if (seq % PRODUCER_YIELD_INTERVAL_BLOCKS == 0) {
                 std::this_thread::yield();
             }
         }
@@ -142,7 +155,7 @@ TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
             auto s = history.status();
             if (s.first && s.last && *s.last >= *s.first) {
                 uint64_t start = *s.first;
-                size_t count = std::min<size_t>(static_cast<size_t>(*s.last - start + 1), 8);
+                size_t count = std::min<size_t>(static_cast<size_t>(*s.last - start + 1), MAX_RANGE_READ_BLOCKS);
                 if (count > 0) {
                     auto r = history.read_range(s.generation, start, count);
                     if (r) {
@@ -158,9 +171,10 @@ TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
     std::thread consumer2([&] {
         while (!stop_flag.load(std::memory_order_relaxed)) {
             auto s = history.status();
-            if (s.last && *s.last > 2) {
+            if (s.last && *s.last > CONTIGUOUS_READ_BLOCKS) {
                 bool continuous = false;
-                auto data = history.read_continuous_channel_span(s.generation, *s.last - 2, 2, 0, continuous);
+                auto data = history.read_continuous_channel_span(
+                    s.generation, *s.last - CONTIGUOUS_READ_BLOCKS, CONTIGUOUS_READ_BLOCKS, 0, continuous);
                 if (!data.empty()) {
                     read_success_count.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -181,20 +195,26 @@ TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
 
 TEST(BlockPoolTest, HistorySpareCapacityDoesNotInflateBudget) {
     hantek::service::AcquisitionHistory history;
+    constexpr int WIDE_PHASE_BLOCKS = 64;
+    constexpr int END_SEQUENCE_EXCLUSIVE = 164;
+    constexpr int WIDE_CHANNELS = 8;
+    constexpr int WIDE_SAMPLES_PER_CHANNEL = 4000;
+    constexpr int NARROW_SAMPLES_PER_CHANNEL = 1000;
     constexpr size_t budget = 256 * 1024;
     history.reset(budget);
-    for (uint64_t seq = 0; seq < 64; ++seq) {
-        history.publish(history_block(seq, 8, 4000));
+    for (uint64_t seq = 0; seq < WIDE_PHASE_BLOCKS; ++seq) {
+        history.publish(history_block(seq, WIDE_CHANNELS, WIDE_SAMPLES_PER_CHANNEL));
     }
     const auto wide = history.status();
     EXPECT_GT(wide.evicted, 0U);
     EXPECT_LE(wide.retained_bytes, budget);
 
-    for (uint64_t seq = 64; seq < 164; ++seq) {
-        history.publish(history_block(seq, 1, 1000));
+    for (uint64_t seq = WIDE_PHASE_BLOCKS; seq < END_SEQUENCE_EXCLUSIVE; ++seq) {
+        history.publish(history_block(seq, 1, NARROW_SAMPLES_PER_CHANNEL));
     }
     const auto narrow = history.status();
-    const size_t narrow_bytes = sizeof(hantek::core::SampleBatch) + 1 + 1000 * sizeof(float);
+    const size_t narrow_bytes =
+        sizeof(hantek::core::SampleBatch) + 1 + NARROW_SAMPLES_PER_CHANNEL * sizeof(float);
     EXPECT_LE(narrow.bytes, budget);
     EXPECT_LE(narrow.retained_bytes, budget);
     EXPECT_GE(narrow.blocks, (budget / narrow_bytes) * 9 / 10);
@@ -244,34 +264,35 @@ TEST(BlockPoolTest, HistoryReaderOutlivesHistory) {
 
 TEST(BlockPoolTest, HistoryBudgetIncludesPinnedBlocks) {
     using hantek::service::AcquisitionHistory;
-    constexpr size_t budget = 1024 * 1024;
-    AcquisitionHistory history(budget);
+    constexpr size_t HISTORY_BUDGET_BYTES = 1024 * 1024;
+    constexpr int SAMPLES_PER_BLOCK = 250'000;
+    AcquisitionHistory history(HISTORY_BUDGET_BYTES);
     for (uint64_t seq = 0; seq < 3; ++seq) {
-        history.publish(history_block(seq, 1, 250'000));
+        history.publish(history_block(seq, 1, SAMPLES_PER_BLOCK));
         const auto status = history.status();
         EXPECT_EQ(status.blocks, 1U);
         EXPECT_EQ(status.last, seq);
         EXPECT_EQ(status.retained_bytes, status.bytes + status.spare_bytes);
-        EXPECT_LE(status.retained_bytes, budget);
+        EXPECT_LE(status.retained_bytes, HISTORY_BUDGET_BYTES);
     }
     auto held = history.share_range(history.generation(), 2, 1);
     ASSERT_TRUE(held.has_value());
     ASSERT_TRUE((*held)[0] != nullptr);
-    history.reset(budget);
+    history.reset(HISTORY_BUDGET_BYTES);
     const auto reset = history.status();
     EXPECT_EQ(reset.bytes, 0U);
     EXPECT_EQ(reset.spare_bytes, 0U);
     EXPECT_EQ(reset.retained_bytes, reset.detached_bytes);
     EXPECT_GE(reset.detached_bytes, 1'000'000U);
-    history.publish(history_block(3, 1, 250'000));
+    history.publish(history_block(3, 1, SAMPLES_PER_BLOCK));
     EXPECT_EQ(history.status().blocks, 0U);
     EXPECT_EQ(history.status().missed, 1U);
     held.reset();
     EXPECT_EQ(history.status().retained_bytes, 0U);
     EXPECT_EQ(history.status().detached_bytes, 0U);
-    history.publish(history_block(4, 1, 250'000));
+    history.publish(history_block(4, 1, SAMPLES_PER_BLOCK));
     EXPECT_EQ(history.status().last, 4U);
-    EXPECT_LE(history.status().retained_bytes, budget);
+    EXPECT_LE(history.status().retained_bytes, HISTORY_BUDGET_BYTES);
 }
 
 TEST(BlockPoolTest, HistoryRejectsStaleSequences) {
@@ -297,16 +318,19 @@ TEST(BlockPoolTest, HistoryRejectsStaleSequences) {
 }
 
 TEST(BlockPoolTest, HistoryRejectedPublishPreservesExistingWindow) {
-    constexpr size_t budget = 1024 * 1024;
-    hantek::service::AcquisitionHistory history(budget);
-    history.publish(history_block(0, 1, 150'000));
+    constexpr size_t HISTORY_BUDGET_BYTES = 1024 * 1024;
+    constexpr int PINNED_BLOCK_SAMPLES = 150'000;
+    constexpr int FOLLOWING_BLOCK_SAMPLES = 50'000;
+    constexpr int CANDIDATE_BLOCK_SAMPLES = 200'000;
+    hantek::service::AcquisitionHistory history(HISTORY_BUDGET_BYTES);
+    history.publish(history_block(0, 1, PINNED_BLOCK_SAMPLES));
     auto pinned = history.share_range(history.generation(), 0, 1);
     ASSERT_TRUE(pinned.has_value() && (*pinned)[0]);
-    history.publish(history_block(1, 1, 50'000));
+    history.publish(history_block(1, 1, FOLLOWING_BLOCK_SAMPLES));
     const auto before = history.status();
     EXPECT_EQ(before.blocks, 2U);
     EXPECT_EQ(before.missed, 0U);
-    history.publish(history_block(2, 1, 200'000));
+    history.publish(history_block(2, 1, CANDIDATE_BLOCK_SAMPLES));
     const auto rejected = history.status();
     EXPECT_EQ(rejected.missed, 1U);
     EXPECT_EQ(rejected.evicted, before.evicted);
@@ -314,11 +338,11 @@ TEST(BlockPoolTest, HistoryRejectedPublishPreservesExistingWindow) {
     EXPECT_EQ(rejected.last, before.last);
     EXPECT_EQ(rejected.blocks, before.blocks);
     pinned.reset();
-    history.publish(history_block(3, 1, 200'000));
+    history.publish(history_block(3, 1, CANDIDATE_BLOCK_SAMPLES));
     const auto accepted = history.status();
     EXPECT_EQ(accepted.last, 3U);
     EXPECT_EQ(accepted.missed, 1U);
-    EXPECT_LE(accepted.retained_bytes, budget);
+    EXPECT_LE(accepted.retained_bytes, HISTORY_BUDGET_BYTES);
 }
 
 TEST(BlockPoolTest, HistoryRequiresTemporalContinuity) {

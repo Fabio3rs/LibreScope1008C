@@ -35,10 +35,13 @@ std::string read_str(const std::filesystem::path& p) {
     return std::string((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
 }
 
+constexpr auto STATUS_TIMEOUT = std::chrono::seconds(6);
+
 template <typename Pred>
 api::ServiceStatus wait_status(hantek::test::RpcClient& peer,
                                 Pred pred,
-                                std::chrono::milliseconds timeout = std::chrono::seconds(6)) {
+                                std::chrono::milliseconds timeout = STATUS_TIMEOUT) {
+    constexpr auto STATUS_POLL_INTERVAL = std::chrono::milliseconds(40);
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true) {
         auto st = peer.call<api::GetStatus>();
@@ -54,7 +57,7 @@ api::ServiceStatus wait_status(hantek::test::RpcClient& peer,
                           << " error=" << st->error;
             return *st;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        std::this_thread::sleep_for(STATUS_POLL_INTERVAL);
     }
 }
 
@@ -100,7 +103,9 @@ void run_daemon_shutdown_case(bool fail) {
     usb.rate = 1;
     usb.storage = api::Storage::Raw;
     usb.mode = hantek::core::AcquisitionMode::Triggered;
-    usb.trigger = api::TriggerSettings{api::TriggerMode::Normal, api::TriggerEdge::Falling, 0, 0.0, 50};
+    constexpr int PRE_TRIGGER_PERCENT = 50;
+    usb.trigger = api::TriggerSettings{
+        api::TriggerMode::Normal, api::TriggerEdge::Falling, 0, 0.0, PRE_TRIGGER_PERCENT};
     auto configured = peer.call<api::Configure>(usb);
     ASSERT_TRUE(configured.has_value());
     EXPECT_EQ(configured->config.trigger->mode, api::TriggerMode::Normal);
@@ -144,8 +149,10 @@ void run_daemon_shutdown_case(bool fail) {
         EXPECT_NE(recorded, failed_file);
         EXPECT_TRUE(started->error.empty());
 
+        constexpr int REQUESTED_HISTORY_BLOCKS = 128;
+        constexpr int HISTORY_PAGE_POINTS = 4000;
         auto rec_st = wait_status(peer, [](const api::ServiceStatus& s) {
-            return s.state == api::State::Recording && s.history.blocks >= 128;
+            return s.state == api::State::Recording && s.history.blocks >= REQUESTED_HISTORY_BLOCKS;
         });
         EXPECT_EQ(rec_st.history.retained_bytes,
                   rec_st.history.bytes + rec_st.history.spare_bytes + rec_st.history.detached_bytes);
@@ -159,7 +166,8 @@ void run_daemon_shutdown_case(bool fail) {
         EXPECT_GT(blk->voltage_points, 0U);
 
         auto region = peer.call<api::GetHistoryRange>(
-            api::HistoryRangeRequest{hist->generation, *hist->first_sequence, 1, 128, 4000});
+            api::HistoryRangeRequest{hist->generation, *hist->first_sequence, 1,
+                                     REQUESTED_HISTORY_BLOCKS, HISTORY_PAGE_POINTS});
         ASSERT_TRUE(region.has_value());
         EXPECT_EQ(region->spans.size(), 128U);
 
@@ -168,9 +176,11 @@ void run_daemon_shutdown_case(bool fail) {
         rpc::Bytes pipeline;
         api::PreviewRequest analysis_req;
         analysis_req.analysis = true;
-        for (int i = 0; i < 96; ++i) {
+        constexpr int STALLED_PREVIEW_REQUESTS = 96;
+        constexpr int FIRST_PREVIEW_REQUEST_ID = 1000;
+        for (int i = 0; i < STALLED_PREVIEW_REQUESTS; ++i) {
             rpc::append_message(pipeline, rpc::MessageKind::Request, api::GetPreview::id,
-                                static_cast<uint32_t>(1000 + i), analysis_req);
+                                static_cast<uint32_t>(FIRST_PREVIEW_REQUEST_ID + i), analysis_req);
         }
         EXPECT_TRUE(stalled->write_raw(pipeline));
 
@@ -298,7 +308,8 @@ TEST(ServiceShutdownTest, DaemonRecoversFromFileSizeLimitIntoRotatedCapture) {
         .capture_output = false,
         .posix_pre_exec = []() {
             ::signal(SIGXFSZ, SIG_IGN);
-            struct rlimit rl{40000, 40000};
+            constexpr int MAX_CAPTURE_FILE_BYTES = 40000;
+            struct rlimit rl{MAX_CAPTURE_FILE_BYTES, MAX_CAPTURE_FILE_BYTES};
             ::setrlimit(RLIMIT_FSIZE, &rl);
         },
     });

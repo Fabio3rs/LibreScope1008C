@@ -50,9 +50,10 @@ TEST(ProtocolTest, ChannelCountAndOddRounding) {
         }
     }
 
-    constexpr std::array<double, 8> rates = {800000, 400000, 200000, 200000,
+    constexpr int CHANNEL_CASE_COUNT = 8;
+    constexpr std::array<double, CHANNEL_CASE_COUNT> rates = {800000, 400000, 200000, 200000,
                                              800000.0 / 6, 800000.0 / 6, 100000, 100000};
-    for (uint8_t channels = 1; channels <= 8; ++channels) {
+    for (uint8_t channels = 1; channels <= CHANNEL_CASE_COUNT; ++channels) {
         const double rate = triggered_channel_rate_hz(core::SampleRateCode::Rate_800kSa, channels);
         const double expected = rates[channels - 1];
         EXPECT_LE(std::abs(rate - expected), std::numeric_limits<double>::epsilon() * expected);
@@ -213,13 +214,14 @@ TEST(ProtocolTest, SparseTriggeredMaskAndSamples) {
 }
 
 TEST(ProtocolTest, TriggeredPairOrder) {
+    constexpr int ACTIVE_CHANNEL_INDEX = 6;
     const std::array<uint8_t, 10> raw{1, 0xF0, 2, 0, 3, 0, 4, 0, 5, 0};
     for (auto rate : core::selectable_sample_rates) {
         std::array<std::vector<core::RawSample>, 8> output;
-        deinterleave_triggered_samples(raw, std::array<uint8_t, 1>{6}, output, rate);
+        deinterleave_triggered_samples(raw, std::array<uint8_t, 1>{ACTIVE_CHANNEL_INDEX}, output, rate);
         const std::vector<core::RawSample> expected = rate < core::SampleRateCode::Rate_4kSa
             ? std::vector<core::RawSample>{2, 1, 4, 3, 5} : std::vector<core::RawSample>{1, 2, 3, 4, 5};
-        EXPECT_EQ(output[6], expected);
+        EXPECT_EQ(output[ACTIVE_CHANNEL_INDEX], expected);
     }
 }
 
@@ -248,19 +250,25 @@ TEST(ProtocolTest, DeinterleaveRollWithAuxWord) {
 namespace {
 
 void check_odd_continuous_rows(core::AcquisitionMode mode) {
+    constexpr int SPARSE_CHANNEL_COUNT = 3;
+    constexpr int ROW_SAMPLE_STRIDE_COUNTS = 10;
+    constexpr int ALIGNMENT_PAD_WORDS = 1;
+    constexpr int ROLL_AUX_WORDS = 1;
+    constexpr double ROLL_RATE_WORDS_PER_S = 4012.0;
+    constexpr double SCAN_RATE_WORDS_PER_S = 800.0;
     const bool roll = mode == core::AcquisitionMode::Roll;
     for (uint8_t count : {3, 5, 7}) {
         std::vector<uint8_t> active;
         for (uint8_t ch = 0; ch < count; ++ch) {
             active.push_back(ch);
         }
-        if (count == 3) {
+        if (count == SPARSE_CHANNEL_COUNT) {
             active = {0, 4, 7};
         }
         std::vector<uint8_t> bytes;
         for (uint8_t row : {0, 1}) {
             for (auto ch : active) {
-                bytes.insert(bytes.end(), {uint8_t(10 * row + ch), 0});
+                bytes.insert(bytes.end(), {uint8_t(ROW_SAMPLE_STRIDE_COUNTS * row + ch), 0});
             }
             bytes.insert(bytes.end(), {0xfe, 3});
             if (roll) {
@@ -271,9 +279,9 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
         deinterleave_continuous_samples(mode, bytes, active, out);
         for (auto ch : active) {
             EXPECT_EQ(out[ch], (std::vector<core::RawSample>{
-                                   ch, core::RawSample(10 + ch)}));
+                                   ch, core::RawSample(ROW_SAMPLE_STRIDE_COUNTS + ch)}));
         }
-        if (count == 3) {
+        if (count == SPARSE_CHANNEL_COUNT) {
             for (const uint8_t inactive : {1, 2, 3, 5, 6}) {
                 EXPECT_TRUE(out[inactive].empty());
             }
@@ -289,7 +297,9 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
             EXPECT_EQ(out[active[col]].size(), 2U);
         }
         const auto rate = roll ? core::SampleRateCode::Rate_4kSa : core::SampleRateCode::Rate_Roll;
-        const double expected = roll ? 4012.0 / (count + 2) : 800.0 / (count + 1);
+        const double expected = roll
+            ? ROLL_RATE_WORDS_PER_S / (count + ALIGNMENT_PAD_WORDS + ROLL_AUX_WORDS)
+            : SCAN_RATE_WORDS_PER_S / (count + ALIGNMENT_PAD_WORDS);
         EXPECT_EQ(continuous_channel_rate_hz(mode, rate, count), expected);
     }
 }
@@ -366,6 +376,7 @@ TEST(ProtocolTest, RollScanPacketEncodersAndDecoders) {
 }
 
 TEST(ProtocolTest, DigitalPatternPackets) {
+    constexpr int B8_PAYLOAD_POINTS = 62;
     for (const size_t count : {1, 62, 63, 64, 1440}) {
         std::vector<uint8_t> positions(count);
         for (size_t i = 0; i < count; ++i) {
@@ -375,7 +386,7 @@ TEST(ProtocolTest, DigitalPatternPackets) {
         ASSERT_TRUE(packets.has_value());
         EXPECT_EQ(packets->length[0], 0xBF);
         EXPECT_EQ((packets->length[1] | (unsigned(packets->length[2]) << 8)), count);
-        EXPECT_EQ(packets->chunks.size(), (count + 61) / 62);
+        EXPECT_EQ(packets->chunks.size(), (count + (B8_PAYLOAD_POINTS - 1)) / B8_PAYLOAD_POINTS);
 
         MockTransport mock;
         EXPECT_TRUE(mock.write_bulk(packets->length).has_value());
@@ -388,8 +399,8 @@ TEST(ProtocolTest, DigitalPatternPackets) {
             ASSERT_EQ(chunk.size(), 64U);
             EXPECT_EQ(chunk[0], 0xB8);
             EXPECT_EQ(chunk[1], index);
-            for (size_t i = 0; i < 62; ++i) {
-                const auto offset = (index - 1) * 62 + i;
+            for (size_t i = 0; i < B8_PAYLOAD_POINTS; ++i) {
+                const auto offset = (index - 1) * B8_PAYLOAD_POINTS + i;
                 EXPECT_EQ(chunk[i + 2], (offset < count ? positions[offset] : 0));
             }
         }
@@ -438,10 +449,13 @@ TEST(ProtocolTest, GeneratorTimePackets) {
 }
 
 TEST(ProtocolTest, GeneratorReadbackPackets) {
-    using Reply = std::array<uint8_t, 64>;
+    constexpr int BA_REPLY_BYTES = 64;
+    constexpr int BA_LENGTH_BYTES = 2;
+    constexpr int BA_FIRST_REPLY_POINTS = BA_REPLY_BYTES - BA_LENGTH_BYTES;
+    using Reply = std::array<uint8_t, BA_REPLY_BYTES>;
     for (const size_t count : {1, 62, 63, 126, 127, 1440}) {
-        const size_t first_count = std::min(count, size_t{62});
-        std::vector<Reply> replies(1 + (count - first_count + 63) / 64);
+        const size_t first_count = std::min(count, size_t{BA_FIRST_REPLY_POINTS});
+        std::vector<Reply> replies(1 + (count - first_count + (BA_REPLY_BYTES - 1)) / BA_REPLY_BYTES);
         for (auto &reply : replies) {
             reply.fill(0xEF);
         }
@@ -450,10 +464,11 @@ TEST(ProtocolTest, GeneratorReadbackPackets) {
         std::vector<uint8_t> expected;
         for (size_t i = 0; i < count; ++i) {
             const auto value = static_cast<uint8_t>(i);
-            if (i < 62) {
-                replies.front()[i + 2] = value;
+            if (i < BA_FIRST_REPLY_POINTS) {
+                replies.front()[i + BA_LENGTH_BYTES] = value;
             } else {
-                replies[1 + (i - 62) / 64][(i - 62) % 64] = value;
+                const auto continuation_offset = i - BA_FIRST_REPLY_POINTS;
+                replies[1 + continuation_offset / BA_REPLY_BYTES][continuation_offset % BA_REPLY_BYTES] = value;
             }
             expected.push_back(value);
         }

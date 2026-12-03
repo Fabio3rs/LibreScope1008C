@@ -17,7 +17,10 @@ using namespace hantek::dsp;
 using namespace hantek::test;
 
 TEST(BehaviorCorpusTest, DcConstantSignal) {
-    auto sig = SignalCorpusGenerator::generate_dc(2.5F, 1000, 100000.0);
+    constexpr float DC_V = 2.5F;
+    constexpr int CAPTURE_SAMPLES = 1000;
+    constexpr double SAMPLE_RATE_HZ = 100000.0;
+    auto sig = SignalCorpusGenerator::generate_dc(DC_V, CAPTURE_SAMPLES, SAMPLE_RATE_HZ);
 
     core::SampleBatch batch{};
     batch.sample_rate_hz = sig.sample_rate_hz;
@@ -37,7 +40,10 @@ TEST(BehaviorCorpusTest, DcConstantSignal) {
 }
 
 TEST(BehaviorCorpusTest, SineCoherent) {
-    auto sig = SignalCorpusGenerator::generate_sine(1000.0, 1.0, 0.0, 2000, 100000.0);
+    constexpr double TONE_HZ = 1000.0;
+    constexpr int CAPTURE_SAMPLES = 2000;
+    constexpr double SAMPLE_RATE_HZ = 100000.0;
+    auto sig = SignalCorpusGenerator::generate_sine(TONE_HZ, 1.0, 0.0, CAPTURE_SAMPLES, SAMPLE_RATE_HZ);
 
     core::SampleBatch batch{};
     batch.sample_rate_hz = sig.sample_rate_hz;
@@ -58,8 +64,11 @@ TEST(BehaviorCorpusTest, SineCoherent) {
 }
 
 TEST(BehaviorCorpusTest, RampMonotonic) {
+    constexpr float RAMP_ENDPOINT_V = 10.0F;
+    constexpr int CAPTURE_SAMPLES = 1000;
+    constexpr double SAMPLE_RATE_HZ = 100000.0;
     auto sig_inc = SignalCorpusGenerator::generate_ramp_increasing(
-        -10.0F, 10.0F, 1000, 100000.0);
+        -RAMP_ENDPOINT_V, RAMP_ENDPOINT_V, CAPTURE_SAMPLES, SAMPLE_RATE_HZ);
 
     core::SampleBatch batch_inc{};
     batch_inc.sample_rate_hz = sig_inc.sample_rate_hz;
@@ -74,7 +83,7 @@ TEST(BehaviorCorpusTest, RampMonotonic) {
     EXPECT_EQ(stats_inc.estimated_freq_hz, 0.0);
 
     auto sig_dec = SignalCorpusGenerator::generate_ramp_decreasing(
-        10.0F, -10.0F, 1000, 100000.0);
+        RAMP_ENDPOINT_V, -RAMP_ENDPOINT_V, CAPTURE_SAMPLES, SAMPLE_RATE_HZ);
     core::SampleBatch batch_dec{};
     batch_dec.sample_rate_hz = sig_dec.sample_rate_hz;
     batch_dec.channels[0] = sig_dec.volts;
@@ -87,7 +96,11 @@ TEST(BehaviorCorpusTest, RampMonotonic) {
 }
 
 TEST(BehaviorCorpusTest, PulseDutyCycles) {
-    auto sig20 = SignalCorpusGenerator::generate_pulse(1000.0, 5.0, 0.0, 20.0, 10, 100000.0);
+    constexpr double PULSE_HZ = 1000.0;
+    constexpr double HIGH_V = 5.0;
+    constexpr int PULSE_CYCLES = 10;
+    constexpr double SAMPLE_RATE_HZ = 100000.0;
+    auto sig20 = SignalCorpusGenerator::generate_pulse(PULSE_HZ, HIGH_V, 0.0, 20.0, PULSE_CYCLES, SAMPLE_RATE_HZ);
     auto meas20 = SignalProcessor::measure_pulse(sig20.volts, sig20.sample_rate_hz);
     ASSERT_TRUE(meas20.has_value());
     EXPECT_NEAR(meas20->duty_cycle_percent, 20.0F, 1.0F);
@@ -95,7 +108,7 @@ TEST(BehaviorCorpusTest, PulseDutyCycles) {
     EXPECT_NEAR(meas20->positive_width_sec, 0.0002F, 1e-5F);
     EXPECT_NEAR(meas20->negative_width_sec, 0.0008F, 1e-5F);
 
-    auto sig80 = SignalCorpusGenerator::generate_pulse(1000.0, 5.0, 0.0, 80.0, 10, 100000.0);
+    auto sig80 = SignalCorpusGenerator::generate_pulse(PULSE_HZ, HIGH_V, 0.0, 80.0, PULSE_CYCLES, SAMPLE_RATE_HZ);
     auto meas80 = SignalProcessor::measure_pulse(sig80.volts, sig80.sample_rate_hz);
     ASSERT_TRUE(meas80.has_value());
     EXPECT_NEAR(meas80->duty_cycle_percent, 80.0F, 1.0F);
@@ -104,7 +117,13 @@ TEST(BehaviorCorpusTest, PulseDutyCycles) {
 }
 
 TEST(BehaviorCorpusTest, ClippedSine) {
-    auto sig = SignalCorpusGenerator::generate_clipped_sine(1000.0, 5.0, 2.5, 2000, 100000.0);
+    constexpr double TONE_HZ = 1000.0;
+    constexpr double UNCLIPPED_PEAK_V = 5.0;
+    constexpr double CLIP_LIMIT_V = 2.5;
+    constexpr int CAPTURE_SAMPLES = 2000;
+    constexpr double SAMPLE_RATE_HZ = 100000.0;
+    auto sig = SignalCorpusGenerator::generate_clipped_sine(
+        TONE_HZ, UNCLIPPED_PEAK_V, CLIP_LIMIT_V, CAPTURE_SAMPLES, SAMPLE_RATE_HZ);
 
     core::SampleBatch batch{};
     batch.sample_rate_hz = sig.sample_rate_hz;
@@ -138,6 +157,9 @@ TEST(BehaviorCorpusTest, FewPointsAndIncomplete) {
 }
 
 TEST(BehaviorCorpusTest, VersionedVendorMeasurementInputs) {
+    constexpr float INPUT_VOLTS_PER_COUNT = 0.001F;
+    constexpr double EXPECTED_VOLTS_PER_COUNT = 0.001;
+    constexpr double FREQUENCY_RELATIVE_TOLERANCE = 0.001;
     std::ifstream corpus(::test::source_dir() / "docs/reverse-engineering/fixtures/vendor-meas-20261125.jsonl");
     ASSERT_TRUE(bool(corpus));
     for (const auto& input : vendor_measurements::cases()) {
@@ -151,20 +173,20 @@ TEST(BehaviorCorpusTest, VersionedVendorMeasurementInputs) {
         std::vector<float> volts;
         volts.reserve(input.data.size());
         for (auto count : input.data) {
-            volts.push_back(count * 0.001F);
+            volts.push_back(count * INPUT_VOLTS_PER_COUNT);
         }
         const auto stats = SignalProcessor::calculate_all_measurements(volts, input.sample_rate_hz);
         const auto extrema = SignalProcessor::pre_meas(input.data);
         ASSERT_TRUE(stats.valid);
         EXPECT_EQ(extrema.min_trough(), observed["expected_min"].number_value());
         EXPECT_EQ(extrema.max_peak(), observed["expected_max"].number_value());
-        EXPECT_NEAR(stats.min_volts, input.expected_min * 0.001, 1e-6);
-        EXPECT_NEAR(stats.max_volts, input.expected_max * 0.001, 1e-6);
-        EXPECT_NEAR(stats.mean_volts, observed["expected_mean"].number_value() * 0.001, 1e-6);
+        EXPECT_NEAR(stats.min_volts, input.expected_min * EXPECTED_VOLTS_PER_COUNT, 1e-6);
+        EXPECT_NEAR(stats.max_volts, input.expected_max * EXPECTED_VOLTS_PER_COUNT, 1e-6);
+        EXPECT_NEAR(stats.mean_volts, observed["expected_mean"].number_value() * EXPECTED_VOLTS_PER_COUNT, 1e-6);
         if (input.expected_frequency_hz > 0) {
             EXPECT_TRUE(stats.freq_valid);
             EXPECT_NEAR(stats.estimated_freq_hz, input.expected_frequency_hz,
-                        input.expected_frequency_hz * 0.001);
+                        input.expected_frequency_hz * FREQUENCY_RELATIVE_TOLERANCE);
         } else {
             EXPECT_FALSE(stats.freq_valid);
         }

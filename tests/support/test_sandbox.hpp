@@ -61,12 +61,14 @@ private:
     }
 
     static std::string next_id() {
+        constexpr int CLOCK_HEX_DIGITS = 8;
+        constexpr int COUNTER_HEX_DIGITS = 4;
         static std::atomic<unsigned long long> counter{0};
         const auto now = static_cast<unsigned long long>(
             std::chrono::steady_clock::now().time_since_epoch().count());
         std::ostringstream oss;
-        oss << std::hex << std::setw(8) << std::setfill('0') << (now & 0xFFFFFFFFULL)
-            << std::setw(4) << std::setfill('0') << (++counter & 0xFFFFULL);
+        oss << std::hex << std::setw(CLOCK_HEX_DIGITS) << std::setfill('0') << (now & 0xFFFFFFFFULL)
+            << std::setw(COUNTER_HEX_DIGITS) << std::setfill('0') << (++counter & 0xFFFFULL);
         return oss.str();
     }
 };

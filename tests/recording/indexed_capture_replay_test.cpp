@@ -67,6 +67,9 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH
 }
 
 void test_overview_extrema_across_payload_chunks() {
+    constexpr int LAST_SAMPLE_IN_FIRST_PAYLOAD_CHUNK = 16'383;
+    constexpr int FIRST_SAMPLE_IN_SECOND_PAYLOAD_CHUNK = 16'384;
+    constexpr int WINDOW_CACHE_BUDGET_BYTES = 4096;
     const auto path = IndexedCaptureReplayTest_temp_dir() / "chunked_overview.lsrec";
     constexpr uint8_t mask = 0x05;
     constexpr size_t points = 17'000;
@@ -75,8 +78,8 @@ void test_overview_extrema_across_payload_chunks() {
     auto batch = make_batch(0, points, mask);
     batch.channels[0].assign(points, 0.0F);
     batch.channels[2].assign(points, 4.0F);
-    batch.channels[0][16'383] = -8.0F;
-    batch.channels[0][16'384] = 19.0F;
+    batch.channels[0][LAST_SAMPLE_IN_FIRST_PAYLOAD_CHUNK] = -8.0F;
+    batch.channels[0][FIRST_SAMPLE_IN_SECOND_PAYLOAD_CHUNK] = 19.0F;
     batch.channels[0].back() = std::numeric_limits<float>::quiet_NaN();
     batch.channels[2].front() = -3.0F;
     batch.channels[2].back() = 27.0F;
@@ -91,9 +94,9 @@ void test_overview_extrema_across_payload_chunks() {
     EXPECT_TRUE(static_cast<bool>(std::isnan(entry.min_volts[1]) && std::isnan(entry.max_volts[1])));
     EXPECT_TRUE(static_cast<bool>(entry.min_volts[2] == -3.0F &&
                                   entry.max_volts[2] == 27.0F));
-    reader.set_cache_memory_limit(4096);
+    reader.set_cache_memory_limit(WINDOW_CACHE_BUDGET_BYTES);
     std::vector<CaptureWindowSpan> spans;
-    const auto window = reader.read_window(16'383, 2, 0, &spans, 0x01);
+    const auto window = reader.read_window(LAST_SAMPLE_IN_FIRST_PAYLOAD_CHUNK, 2, 0, &spans, 0x01);
     EXPECT_TRUE(static_cast<bool>(
         window && (window->channels[0] == std::vector<float>{-8.0F, 19.0F})));
     EXPECT_TRUE(static_cast<bool>(window->channels[2].empty()));
@@ -692,11 +695,12 @@ void test_lru_cache_hit_and_eviction() {
 }
 
 void test_cache_budget_includes_partial_scan() {
+    constexpr int SAMPLES_PER_BLOCK = 64;
     const auto path = IndexedCaptureReplayTest_temp_dir() / "cache_partial_scan.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts)));
-    auto first = make_batch(0, 64, 0x03);
-    auto second = make_batch(1, 64, 0x03);
+    auto first = make_batch(0, SAMPLES_PER_BLOCK, 0x03);
+    auto second = make_batch(1, SAMPLES_PER_BLOCK, 0x03);
     second.physical_scan_width = 2;
     second.trailing_adc_words = {42};
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(first)));
@@ -713,7 +717,7 @@ void test_cache_budget_includes_partial_scan() {
     const auto block = reader.read_block(1);
     EXPECT_TRUE(static_cast<bool>(block && block->trailing_adc_words == second.trailing_adc_words));
     const auto previous_hits = reader.cache_hits();
-    const auto window = reader.read_window(64, 64, 0);
+    const auto window = reader.read_window(SAMPLES_PER_BLOCK, SAMPLES_PER_BLOCK, 0);
     EXPECT_TRUE(static_cast<bool>(window && window->channels[0] == second.channels[0]));
     EXPECT_TRUE(static_cast<bool>(reader.cache_hits() == previous_hits));
     EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() == one_block_budget));
@@ -976,6 +980,8 @@ void test_multi_segment_session_navigation() {
     constexpr int SEGMENT_LIMIT_BYTES = 4 * 1024;
     constexpr int MIN_DISK_FREE_BYTES = 1024;
     constexpr int BLOCK_SAMPLES = 200;
+    constexpr int NEGATIVE_PEAK_BLOCK_INDEX = 11;
+    constexpr int LAST_PEAK_BLOCK_INDEX = 23;
     const std::filesystem::path base = IndexedCaptureReplayTest_temp_dir() / "test_multi_seg_nav.lsrec";
 
     RotationPolicy policy;
@@ -992,10 +998,10 @@ void test_multi_segment_session_navigation() {
         if (i == 0) {
             batch.channels[0][0] = 8.0F;
         }
-        if (i == 11) {
+        if (i == NEGATIVE_PEAK_BLOCK_INDEX) {
             batch.channels[0].back() = -9.0F;
         }
-        if (i == 23) {
+        if (i == LAST_PEAK_BLOCK_INDEX) {
             batch.channels[0].back() = 10.0F;
         }
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch).has_value()));
@@ -1043,6 +1049,7 @@ void test_multi_segment_session_navigation() {
 }
 
 void test_timestamp_seek_with_regression_across_word_boundary() {
+    constexpr int FIRST_BLOCK_SAMPLES = 16;
     const auto path = IndexedCaptureReplayTest_temp_dir() / "test_timestamp_regression.lsrec";
     safe_remove(path);
     constexpr uint64_t boundary = uint64_t{1} << 32;
@@ -1052,7 +1059,7 @@ void test_timestamp_seek_with_regression_across_word_boundary() {
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
     for (size_t block = 0; block < timestamps.size(); ++block) {
-        auto batch = make_batch(block, 16 + block, 0x01);
+        auto batch = make_batch(block, FIRST_BLOCK_SAMPLES + block, 0x01);
         batch.host_timestamp_ns = timestamps[block];
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch).has_value()));
     }

@@ -27,6 +27,9 @@ using namespace hantek;
 namespace {
 namespace {
 
+constexpr int DEFAULT_FIXTURE_POINTS = 2000;
+constexpr double DEFAULT_FIXTURE_RATE_HZ = 100'000.0;
+
 // The CSV is written in the "C" format; std::stod would follow the locale Qt applied.
 double first_column(const std::string& line) {
     double value = std::numeric_limits<double>::quiet_NaN();
@@ -38,7 +41,13 @@ double first_column(const std::string& line) {
     return value;
 }
 
-storage::WaveformExportData make_sample_data(size_t n_points = 2000, double sample_rate = 100'000.0) {
+storage::WaveformExportData make_sample_data(size_t n_points = DEFAULT_FIXTURE_POINTS,
+                                            double sample_rate = DEFAULT_FIXTURE_RATE_HZ) {
+    constexpr double SINE_AMPLITUDE_V = 2.5;
+    constexpr double SINE_FREQUENCY_HZ = 1000.0;
+    constexpr double SQUARE_FREQUENCY_HZ = 500.0;
+    constexpr double SQUARE_DUTY_FRACTION = 0.5;
+    constexpr float SQUARE_HIGH_V = 3.3F;
     storage::WaveformExportData d;
     d.sample_rate_hz = sample_rate;
     d.timebase_s_per_div = 0.001;
@@ -59,7 +68,7 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
 
     for (size_t i = 0; i < n_points; ++i) {
         double t = static_cast<double>(i) / sample_rate;
-        d.channels[0].samples[i] = static_cast<float>(2.5 * std::sin(2.0 * M_PI * 1000.0 * t));
+        d.channels[0].samples[i] = static_cast<float>(SINE_AMPLITUDE_V * std::sin(2.0 * M_PI * SINE_FREQUENCY_HZ * t));
     }
     d.channels[0].stats.valid = true;
     d.channels[0].stats.vpp_volts = 5.0F;
@@ -94,8 +103,8 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
 
     for (size_t i = 0; i < n_points; ++i) {
         double t = static_cast<double>(i) / sample_rate;
-        double phase = std::fmod(t * 500.0, 1.0);
-        d.channels[1].samples[i] = (phase < 0.5) ? 3.3F : 0.0F;
+        double phase = std::fmod(t * SQUARE_FREQUENCY_HZ, 1.0);
+        d.channels[1].samples[i] = (phase < SQUARE_DUTY_FRACTION) ? SQUARE_HIGH_V : 0.0F;
     }
     d.channels[1].stats.valid = true;
     d.channels[1].stats.vpp_volts = 3.3F;
@@ -168,6 +177,11 @@ void test_report_measurements_follow_selection() {
 }
 
 void test_report_plot_breaks_at_gap() {
+    constexpr int TRACE_SAMPLES = 300;
+    constexpr int GAP_START_INDEX = 100;
+    constexpr int GAP_END_INDEX = 200;
+    constexpr int SCAN_TOP_PX = 60;
+    constexpr int SCAN_BOTTOM_EXCLUSIVE_PX = 340;
     storage::WaveformExportData data;
     for (auto &channel : data.channels) {
         channel.active = false;
@@ -175,15 +189,15 @@ void test_report_plot_breaks_at_gap() {
     auto& channel = data.channels[0];
     channel.active = true;
     channel.color = "#FF0000";
-    channel.samples.assign(300, 1.0F);
-    std::fill(channel.samples.begin() + 100, channel.samples.begin() + 200,
+    channel.samples.assign(TRACE_SAMPLES, 1.0F);
+    std::fill(channel.samples.begin() + GAP_START_INDEX, channel.samples.begin() + GAP_END_INDEX,
               std::numeric_limits<float>::quiet_NaN());
     storage::ReportOptions options;
     options.chart_width = 600;
     options.chart_height = 400;
     const auto image = storage::ReportGenerator::render_waveform_image(data, options);
     const auto has_red = [&](int left, int right) {
-        for (int y = 60; y < 340; ++y) {
+        for (int y = SCAN_TOP_PX; y < SCAN_BOTTOM_EXCLUSIVE_PX; ++y) {
             for (int x = left; x < right; ++x) {
                 const auto color = image.pixelColor(x, y);
                 if (color.red() > 180 && color.green() < 70 &&
@@ -295,6 +309,12 @@ void test_long_signals_min_max_decimation() {
 void test_multiple_channels_and_reference() {
     std::cout << "[TEST] test_multiple_channels_and_reference..." << std::endl;
 
+    constexpr int PLOT_LEFT_MARGIN_PX = 60;
+    constexpr int PLOT_RIGHT_MARGIN_PX = 30;
+    constexpr int PLOT_TOP_MARGIN_PX = 40;
+    constexpr int PLOT_BOTTOM_MARGIN_PX = 50;
+    constexpr int PLOT_BORDER_INSET_PX = 4;
+    constexpr int MIDPOINT_EXCLUSION_PX = 8;
     auto data = make_sample_data();
     data.source = core::SignalSource::RecordingReplay;
     data.gap_before = true;
@@ -305,7 +325,7 @@ void test_multiple_channels_and_reference() {
         data.channels[ch].volt_div = 2.0;
         data.channels[ch].offset_volts = static_cast<double>(ch - 4);
         data.channels[ch].color = "#FF9100";
-        data.channels[ch].samples.resize(2000, static_cast<float>(ch));
+        data.channels[ch].samples.resize(DEFAULT_FIXTURE_POINTS, static_cast<float>(ch));
     }
 
     // Adicionar curva de referência REF
@@ -314,7 +334,7 @@ void test_multiple_channels_and_reference() {
     ref.volt_div = 1.0;
     ref.offset_volts = 0.0;
     ref.unit = "V";
-    ref.samples.resize(2000, 1.25F);
+    ref.samples.resize(DEFAULT_FIXTURE_POINTS, 1.25F);
     data.reference_trace = ref;
     data.reference_sample_rate_hz = data.sample_rate_hz;
 
@@ -330,14 +350,16 @@ void test_multiple_channels_and_reference() {
     const auto aligned = storage::ReportGenerator::render_waveform_image(data, opt);
     int left_reference_pixels = 0, right_reference_pixels = 0;
     constexpr QRgb reference_color = qRgb(0x7F, 0x56, 0xD9);
-    const int midpoint = (60 + aligned.width() - 30) / 2;
-    for (int y = 44; y < aligned.height() - 54; ++y) {
-        for (int x = 64; x < aligned.width() - 34; ++x) {
+    const int midpoint = (PLOT_LEFT_MARGIN_PX + aligned.width() - PLOT_RIGHT_MARGIN_PX) / 2;
+    for (int y = PLOT_TOP_MARGIN_PX + PLOT_BORDER_INSET_PX;
+         y < aligned.height() - (PLOT_BOTTOM_MARGIN_PX + PLOT_BORDER_INSET_PX); ++y) {
+        for (int x = PLOT_LEFT_MARGIN_PX + PLOT_BORDER_INSET_PX;
+             x < aligned.width() - (PLOT_RIGHT_MARGIN_PX + PLOT_BORDER_INSET_PX); ++x) {
             if (aligned.pixel(x, y) == reference_color) {
-                if (x < midpoint - 8) {
+                if (x < midpoint - MIDPOINT_EXCLUSION_PX) {
                     ++left_reference_pixels;
                 }
-                if (x > midpoint + 8) {
+                if (x > midpoint + MIDPOINT_EXCLUSION_PX) {
                     ++right_reference_pixels;
                 }
             }
@@ -446,7 +468,11 @@ void test_pdf_report_generation() {
 void test_data_table_exports() {
     std::cout << "[TEST] test_data_table_exports..." << std::endl;
 
-    auto data = make_sample_data(1000, 100'000.0);
+    constexpr int TABLE_SAMPLES = 1000;
+    constexpr double CROP_START_S = 0.002003;
+    constexpr double CROP_END_S = 0.005005;
+    constexpr double FAST_TABLE_RATE_HZ = 2'400'000.0;
+    auto data = make_sample_data(TABLE_SAMPLES, DEFAULT_FIXTURE_RATE_HZ);
     std::string test_dir = "test_export_tables";
     std::filesystem::create_directories(test_dir);
 
@@ -481,7 +507,7 @@ void test_data_table_exports() {
     // 3. Recorte de região temporal (start_time e end_time)
     std::string crop_path = test_dir + "/cropped.csv";
     // Limites entre amostras a 100 kSa/s.
-    auto crop_res = storage::ReportGenerator::export_data_table(crop_path, data, "csv", 0.002003, 0.005005);
+    auto crop_res = storage::ReportGenerator::export_data_table(crop_path, data, "csv", CROP_START_S, CROP_END_S);
     assert(crop_res.has_value());
 
     std::ifstream crop_in(crop_path);
@@ -514,7 +540,7 @@ void test_data_table_exports() {
     assert(line.back() == ',' && line.find(",,") == std::string::npos);
     gaps.close();
 
-    data.sample_rate_hz = 2'400'000.0;
+    data.sample_rate_hz = FAST_TABLE_RATE_HZ;
     const auto fast_path = test_dir + "/fast.csv";
     assert(storage::ReportGenerator::export_data_table(fast_path, data, "csv"));
     std::ifstream fast(fast_path);

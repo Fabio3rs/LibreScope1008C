@@ -46,7 +46,12 @@ TEST(RpcContractsTest, StatusRoundTrip) {
 }
 
 TEST(RpcContractsTest, PreviewViewMatchesOwningFrame) {
-    std::vector<float> display{1, 2, 3}, analysis(4000, 0.5F);
+    constexpr int ANALYSIS_WINDOW_SAMPLES = 4000;
+    constexpr int FIRST_ANALYSIS_CHUNK_SAMPLES = 1000;
+    constexpr int SAMPLE_WIRE_BYTES = 4;
+    constexpr int POSITION_WIRE_BYTES = 4;
+    constexpr int PREVIEW_METADATA_BUDGET_BYTES = 1024;
+    std::vector<float> display{1, 2, 3}, analysis(ANALYSIS_WINDOW_SAMPLES, 0.5F);
     std::vector<std::uint32_t> positions{0, 10, 20};
     PreviewFrame owning;
     PreviewFrameView view;
@@ -58,12 +63,14 @@ TEST(RpcContractsTest, PreviewViewMatchesOwningFrame) {
     owning.channels[1].display = display;
     owning.channels[1].positions = positions;
     owning.channels[1].analysis = analysis;
-    owning.channels[1].source_points = 4000;
-    owning.channels[1].measurement = ChannelMeasurement{4000, core::PhysicalUnit::Volts, -1, 1, 0, 0.7, 2, 100};
+    owning.channels[1].source_points = ANALYSIS_WINDOW_SAMPLES;
+    owning.channels[1].measurement =
+        ChannelMeasurement{ANALYSIS_WINDOW_SAMPLES, core::PhysicalUnit::Volts, -1, 1, 0, 0.7, 2, 100};
     view.channels[1].display = {display};
     view.channels[1].positions = {positions};
-    view.channels[1].analysis.chunks = {std::span(analysis).first(1000), std::span(analysis).subspan(1000)};
-    view.channels[1].source_points = 4000;
+    view.channels[1].analysis.chunks = {std::span(analysis).first(FIRST_ANALYSIS_CHUNK_SAMPLES),
+                                        std::span(analysis).subspan(FIRST_ANALYSIS_CHUNK_SAMPLES)};
+    view.channels[1].source_points = ANALYSIS_WINDOW_SAMPLES;
     view.channels[1].measurement = owning.channels[1].measurement;
     const auto bytes = rpc::encode(view);
     EXPECT_EQ(bytes, rpc::encode(owning));
@@ -72,21 +79,23 @@ TEST(RpcContractsTest, PreviewViewMatchesOwningFrame) {
     EXPECT_EQ(decoded.channels[1].positions, positions);
     EXPECT_TRUE(decoded.channels[0].display.empty());
     EXPECT_FALSE(decoded.channels[0].measurement.has_value());
-    EXPECT_LT(bytes.size(), (display.size() + analysis.size()) * 4 + positions.size() * 4 + 1024);
+    EXPECT_LT(bytes.size(), (display.size() + analysis.size()) * SAMPLE_WIRE_BYTES +
+                                positions.size() * POSITION_WIRE_BYTES + PREVIEW_METADATA_BUDGET_BYTES);
 }
 
 TEST(RpcContractsTest, HistoryRangeRoundTrip) {
+    constexpr int AVAILABLE_PAGE_SEQUENCE = 9;
     HistoryRange range;
     range.generation = 3;
     range.page_points = 2;
     HistoryPage page;
-    page.sequence = 9;
+    page.sequence = AVAILABLE_PAGE_SEQUENCE;
     page.analysis = {1.5F, 2.5F};
     page.raw16 = {0x0FFF, 1};
     page.session_id = "abc";
     page.trigger_sample_index = 12;
     range.spans = {HistorySpan{8, SpanAvailability::NotRetained, SpanBoundary::RangeStart, std::nullopt},
-                   HistorySpan{9, SpanAvailability::Available, SpanBoundary::UnavailableBefore, page}};
+                   HistorySpan{AVAILABLE_PAGE_SEQUENCE, SpanAvailability::Available, SpanBoundary::UnavailableBefore, page}};
     const auto decoded = rpc::decode<HistoryRange>(rpc::encode(range));
     ASSERT_EQ(decoded.spans.size(), 2U);
     EXPECT_FALSE(decoded.spans[0].page.has_value());

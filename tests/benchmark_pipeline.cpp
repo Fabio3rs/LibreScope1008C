@@ -583,6 +583,7 @@ int main(int argc, char** argv) {
         auto deep_b = generate_synthetic_signal(DEEP_INPUT_SAMPLES);
 
         // Math A - B (50k Sa)
+        const auto math_standard_result = results.size();
         {
             const size_t iterations = 100;
             std::vector<double> times_us;
@@ -623,6 +624,7 @@ int main(int argc, char** argv) {
         }
 
         // Math A - B Deep Window (250k Sa)
+        const auto math_deep_result = results.size();
         {
             const size_t iterations = 50;
             std::vector<double> times_us;
@@ -643,6 +645,7 @@ int main(int argc, char** argv) {
         }
 
         // X-Y Lissajous com Deskew Temporal (50k points)
+        const auto xy_standard_result = results.size();
         {
             const size_t iterations = 100;
             std::vector<double> times_us;
@@ -679,9 +682,9 @@ int main(int argc, char** argv) {
             }
             results.push_back(BenchmarkStats::compute("X-Y Lissajous Deep Window (250k points)", times_us));
         }
-        std::cout << "OK (Math 50k: " << results[results.size() - 5].median_us
-                  << " us, Math 250k: " << results[results.size() - 3].median_us
-                  << " us, X-Y 50k: " << results[results.size() - 2].median_us
+        std::cout << "OK (Math 50k: " << results[math_standard_result].median_us
+                  << " us, Math 250k: " << results[math_deep_result].median_us
+                  << " us, X-Y 50k: " << results[xy_standard_result].median_us
                   << " us, X-Y 250k: " << results.back().median_us << " us)\n";
     }
 
@@ -860,32 +863,40 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // Tabela Sumária de Resultados
     // -------------------------------------------------------------------------
+    constexpr int OPERATION_COLUMN_WIDTH = 72;
+    constexpr int LATENCY_COLUMN_WIDTH = 12;
+    constexpr int THROUGHPUT_COLUMN_WIDTH = 14;
+    constexpr int SUMMARY_SEPARATOR_WIDTH = 124;
+    constexpr int THROUGHPUT_TEXT_CHARS = 5;
+    constexpr int SAMPLE_RATE_TEXT_CHARS = 6;
+    constexpr int LATENCY_TEXT_CHARS = 6;
+    constexpr int STDDEV_TEXT_CHARS = 5;
     std::cout << "========================================================================================================================\n"
               << std::left
-              << std::setw(72) << "Operacao de Pipeline"
-              << std::setw(12) << "Mediana"
-              << std::setw(12) << "P95"
-              << std::setw(12) << "P99"
-              << std::setw(12) << "Desv. Pad."
-              << std::setw(14) << "Vazao"
+              << std::setw(OPERATION_COLUMN_WIDTH) << "Operacao de Pipeline"
+              << std::setw(LATENCY_COLUMN_WIDTH) << "Mediana"
+              << std::setw(LATENCY_COLUMN_WIDTH) << "P95"
+              << std::setw(LATENCY_COLUMN_WIDTH) << "P99"
+              << std::setw(LATENCY_COLUMN_WIDTH) << "Desv. Pad."
+              << std::setw(THROUGHPUT_COLUMN_WIDTH) << "Vazao"
               << "\n"
-              << std::string(124, '-') << "\n";
+              << std::string(SUMMARY_SEPARATOR_WIDTH, '-') << "\n";
 
     for (const auto& s : results) {
         std::string rate_str = "-";
         if (s.throughput_mbs > 0.0) {
-            rate_str = std::to_string(s.throughput_mbs).substr(0, 5) + " MiB/s";
+            rate_str = std::to_string(s.throughput_mbs).substr(0, THROUGHPUT_TEXT_CHARS) + " MiB/s";
         } else if (s.rate_ksas > 0.0) {
-            rate_str = std::to_string(s.rate_ksas).substr(0, 6) + " kSa/s";
+            rate_str = std::to_string(s.rate_ksas).substr(0, SAMPLE_RATE_TEXT_CHARS) + " kSa/s";
         }
 
         std::cout << std::left
-                  << std::setw(72) << s.name
-                  << std::setw(12) << (std::to_string(s.median_us).substr(0, 6) + " us")
-                  << std::setw(12) << (std::to_string(s.p95_us).substr(0, 6) + " us")
-                  << std::setw(12) << (std::to_string(s.p99_us).substr(0, 6) + " us")
-                  << std::setw(12) << (std::to_string(s.stddev_us).substr(0, 5) + " us")
-                  << std::setw(14) << rate_str
+                  << std::setw(OPERATION_COLUMN_WIDTH) << s.name
+                  << std::setw(LATENCY_COLUMN_WIDTH) << (std::to_string(s.median_us).substr(0, LATENCY_TEXT_CHARS) + " us")
+                  << std::setw(LATENCY_COLUMN_WIDTH) << (std::to_string(s.p95_us).substr(0, LATENCY_TEXT_CHARS) + " us")
+                  << std::setw(LATENCY_COLUMN_WIDTH) << (std::to_string(s.p99_us).substr(0, LATENCY_TEXT_CHARS) + " us")
+                  << std::setw(LATENCY_COLUMN_WIDTH) << (std::to_string(s.stddev_us).substr(0, STDDEV_TEXT_CHARS) + " us")
+                  << std::setw(THROUGHPUT_COLUMN_WIDTH) << rate_str
                   << "\n";
     }
     std::cout << "========================================================================================================================\n\n";

@@ -41,6 +41,11 @@ constexpr int FIXTURE_BLOCK_HEADER_BYTES = 36;
 constexpr int FIXTURE_HEADER_CRC_PREFIX_BYTES = 60;
 constexpr int FIXTURE_CHANNEL_COUNT = 4;
 constexpr int FIXTURE_SAMPLES_PER_CHANNEL = 100;
+constexpr int FIXTURE_CHANNEL_MASK = 0x0F;
+constexpr double CAPTURE_AGGREGATE_RATE_HZ = 100'000.0;
+constexpr double CAPTURE_CHANNEL_RATE_HZ = 25'000.0;
+constexpr auto FIXTURE_FIRST_HOST_TIMESTAMP_NS = 1000000000ULL;
+constexpr auto FIXTURE_HOST_BLOCK_SPACING_NS = 10000000ULL;
 constexpr size_t FIXTURE_FLOAT_BLOCK_BYTES =
     FIXTURE_BLOCK_HEADER_BYTES + FIXTURE_CHANNEL_COUNT * FIXTURE_SAMPLES_PER_CHANNEL * sizeof(float);
 
@@ -106,24 +111,27 @@ void test_trailer_structure_and_crc() {
 
     EXPECT_TRUE(static_cast<bool>(is_valid_trailer(tr)));
 
-    // Corrompe 1 bit
+    // Replace the closure reason without updating the CRC.
     tr.closure_reason = 999;
     EXPECT_TRUE(static_cast<bool>(!is_valid_trailer(tr)));
 }
 
 // 2. Gravação completa com trailer verificável
 void test_complete_recording_with_trailer() {
+    constexpr int COMPLETE_BLOCK_SAMPLES_PER_CHANNEL = 200;
     std::filesystem::path path = LsrecIntegrityTest_temp_dir() / "temp_test_complete.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
-    auto wr_res = writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts, 25'000.0, 0);
+    auto wr_res = writer.open(path, CAPTURE_AGGREGATE_RATE_HZ, FIXTURE_CHANNEL_MASK,
+                              SampleStorageFormat::Float32_Volts, CAPTURE_CHANNEL_RATE_HZ, 0);
     EXPECT_TRUE(static_cast<bool>(wr_res.has_value()));
     writer.enable_completion_trailer(true);
 
     const size_t num_blocks = 5;
     for (size_t i = 0; i < num_blocks; ++i) {
-        auto batch = make_test_batch(i, 1000000000ULL + i * 10000000ULL, 200, 25'000.0);
+        auto batch = make_test_batch(i, FIXTURE_FIRST_HOST_TIMESTAMP_NS + i * FIXTURE_HOST_BLOCK_SPACING_NS,
+                                     COMPLETE_BLOCK_SAMPLES_PER_CHANNEL, CAPTURE_CHANNEL_RATE_HZ);
         auto w_res = writer.write_batch(batch);
         EXPECT_TRUE(static_cast<bool>(w_res.has_value()));
     }
@@ -156,16 +164,19 @@ void test_complete_recording_with_trailer() {
 
 // 3. Gravação interrompida terminando exatamente na borda de um bloco (ausência de conclusão identificável)
 void test_interrupted_recoverable_at_block_boundary() {
+    constexpr int INTERRUPTED_BLOCK_SAMPLES_PER_CHANNEL = 150;
     std::filesystem::path path = LsrecIntegrityTest_temp_dir() / "temp_test_unclosed.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
-    auto wr_res = writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts, 25'000.0, 0);
+    auto wr_res = writer.open(path, CAPTURE_AGGREGATE_RATE_HZ, FIXTURE_CHANNEL_MASK,
+                              SampleStorageFormat::Float32_Volts, CAPTURE_CHANNEL_RATE_HZ, 0);
     EXPECT_TRUE(static_cast<bool>(wr_res.has_value()));
     writer.enable_completion_trailer(false);
 
     for (size_t i = 0; i < 4; ++i) {
-        auto batch = make_test_batch(i, 1000000000ULL + i * 10000000ULL, 150, 25'000.0);
+        auto batch = make_test_batch(i, FIXTURE_FIRST_HOST_TIMESTAMP_NS + i * FIXTURE_HOST_BLOCK_SPACING_NS,
+                                     INTERRUPTED_BLOCK_SAMPLES_PER_CHANNEL, CAPTURE_CHANNEL_RATE_HZ);
         auto w_res = writer.write_batch(batch);
         EXPECT_TRUE(static_cast<bool>(w_res.has_value()));
     }
@@ -197,11 +208,13 @@ void test_corrupted_payload_detection() {
     safe_remove(path);
 
     CaptureWriter writer;
-    EXPECT_TRUE(static_cast<bool>(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value()));
+    EXPECT_TRUE(static_cast<bool>(writer.open(path, CAPTURE_AGGREGATE_RATE_HZ, FIXTURE_CHANNEL_MASK,
+                                             SampleStorageFormat::Float32_Volts).has_value()));
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(
+            i, FIXTURE_FIRST_HOST_TIMESTAMP_NS + i * FIXTURE_HOST_BLOCK_SPACING_NS)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
@@ -223,15 +236,19 @@ void test_corrupted_payload_detection() {
 
 // 5. Detecção de inversão / adulteração temporal (timestamp inconsistente)
 void test_timestamp_inversion_detection() {
+    constexpr auto FIRST_TIMESTAMP_BEFORE_MUTATION_NS = 2000000000ULL;
+    constexpr auto REVERSED_TIMESTAMP_NS = 1000000000ULL;
     std::filesystem::path path = LsrecIntegrityTest_temp_dir() / "temp_test_bad_timestamp.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
-    EXPECT_TRUE(static_cast<bool>(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value()));
+    EXPECT_TRUE(static_cast<bool>(writer.open(path, CAPTURE_AGGREGATE_RATE_HZ, FIXTURE_CHANNEL_MASK,
+                                             SampleStorageFormat::Float32_Volts).has_value()));
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 2000000000ULL + i * 10000000ULL)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(
+            i, FIRST_TIMESTAMP_BEFORE_MUTATION_NS + i * FIXTURE_HOST_BLOCK_SPACING_NS)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
@@ -240,7 +257,7 @@ void test_timestamp_inversion_detection() {
     BlockHeader block{};
     constexpr size_t block_offset = FIXTURE_FILE_HEADER_BYTES + FIXTURE_FLOAT_BLOCK_BYTES;
     std::memcpy(&block, bytes.data() + block_offset, sizeof(block));
-    block.timestamp_ns = 1000000000ULL;
+    block.timestamp_ns = REVERSED_TIMESTAMP_NS;
     // Exercise timestamp ordering independently of block checksum validation.
     const auto payload = std::span(bytes).subspan(block_offset + sizeof(block), block.payload_bytes);
     block.block_crc32 = Crc32::calculate(payload, block_crc_seed(CAPTURE_FORMAT_VERSION_3, block));
@@ -262,21 +279,24 @@ void test_timestamp_inversion_detection() {
 
 // 6. Detecção de bloco truncado no meio
 void test_truncated_block_detection() {
+    constexpr int MISSING_FILE_TAIL_BYTES = 100;
     std::filesystem::path path = LsrecIntegrityTest_temp_dir() / "temp_test_trunc.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
-    EXPECT_TRUE(static_cast<bool>(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value()));
+    EXPECT_TRUE(static_cast<bool>(writer.open(path, CAPTURE_AGGREGATE_RATE_HZ, FIXTURE_CHANNEL_MASK,
+                                             SampleStorageFormat::Float32_Volts).has_value()));
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(
+            i, FIXTURE_FIRST_HOST_TIMESTAMP_NS + i * FIXTURE_HOST_BLOCK_SPACING_NS)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
     auto bytes = read_entire_file(path);
     // Trunca 100 bytes do final
-    bytes.resize(bytes.size() - 100);
+    bytes.resize(bytes.size() - MISSING_FILE_TAIL_BYTES);
     write_entire_file(path, bytes);
 
     CaptureReader reader;
@@ -294,11 +314,13 @@ void test_removed_blocks_detection() {
     safe_remove(path);
 
     CaptureWriter writer;
-    EXPECT_TRUE(static_cast<bool>(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value()));
+    EXPECT_TRUE(static_cast<bool>(writer.open(path, CAPTURE_AGGREGATE_RATE_HZ, FIXTURE_CHANNEL_MASK,
+                                             SampleStorageFormat::Float32_Volts).has_value()));
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 4; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(
+            i, FIXTURE_FIRST_HOST_TIMESTAMP_NS + i * FIXTURE_HOST_BLOCK_SPACING_NS)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
@@ -666,11 +688,17 @@ void test_recovery_does_not_publish_empty_output() {
 }
 
 void test_crc32_unaligned_and_incremental() {
-    std::array<uint8_t, 128> bytes{};
+    constexpr int INPUT_BUFFER_BYTES = 128;
+    constexpr int TESTED_LEADING_OFFSETS = 8;
+    constexpr int MAX_TESTED_PAYLOAD_BYTES = 64;
+    constexpr uint32_t LCG_MULTIPLIER = 1664525U;
+    constexpr uint32_t LCG_INCREMENT = 1013904223U;
+    constexpr int LCG_HIGH_BYTE_SHIFT_BITS = 24;
+    std::array<uint8_t, INPUT_BUFFER_BYTES> bytes{};
     uint32_t random = 1;
     for (auto& byte : bytes) {
-        random = random * 1664525U + 1013904223U;
-        byte = static_cast<uint8_t>(random >> 24);
+        random = random * LCG_MULTIPLIER + LCG_INCREMENT;
+        byte = static_cast<uint8_t>(random >> LCG_HIGH_BYTE_SHIFT_BITS);
     }
     const auto reference = [](std::span<const uint8_t> data, uint32_t crc) {
         for (uint8_t byte : data) {
@@ -681,8 +709,8 @@ void test_crc32_unaligned_and_incremental() {
         }
         return ~crc;
     };
-    for (size_t offset = 0; offset < 8; ++offset) {
-        for (size_t size = 0; size <= 64; ++size) {
+    for (size_t offset = 0; offset < TESTED_LEADING_OFFSETS; ++offset) {
+        for (size_t size = 0; size <= MAX_TESTED_PAYLOAD_BYTES; ++size) {
             const auto data = std::span(bytes).subspan(offset, size);
             constexpr uint32_t seed = 0x12345678U;
             const auto expected = reference(data, seed);

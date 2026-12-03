@@ -49,6 +49,7 @@ std::expected<RpcClient, std::string> RpcClient::connect(
     const std::filesystem::path& runtime_dir,
     std::string_view endpoint,
     std::chrono::milliseconds timeout) {
+    constexpr auto CONNECT_RETRY_INTERVAL = std::chrono::milliseconds(30);
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true) {
 #ifdef _WIN32
@@ -85,7 +86,7 @@ std::expected<RpcClient, std::string> RpcClient::connect(
             return std::unexpected("connect(" + sock_path.string() + ") timed out");
         }
 #endif
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::this_thread::sleep_for(CONNECT_RETRY_INTERVAL);
     }
 }
 
@@ -176,10 +177,11 @@ bool RpcClient::write_raw(std::span<const std::uint8_t> bytes) {
 }
 
 std::expected<RpcClient::RawFrame, std::string> RpcClient::read_next_frame() {
+    constexpr int READ_BUFFER_BYTES = 16384;
     if (!impl_) {
         return std::unexpected("RPC client not connected");
     }
-    std::array<std::uint8_t, 16384> buf{};
+    std::array<std::uint8_t, READ_BUFFER_BYTES> buf{};
     while (true) {
         if (auto next = impl_->assembler.next()) {
             RawFrame rf;

@@ -41,11 +41,13 @@ struct ManagedDaemon {
     }
 
     std::expected<hantek::test::RpcClient, std::string> connect(
-        std::chrono::milliseconds timeout = std::chrono::seconds(8)) {
+        std::chrono::milliseconds timeout = hantek::test::RpcClient::DEFAULT_CONNECT_TIMEOUT) {
         return hantek::test::RpcClient::connect(sandbox.ipc(), name, timeout);
     }
 
-    int stop(std::chrono::milliseconds timeout = std::chrono::seconds(8)) {
+    static constexpr auto STOP_TIMEOUT = std::chrono::seconds(8);
+
+    int stop(std::chrono::milliseconds timeout = STOP_TIMEOUT) {
         if (!proc.is_running()) {
             return proc.wait(timeout).exit_code;
         }
@@ -61,10 +63,13 @@ struct ManagedDaemon {
     }
 };
 
+constexpr auto STATUS_TIMEOUT = std::chrono::seconds(8);
+
 template <typename Pred>
 api::ServiceStatus wait_status(hantek::test::RpcClient& client,
                                 Pred pred,
-                                std::chrono::milliseconds timeout = std::chrono::seconds(8)) {
+                                std::chrono::milliseconds timeout = STATUS_TIMEOUT) {
+    constexpr auto STATUS_POLL_INTERVAL = std::chrono::milliseconds(30);
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true) {
         auto res = client.call<api::GetStatus>();
@@ -80,11 +85,17 @@ api::ServiceStatus wait_status(hantek::test::RpcClient& client,
                           << static_cast<int>(res->state) << " error=" << res->error;
             return *res;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::this_thread::sleep_for(STATUS_POLL_INTERVAL);
     }
 }
 
 TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
+    constexpr float ROLL_TONE_HZ = 500.0F;
+    constexpr float TRIGGERED_TONE_HZ = 2000.0F;
+    constexpr int INITIAL_RECORDING_BLOCKS = 8;
+    constexpr int CONTINUED_RECORDING_BLOCKS = 16;
+    constexpr double FREQUENCY_RELATIVE_TOLERANCE = 0.05;
+    constexpr auto PREVIEW_POLL_INTERVAL = std::chrono::milliseconds(50);
     hantek::test::TestSandbox box_a("multi_a");
     hantek::test::TestSandbox box_b("multi_b");
     const std::string name_a = box_a.endpoint("a");
@@ -106,7 +117,7 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     cfg_a.rate = 3;
     cfg_a.mode = hantek::core::AcquisitionMode::Roll;
     cfg_a.storage = api::Storage::Volts;
-    cfg_a.sim_ch1_hz = 500.0F;
+    cfg_a.sim_ch1_hz = ROLL_TONE_HZ;
 
     api::AcquisitionConfig cfg_b;
     cfg_b.device = api::Device::Sim;
@@ -114,7 +125,7 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     cfg_b.rate = 2;
     cfg_b.mode = hantek::core::AcquisitionMode::Triggered;
     cfg_b.storage = api::Storage::Volts;
-    cfg_b.sim_ch1_hz = 2000.0F;
+    cfg_b.sim_ch1_hz = TRIGGERED_TONE_HZ;
 
     auto ra = ca->call<api::Configure>(cfg_a);
     auto rb = cb->call<api::Configure>(cfg_b);
@@ -131,10 +142,10 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     EXPECT_NE(file_a, file_b);
 
     wait_status(*ca, [](const api::ServiceStatus& s) {
-        return s.state == api::State::Recording && s.blocks >= 8;
+        return s.state == api::State::Recording && s.blocks >= INITIAL_RECORDING_BLOCKS;
     });
     wait_status(*cb, [](const api::ServiceStatus& s) {
-        return s.state == api::State::Recording && s.blocks >= 8;
+        return s.state == api::State::Recording && s.blocks >= INITIAL_RECORDING_BLOCKS;
     });
 
     for (auto* c_ptr : {&*ca, &*cb}) {
@@ -149,12 +160,12 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
             auto prev = c_ptr->call<api::GetPreview>(req);
             if (prev && prev->channels[0].measurement.has_value()) {
                 const double f = prev->channels[0].measurement->frequency;
-                if (std::abs(f - expected_hz) < expected_hz * 0.05) {
+                if (std::abs(f - expected_hz) < expected_hz * FREQUENCY_RELATIVE_TOLERANCE) {
                     matched = true;
                     break;
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            std::this_thread::sleep_for(PREVIEW_POLL_INTERVAL);
         }
         EXPECT_TRUE(matched);
         auto traces = c_ptr->call<api::GetPreview>();
@@ -169,7 +180,7 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     EXPECT_TRUE(hantek::test::RpcClient::endpoint_exists(box_b.ipc(), name_b));
 
     wait_status(*cb, [&](const api::ServiceStatus& s) {
-        return s.state == api::State::Recording && s.blocks >= b_before + 16;
+        return s.state == api::State::Recording && s.blocks >= b_before + CONTINUED_RECORDING_BLOCKS;
     });
 
     EXPECT_TRUE(std::filesystem::exists(file_a));

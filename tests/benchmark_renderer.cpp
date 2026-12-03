@@ -197,21 +197,30 @@ int main() {
     const float screen_width = 1920.0F; // 1080p
     const float screen_height = 1080.0F;
     constexpr double MICROSECONDS_PER_MILLISECOND = 1000.0;
+    constexpr int CHANNEL_COLUMN_WIDTH = 10;
+    constexpr int COUNT_COLUMN_WIDTH = 14;
+    constexpr int TIMING_HEADER_WIDTH = 16;
+    constexpr int TIMING_VALUE_WIDTH = 14;
+    constexpr int SPEEDUP_HEADER_WIDTH = 12;
+    constexpr int SPEEDUP_VALUE_WIDTH = 10;
+    constexpr int SUMMARY_SEPARATOR_WIDTH = 104;
+    constexpr int MILLISECOND_VALUE_CHARS = 5;
+    constexpr int SPEEDUP_VALUE_CHARS = 4;
 
     std::vector<size_t> sample_sizes = {10'000, 100'000, 1'000'000};
     std::vector<size_t> channel_counts = {1, 4, 8};
 
     std::cout << std::left
-              << std::setw(10) << "Canais"
-              << std::setw(14) << "Amostras/Ch"
-              << std::setw(16) << "QPainter Avg"
-              << std::setw(16) << "QPainter P95"
-              << std::setw(16) << "QSG Avg"
-              << std::setw(16) << "QSG P95"
-              << std::setw(14) << "Vértices GPU"
-              << std::setw(12) << "Speedup"
+              << std::setw(CHANNEL_COLUMN_WIDTH) << "Canais"
+              << std::setw(COUNT_COLUMN_WIDTH) << "Amostras/Ch"
+              << std::setw(TIMING_HEADER_WIDTH) << "QPainter Avg"
+              << std::setw(TIMING_HEADER_WIDTH) << "QPainter P95"
+              << std::setw(TIMING_HEADER_WIDTH) << "QSG Avg"
+              << std::setw(TIMING_HEADER_WIDTH) << "QSG P95"
+              << std::setw(COUNT_COLUMN_WIDTH) << "Vértices GPU"
+              << std::setw(SPEEDUP_HEADER_WIDTH) << "Speedup"
               << "\n"
-              << std::string(104, '-') << "\n";
+              << std::string(SUMMARY_SEPARATOR_WIDTH, '-') << "\n";
 
     for (size_t ch : channel_counts) {
         for (size_t n : sample_sizes) {
@@ -223,17 +232,25 @@ int main() {
             double speedup = (qsg_res.avg_time_us > 0.0) ? (widget_res.avg_time_us / qsg_res.avg_time_us) : 1.0;
 
             std::cout << std::left
-                      << std::setw(10) << ch
-                      << std::setw(14) << n
-                      << std::setw(14) << (std::to_string(widget_res.avg_time_us / MICROSECONDS_PER_MILLISECOND).substr(0, 5) + " ms")
-                      << std::setw(14) << (std::to_string(widget_res.p95_time_us / MICROSECONDS_PER_MILLISECOND).substr(0, 5) + " ms")
-                      << std::setw(14) << (std::to_string(qsg_res.avg_time_us / MICROSECONDS_PER_MILLISECOND).substr(0, 5) + " ms")
-                      << std::setw(14) << (std::to_string(qsg_res.p95_time_us / MICROSECONDS_PER_MILLISECOND).substr(0, 5) + " ms")
-                      << std::setw(14) << qsg_res.vertex_count
-                      << std::setw(10) << (std::to_string(speedup).substr(0, 4) + "x")
+                      << std::setw(CHANNEL_COLUMN_WIDTH) << ch
+                      << std::setw(COUNT_COLUMN_WIDTH) << n
+                      << std::setw(TIMING_VALUE_WIDTH)
+                      << (std::to_string(widget_res.avg_time_us / MICROSECONDS_PER_MILLISECOND)
+                              .substr(0, MILLISECOND_VALUE_CHARS) + " ms")
+                      << std::setw(TIMING_VALUE_WIDTH)
+                      << (std::to_string(widget_res.p95_time_us / MICROSECONDS_PER_MILLISECOND)
+                              .substr(0, MILLISECOND_VALUE_CHARS) + " ms")
+                      << std::setw(TIMING_VALUE_WIDTH)
+                      << (std::to_string(qsg_res.avg_time_us / MICROSECONDS_PER_MILLISECOND)
+                              .substr(0, MILLISECOND_VALUE_CHARS) + " ms")
+                      << std::setw(TIMING_VALUE_WIDTH)
+                      << (std::to_string(qsg_res.p95_time_us / MICROSECONDS_PER_MILLISECOND)
+                              .substr(0, MILLISECOND_VALUE_CHARS) + " ms")
+                      << std::setw(COUNT_COLUMN_WIDTH) << qsg_res.vertex_count
+                      << std::setw(SPEEDUP_VALUE_WIDTH) << (std::to_string(speedup).substr(0, SPEEDUP_VALUE_CHARS) + "x")
                       << "\n";
         }
-        std::cout << std::string(104, '-') << "\n";
+        std::cout << std::string(SUMMARY_SEPARATOR_WIDTH, '-') << "\n";
     }
 
     std::cout << "\n[OK] Benchmark completed successfully.\n";

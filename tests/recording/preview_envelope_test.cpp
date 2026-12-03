@@ -13,13 +13,16 @@
 TEST(PreviewEnvelopeTest, ImpulsePreservationAcrossAllPositions) {
     constexpr size_t buffer_size = 4000;
     constexpr size_t target_display_points = 512;
+    constexpr float POSITIVE_IMPULSE_V = 8.5F;
+    constexpr float NEGATIVE_IMPULSE_V = -4.2F;
+    constexpr float NEGATIVE_IMPULSE_BASELINE_V = 2.0F;
     const std::vector<size_t> test_indices = {
         0, 1, 15, 255, 511, 512, 1000, 1999, 2000, 2999, 3000, 3984, 3998, 3999
     };
 
     for (size_t idx : test_indices) {
         std::vector<float> buffer(buffer_size, 0.0F);
-        buffer[idx] = 8.5F;
+        buffer[idx] = POSITIVE_IMPULSE_V;
 
         std::vector<float> output;
         hantek::dsp::decimate_min_max_envelope(buffer, target_display_points, output);
@@ -28,8 +31,8 @@ TEST(PreviewEnvelopeTest, ImpulsePreservationAcrossAllPositions) {
         const float max_val = *std::ranges::max_element(output);
         EXPECT_NEAR(max_val, 8.5F, 1e-5F);
 
-        std::ranges::fill(buffer, 2.0F);
-        buffer[idx] = -4.2F;
+        std::ranges::fill(buffer, NEGATIVE_IMPULSE_BASELINE_V);
+        buffer[idx] = NEGATIVE_IMPULSE_V;
 
         hantek::dsp::decimate_min_max_envelope(buffer, target_display_points, output);
         ASSERT_EQ(output.size(), target_display_points);
@@ -95,6 +98,7 @@ TEST(PreviewEnvelopeTest, ChronologicalOrderingNoPhaseJumps) {
 
 TEST(PreviewEnvelopeTest, OneToOneSmoothTransition) {
     constexpr int DISPLAY_POINT_BUDGET = 512;
+    constexpr float EXACT_WINDOW_LEVEL_V = 1.23F;
     std::vector<float> small_buffer = {1.0F, 2.5F, -1.2F, 3.4F, 0.0F};
     std::vector<float> output;
     hantek::dsp::decimate_min_max_envelope(small_buffer, DISPLAY_POINT_BUDGET, output);
@@ -104,7 +108,7 @@ TEST(PreviewEnvelopeTest, OneToOneSmoothTransition) {
         EXPECT_NEAR(output[i], small_buffer[i], 1e-6F);
     }
 
-    std::vector<float> exact_buffer(DISPLAY_POINT_BUDGET, 1.23F);
+    std::vector<float> exact_buffer(DISPLAY_POINT_BUDGET, EXACT_WINDOW_LEVEL_V);
     hantek::dsp::decimate_min_max_envelope(exact_buffer, DISPLAY_POINT_BUDGET, output);
     ASSERT_EQ(output.size(), 512U);
     EXPECT_NEAR(output[0], 1.23F, 1e-6F);
@@ -115,11 +119,12 @@ TEST(PreviewEnvelopeTest, DecimateSampleBatch) {
     constexpr int TRIGGER_SAMPLE = 2000;
     constexpr int DISPLAY_POINT_BUDGET = 512;
     constexpr double FIXTURE_SAMPLE_RATE_HZ = 100'000.0;
+    constexpr float LAST_SAMPLE_V = 12.0F;
     hantek::core::SampleBatch batch{};
     batch.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     batch.trigger_sample_index = TRIGGER_SAMPLE;
     batch.channels[0].assign(INPUT_WINDOW_SAMPLES, 0.0F);
-    batch.channels[0].back() = 12.0F;
+    batch.channels[0].back() = LAST_SAMPLE_V;
     batch.channels[1].assign(INPUT_WINDOW_SAMPLES, 1.0F);
 
     auto decimated = hantek::dsp::decimate_sample_batch(batch, DISPLAY_POINT_BUDGET);
@@ -146,13 +151,16 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
     constexpr int INPUT_WINDOW_SAMPLES = 4000;
     constexpr int DISPLAY_POINT_BUDGET = 512;
     constexpr auto PREVIEW_RETRY_INTERVAL = std::chrono::milliseconds(10);
+    constexpr double CAPTURE_TIMESTAMP_S = 10.5;
+    constexpr double SAMPLE_RATE_HZ = 50000.0;
+    constexpr float LAST_SAMPLE_V = 7.7F;
     hantek::service::Preview preview;
     hantek::core::SampleBatch batch{};
     batch.sequence_id = INITIAL_SEQUENCE;
-    batch.timestamp_seconds = 10.5;
-    batch.sample_rate_hz = 50000.0;
+    batch.timestamp_seconds = CAPTURE_TIMESTAMP_S;
+    batch.sample_rate_hz = SAMPLE_RATE_HZ;
     batch.channels[0].assign(INPUT_WINDOW_SAMPLES, 0.0F);
-    batch.channels[0].back() = 7.7F;
+    batch.channels[0].back() = LAST_SAMPLE_V;
 
     preview.publish(batch);
 
@@ -213,13 +221,15 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
 }
 
 TEST(PreviewEnvelopeTest, MissingSamplesBreakReducedTrace) {
-    std::vector<float> input(24, 1.0F);
+    constexpr int INPUT_WINDOW_SAMPLES = 24;
+    constexpr int DISPLAY_POINT_BUDGET = 8;
+    std::vector<float> input(INPUT_WINDOW_SAMPLES, 1.0F);
     input[10] = std::numeric_limits<float>::quiet_NaN();
     input[17] = std::numeric_limits<float>::infinity();
     input[22] = 5.0F;
     std::vector<float> output;
     std::vector<size_t> positions;
-    hantek::dsp::decimate_min_max_envelope(input, 8, output, &positions);
+    hantek::dsp::decimate_min_max_envelope(input, DISPLAY_POINT_BUDGET, output, &positions);
 
     ASSERT_EQ(output.size(), 8U);
     ASSERT_EQ(positions.size(), output.size());
@@ -235,16 +245,21 @@ TEST(PreviewEnvelopeTest, MissingSamplesBreakReducedTrace) {
 }
 
 TEST(PreviewEnvelopeTest, RawPreviewAppliesInversionAfterConversion) {
+    constexpr float ADC_VOLTS_PER_COUNT = 0.00125F;
+    constexpr float CALIBRATION_GAIN = 2.0F;
+    constexpr float CALIBRATION_ZERO_COUNTS = 2040.0F;
+    constexpr float CALIBRATION_OFFSET_A = 0.5F;
+    constexpr float PROBE_ATTENUATION = 10.0F;
     hantek::service::Preview preview;
     hantek::core::SampleBatch batch;
     batch.raw_channels[2] = {2048, 2548};
     batch.transforms[2].inverted = true;
     batch.transforms[2].unit = hantek::core::PhysicalUnit::Amperes;
-    batch.transforms[2].v_per_lsb = 0.00125F;
-    batch.transforms[2].cal_gain = 2.0F;
-    batch.transforms[2].cal_zero = 2040.0F;
-    batch.transforms[2].cal_offset = 0.5F;
-    batch.transforms[2].probe_attenuation = 10.0F;
+    batch.transforms[2].v_per_lsb = ADC_VOLTS_PER_COUNT;
+    batch.transforms[2].cal_gain = CALIBRATION_GAIN;
+    batch.transforms[2].cal_zero = CALIBRATION_ZERO_COUNTS;
+    batch.transforms[2].cal_offset = CALIBRATION_OFFSET_A;
+    batch.transforms[2].probe_attenuation = PROBE_ATTENUATION;
     preview.publish(batch);
     auto [revision, result] = preview.read(0, "");
     ASSERT_TRUE(result.has_value());

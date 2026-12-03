@@ -42,12 +42,16 @@ void safe_remove(const std::filesystem::path& path) {
 }
 
 constexpr int DEFAULT_FIXTURE_BATCH_SAMPLES = 500;
+constexpr int ALL_CHANNELS_MASK = 0xFF;
 
-core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH_SAMPLES, uint8_t channel_mask = 0xFF) {
+core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH_SAMPLES,
+                             uint8_t channel_mask = ALL_CHANNELS_MASK) {
     constexpr double FIXTURE_BATCH_STEP_S = 0.01;
     constexpr unsigned long long FIRST_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
     constexpr unsigned long long FIXTURE_HOST_BATCH_STEP_NS = 10'000'000ULL;
     constexpr double FIXTURE_SAMPLE_RATE_HZ = 50'000.0;
+    constexpr float CHANNEL_DC_STEP_V = 0.5F;
+    constexpr float WAVE_PHASE_STEP_RAD = 0.01F;
     core::SampleBatch b;
     b.sequence_id = seq;
     b.timestamp_seconds = static_cast<double>(seq) * FIXTURE_BATCH_STEP_S;
@@ -60,7 +64,7 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH
             b.channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
                 b.channels[ch][i] = static_cast<float>(
-                    (ch + 1) * 0.5F + std::sin((i + seq * points) * 0.01F));
+                    (ch + 1) * CHANNEL_DC_STEP_V + std::sin((i + seq * points) * WAVE_PHASE_STEP_RAD));
             }
         }
     }
@@ -86,7 +90,8 @@ void test_csv_numeric_locale() {
     } restore{std::locale::global(std::locale(std::locale::classic(), new CommaDecimal))};
 
     ExportOptions options;
-    options.float_precision = 150;
+    constexpr int STREAM_FALLBACK_DECIMAL_PRECISION = 150;
+    options.float_precision = STREAM_FALLBACK_DECIMAL_PRECISION;
     StreamingExporter exporter;
     EXPECT_TRUE(static_cast<bool>(exporter.export_to_file(reader, output, options)));
     std::ifstream csv(output);
@@ -342,10 +347,12 @@ void test_csv_host_time_regression_without_sample_gap() {
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 1000.0, 1)));
     writer.enable_completion_trailer(true);
     auto first = make_batch(0, BLOCK_SAMPLES, 1);
-    first.host_timestamp_ns = 1'000'000'000;
+    constexpr int FIRST_HOST_TIMESTAMP_NS = 1'000'000'000;
+    first.host_timestamp_ns = FIRST_HOST_TIMESTAMP_NS;
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(first)));
     auto second = make_batch(1, 2, 1);
-    second.host_timestamp_ns = 1'254'500'000;
+    constexpr int SECOND_HOST_TIMESTAMP_NS = 1'254'500'000;
+    second.host_timestamp_ns = SECOND_HOST_TIMESTAMP_NS;
     second.time_quality = core::TimeQuality::HostMonotonic;
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(second)));
     EXPECT_TRUE(static_cast<bool>(writer.close()));
@@ -407,7 +414,9 @@ void test_scope_csv_export_selection() {
     EXPECT_TRUE(static_cast<bool>(reader.open_file(input)));
     ExportOptions options;
     options.format = ExportFileFormat::ScopeCsv;
-    options.scope_csv_settings = {0.0005, 0, 6};
+    constexpr double SUPPORTED_TIMEBASE_S_PER_DIV = 0.0005;
+    constexpr int VOLTAGE_DIVISION_INDEX = 6;
+    options.scope_csv_settings = {SUPPORTED_TIMEBASE_S_PER_DIV, 0, VOLTAGE_DIVISION_INDEX};
     options.sample_count = 4;
     const auto output = directory / "scope-selection.csv";
     StreamingExporter exporter;
@@ -444,7 +453,8 @@ void test_scope_csv_export_selection() {
     EXPECT_TRUE(static_cast<bool>(!std::filesystem::exists(rejected_path)));
     options.scope_csv_settings->probe_index = 1;
     EXPECT_TRUE(static_cast<bool>(exporter.export_to_file(reader, directory / "scope-attenuated.csv", options)));
-    options.scope_csv_settings->seconds_per_division = 0.00055;
+    constexpr double UNSUPPORTED_TIMEBASE_S_PER_DIV = 0.00055;
+    options.scope_csv_settings->seconds_per_division = UNSUPPORTED_TIMEBASE_S_PER_DIV;
     const auto unsupported_clock = exporter.export_to_file(reader, rejected_path, options);
     EXPECT_TRUE(static_cast<bool>(!unsupported_clock && unsupported_clock.error() == core::DeviceError::InvalidParameter));
     EXPECT_TRUE(static_cast<bool>(!std::filesystem::exists(rejected_path)));
@@ -473,7 +483,9 @@ void test_export_mixed_segment_layout() {
         EXPECT_TRUE(static_cast<bool>(writer.open(directory / (segment == 0 ? first_name : u8"mixed_b.lsrec"),
                                 rate, mask, SampleStorageFormat::Float32_Volts, 0, segment)));
         auto batch = make_batch(segment, 2, mask);
-        batch.host_timestamp_ns = segment == 0 ? 2'000'000'000ULL : 1'000'000'000ULL;
+        constexpr unsigned long long FIRST_SEGMENT_HOST_TIMESTAMP_NS = 2'000'000'000ULL;
+        constexpr unsigned long long SECOND_SEGMENT_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
+        batch.host_timestamp_ns = segment == 0 ? FIRST_SEGMENT_HOST_TIMESTAMP_NS : SECOND_SEGMENT_HOST_TIMESTAMP_NS;
         batch.channels[segment].assign(2, 1.0F + segment);
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
         EXPECT_TRUE(static_cast<bool>(writer.close()));
@@ -628,6 +640,7 @@ void test_export_nonfinite_samples() {
 }
 
 void test_csv_export_counts_and_values() {
+    constexpr int FIXTURE_BLOCK_COUNT = 10;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / "test_exp_src.lsrec";
     const std::filesystem::path csv_path = StreamingExportTest_temp_dir() / "test_exp_out.csv";
     safe_remove(src_path);
@@ -636,7 +649,7 @@ void test_csv_export_counts_and_values() {
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 10; ++i) {
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 200, 0x03)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
@@ -692,6 +705,7 @@ void test_csv_export_counts_and_values() {
 
 // 2. Exportação de canal único compatível com o formato Scope.exe (.txt)
 void test_single_channel_legacy_tsv() {
+    constexpr int FIXTURE_BLOCK_COUNT = 5;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / "test_tsv_src.lsrec";
     const std::filesystem::path tsv_path = StreamingExportTest_temp_dir() / "test_tsv_ch1.txt";
     safe_remove(src_path);
@@ -700,7 +714,7 @@ void test_single_channel_legacy_tsv() {
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 5; ++i) {
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 100, 0x01)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
@@ -801,6 +815,7 @@ void test_multichannel_legacy_tsv() {
 
 // 4. Exportação AMR binária proprietária e round-trip com AmrParser
 void test_amr_export_and_roundtrip() {
+    constexpr int FIXTURE_BLOCK_COUNT = 8;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / "test_amr_src.lsrec";
     const std::filesystem::path amr_path = StreamingExportTest_temp_dir() / "test_amr_roundtrip.amr";
     safe_remove(src_path);
@@ -809,7 +824,7 @@ void test_amr_export_and_roundtrip() {
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 8; ++i) {
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 250, 0x03)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
@@ -873,7 +888,8 @@ void test_region_selection_and_channel_mask() {
     opts.format = ExportFileFormat::Csv;
     opts.start_sample = EXPORT_START_SAMPLE;
     opts.sample_count = EXPORT_SAMPLES;
-    opts.channel_mask = 0x05; // CH1 (bit 0) e CH3 (bit 2)
+    constexpr int CH1_AND_CH3_MASK = 0x05;
+    opts.channel_mask = CH1_AND_CH3_MASK;
     opts.time_reference = TimeReference::SampleIndex;
 
     auto res = exporter.export_to_file(reader, csv_path, opts);
@@ -1054,6 +1070,7 @@ void test_csv_read_failure_after_completed_chunk() {
 
 // 7. Caminhos com caracteres Unicode e espacos no nome
 void test_unicode_and_spaces_in_path() {
+    constexpr int FIXTURE_BLOCK_COUNT = 5;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / u8"test_unicode_波形.lsrec";
     const std::filesystem::path out_dir = StreamingExportTest_temp_dir() / u8"pasta com espaços e acentuação 波形";
     const std::filesystem::path out_path = out_dir / u8"exportação_gravação_áéíóú.csv";
@@ -1064,7 +1081,7 @@ void test_unicode_and_spaces_in_path() {
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 5; ++i) {
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 200, 0x01)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));

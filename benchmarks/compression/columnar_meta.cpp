@@ -60,8 +60,9 @@ void append_varint_u64(std::vector<uint8_t>& dst, uint64_t v) {
 }
 
 constexpr uint64_t zigzag_encode_u64(uint64_t diff) noexcept {
+    constexpr int SIGN_BIT_SHIFT = std::numeric_limits<int64_t>::digits;
     const int64_t s = static_cast<int64_t>(diff);
-    return (static_cast<uint64_t>(s) << 1) ^ static_cast<uint64_t>(s >> 63);
+    return (static_cast<uint64_t>(s) << 1) ^ static_cast<uint64_t>(s >> SIGN_BIT_SHIFT);
 }
 
 constexpr uint64_t zigzag_decode_u64(uint64_t z) noexcept {
@@ -120,16 +121,19 @@ struct Cursor {
     bool read_varint_u64(uint64_t& out) noexcept {
         out = 0;
         unsigned shift = 0;
-        constexpr int MAX_U64_VARINT_BYTES = 10;
-        constexpr int LAST_U64_VARINT_SHIFT = 63;
+        constexpr int LAST_U64_VARINT_SHIFT =
+            (std::numeric_limits<uint64_t>::digits - 1) / VARINT_PAYLOAD_BITS * VARINT_PAYLOAD_BITS;
+        constexpr int MAX_U64_VARINT_BYTES = LAST_U64_VARINT_SHIFT / VARINT_PAYLOAD_BITS + 1;
+        // Only the lowest payload bit of the tenth byte fits in a uint64_t.
+        constexpr unsigned LAST_U64_VARINT_OVERFLOW_MASK = VARINT_PAYLOAD_MASK & ~1U;
         for (int i = 0; i < MAX_U64_VARINT_BYTES; ++i) {
             if (rem == 0) {
                 return false;
             }
             const uint8_t b = *ptr++;
             --rem;
-            if (shift == LAST_U64_VARINT_SHIFT && (b & 0x7EU) != 0) {
-                return false; // Prevent >64-bit varint overflow
+            if (shift == LAST_U64_VARINT_SHIFT && (b & LAST_U64_VARINT_OVERFLOW_MASK) != 0) {
+                return false;
             }
             out |= static_cast<uint64_t>(b & VARINT_PAYLOAD_MASK) << shift;
             if ((b & VARINT_CONTINUATION_BIT) == 0) {

@@ -15,6 +15,8 @@ namespace hantek::test {
 
 class RpcClient {
 public:
+    static constexpr auto DEFAULT_CONNECT_TIMEOUT = std::chrono::seconds(8);
+
     RpcClient() = default;
     ~RpcClient();
 
@@ -26,7 +28,7 @@ public:
     static std::expected<RpcClient, std::string> connect(
         const std::filesystem::path& runtime_dir,
         std::string_view endpoint,
-        std::chrono::milliseconds timeout = std::chrono::seconds(8));
+        std::chrono::milliseconds timeout = DEFAULT_CONNECT_TIMEOUT);
 
     static bool endpoint_exists(
         const std::filesystem::path& runtime_dir,

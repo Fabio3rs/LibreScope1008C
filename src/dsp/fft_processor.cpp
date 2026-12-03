@@ -231,7 +231,8 @@ FftResult FftProcessor::compute(
     result.nyquist_frequency = sample_rate * 0.5;
 
     // Escala unilateral de pico. DC e Nyquist têm peso unitário.
-    const double norm = 1.0 / (window_sum * 0.5);
+    constexpr double INTERIOR_BIN_WINDOW_SUM_WEIGHT = 0.5;
+    const double norm = 1.0 / (window_sum * INTERIOR_BIN_WINDOW_SUM_WEIGHT);
 
     constexpr double NEAR_ZERO_MAGNITUDE_V = 1e-12;
     constexpr double NEAR_ZERO_DISPLAY_DB = -120.0;

@@ -55,8 +55,9 @@ TEST(UsbDeviceMockTest, DiagnosticsTemperatureAndArmVersion) {
     mock_ptr->queue_response({0xA2});
 
     mock_ptr->queue_response({0xE4});
+    constexpr int TEMPERATURE_ADC_READINGS = 5;
     std::vector<uint8_t> temp_bytes;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < TEMPERATURE_ADC_READINGS; ++i) {
         temp_bytes.push_back(0xCC);
         temp_bytes.push_back(0x06);
     }

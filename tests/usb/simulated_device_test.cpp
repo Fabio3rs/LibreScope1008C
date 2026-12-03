@@ -18,6 +18,9 @@ using namespace hantek;
 namespace {
 
 void verify_amr_replay_streaming(const std::filesystem::path& path) {
+    constexpr int REPLAY_BATCHES_TO_CHECK = 2;
+    constexpr int ROLL_BATCH_SAMPLES = 1000;
+    constexpr auto REPLAY_WAIT_TIMEOUT = std::chrono::seconds{2};
     backends::SimulatedDevice dev;
     ASSERT_TRUE(dev.open().has_value());
 
@@ -30,17 +33,17 @@ void verify_amr_replay_streaming(const std::filesystem::path& path) {
     auto ready = received.get_future();
 
     dev.set_data_callback([&](const core::SampleBatch &batch) {
-        if (frames.size() >= 2) {
+        if (frames.size() >= REPLAY_BATCHES_TO_CHECK) {
             return;
         }
         frames.push_back(batch);
-        if (frames.size() == 2) {
+        if (frames.size() == REPLAY_BATCHES_TO_CHECK) {
             received.set_value();
         }
     });
 
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
-    const auto completed = ready.wait_for(std::chrono::seconds(2));
+    const auto completed = ready.wait_for(REPLAY_WAIT_TIMEOUT);
     ASSERT_TRUE(dev.stop_acquisition().has_value());
     dev.close();
 
@@ -48,7 +51,7 @@ void verify_amr_replay_streaming(const std::filesystem::path& path) {
     size_t offset = 0;
     for (size_t frame = 0; frame < frames.size(); ++frame) {
         const auto& batch = frames[frame];
-        const auto count = std::min<size_t>(1000, source->points_per_channel - offset);
+        const auto count = std::min<size_t>(ROLL_BATCH_SAMPLES, source->points_per_channel - offset);
         EXPECT_EQ(batch.source, core::SignalSource::RecordingReplay);
         EXPECT_EQ(batch.time_quality, core::TimeQuality::InterpolatedOrInferred);
         EXPECT_EQ(batch.has_discontinuity, (frame != 0 && offset == 0));
@@ -80,6 +83,7 @@ TEST(SimulatedDeviceTest, LifecycleAndInfo) {
 }
 
 TEST(SimulatedDeviceTest, SyntheticStreaming) {
+    constexpr auto STREAM_OBSERVATION_TIME = std::chrono::milliseconds{120};
     backends::SimulatedDevice dev;
     ASSERT_TRUE(dev.open().has_value());
 
@@ -99,7 +103,7 @@ TEST(SimulatedDeviceTest, SyntheticStreaming) {
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Triggered).has_value());
     EXPECT_TRUE(dev.is_acquiring());
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    std::this_thread::sleep_for(STREAM_OBSERVATION_TIME);
 
     ASSERT_TRUE(dev.stop_acquisition().has_value());
     EXPECT_FALSE(dev.is_acquiring());
@@ -111,21 +115,24 @@ TEST(SimulatedDeviceTest, SyntheticStreaming) {
 }
 
 TEST(SimulatedDeviceTest, DirectReferenceToneFft) {
+    constexpr int INPUT_TONE_HZ = 1000;
+    constexpr int FFT_POINTS = 4096;
+    constexpr auto FIRST_BATCH_TIMEOUT = std::chrono::seconds{2};
     std::promise<core::SampleBatch> published;
     auto batch = published.get_future();
     backends::SimulatedDevice dev;
     ASSERT_TRUE(dev.open().has_value());
     backends::SyntheticChannelParams tone;
-    tone.frequency_hz = 1000;
+    tone.frequency_hz = INPUT_TONE_HZ;
     dev.set_synthetic_channel(0, tone);
     dev.set_single_shot(true);
     dev.set_data_callback([&](const core::SampleBatch& samples) { published.set_value(samples); });
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Triggered).has_value());
-    ASSERT_EQ(batch.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    ASSERT_EQ(batch.wait_for(FIRST_BATCH_TIMEOUT), std::future_status::ready);
     const auto samples = batch.get();
     dev.close();
     const auto result = dsp::FftProcessor::compute(samples.channels[0], samples.sample_rate_hz,
-        dsp::FftWindowType::Hanning, dsp::FftScaleType::Linear, 4096);
+        dsp::FftWindowType::Hanning, dsp::FftScaleType::Linear, FFT_POINTS);
     EXPECT_EQ(samples.source, core::SignalSource::Simulated);
     EXPECT_EQ(samples.channels[0].size(), 4000U);
     ASSERT_FALSE(result.magnitudes.empty());
@@ -147,6 +154,9 @@ TEST(SimulatedDeviceTest, AmrReplayStreamingVendor) {
 }
 
 TEST(SimulatedDeviceTest, AmrReplayWithoutLoop) {
+    constexpr auto REPLAY_END_TIMEOUT = std::chrono::seconds{2};
+    constexpr auto REPLAY_END_POLL_INTERVAL = std::chrono::milliseconds{2};
+    constexpr int TRIANGLE_AMR_SAMPLES_PER_CHANNEL = 16;
     std::atomic<size_t> points{0};
     backends::SimulatedDevice dev;
     ASSERT_TRUE(dev.open().has_value());
@@ -156,18 +166,21 @@ TEST(SimulatedDeviceTest, AmrReplayWithoutLoop) {
     dev.set_data_callback([&](const core::SampleBatch& batch) { points += batch.sample_count(0); });
     for (size_t run = 1; run <= 2; ++run) {
         ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto deadline = std::chrono::steady_clock::now() + REPLAY_END_TIMEOUT;
         while (dev.is_acquiring() &&
                std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::this_thread::sleep_for(REPLAY_END_POLL_INTERVAL);
         }
         EXPECT_FALSE(dev.is_acquiring());
-        EXPECT_EQ(points.load(), run * 16);
+        EXPECT_EQ(points.load(), run * TRIANGLE_AMR_SAMPLES_PER_CHANNEL);
     }
 }
 
 TEST(SimulatedDeviceTest, SlowRollRateAndStop) {
     using Clock = std::chrono::steady_clock;
+    constexpr auto SECOND_BATCH_TIMEOUT = std::chrono::seconds{4};
+    constexpr auto STOP_LATENCY_LIMIT = std::chrono::milliseconds{750};
+    constexpr auto MIN_SLOW_ROLL_BATCH_INTERVAL = std::chrono::milliseconds{900};
     std::promise<Clock::duration> interval;
     auto measured = interval.get_future();
     Clock::time_point first;
@@ -184,21 +197,23 @@ TEST(SimulatedDeviceTest, SlowRollRateAndStop) {
         }
     });
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
-    const auto ready = measured.wait_for(std::chrono::seconds(4));
+    const auto ready = measured.wait_for(SECOND_BATCH_TIMEOUT);
     const auto before_stop = Clock::now();
     EXPECT_TRUE(dev.stop_acquisition().has_value());
-    EXPECT_LT(Clock::now() - before_stop, std::chrono::milliseconds(750));
+    EXPECT_LT(Clock::now() - before_stop, STOP_LATENCY_LIMIT);
     ASSERT_EQ(ready, std::future_status::ready);
-    EXPECT_GE(measured.get(), std::chrono::milliseconds(900));
+    EXPECT_GE(measured.get(), MIN_SLOW_ROLL_BATCH_INTERVAL);
 }
 
 TEST(SimulatedDeviceTest, ConcurrencyRapidRestart) {
+    constexpr int RESTART_COUNT = 5;
+    constexpr auto RUN_TIME_BEFORE_STOP = std::chrono::milliseconds{20};
     backends::SimulatedDevice dev;
     ASSERT_TRUE(dev.open().has_value());
 
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < RESTART_COUNT; ++i) {
         ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Triggered).has_value());
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(RUN_TIME_BEFORE_STOP);
         ASSERT_TRUE(dev.stop_acquisition().has_value());
     }
 

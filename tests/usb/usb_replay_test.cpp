@@ -574,6 +574,9 @@ TEST(UsbReplayTest, RollUnpublishedPartialRowOnError) {
 namespace {
 
 void check_rows_before_failed_drain(core::AcquisitionMode mode) {
+    constexpr int SCAN_TEMPERATURE_REPLY_BYTES = 10;
+    constexpr int ANNOUNCED_STREAM_BYTES = 128;
+    constexpr int SHORT_SECOND_DRAIN_BYTES = 32;
     const bool scan = mode == core::AcquisitionMode::Scan;
     std::unique_ptr<protocol::CaptureReplayTransport> replay =
         scan ? std::make_unique<ScanWarmupReplay>() : std::make_unique<protocol::CaptureReplayTransport>();
@@ -586,7 +589,7 @@ void check_rows_before_failed_drain(core::AcquisitionMode mode) {
     tr.add_transaction(0, {0xA4, uint8_t(scan ? 1 : 2)}, {0xA4});
     if (scan) {
         tr.add_transaction(0, {0xE4, 1}, {0xE4});
-        tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(10));
+        tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(SCAN_TEMPERATURE_REPLY_BYTES));
     }
     tr.add_transaction(0, {0xC0}, {0xC0});
     tr.add_transaction(0, {0xC2}, {0xC2});
@@ -594,10 +597,10 @@ void check_rows_before_failed_drain(core::AcquisitionMode mode) {
     if (scan) {
         tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 1});
     }
-    tr.add_transaction(0, {uint8_t(scan ? 0xC9 : 0xC7)}, {0, 128});
+    tr.add_transaction(0, {uint8_t(scan ? 0xC9 : 0xC7)}, {0, ANNOUNCED_STREAM_BYTES});
     const uint8_t drain = scan ? 0xCA : 0xC8;
     tr.add_transaction(0, {drain}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
-    tr.add_transaction(0, {drain}, std::vector<uint8_t>(32, 2));
+    tr.add_transaction(0, {drain}, std::vector<uint8_t>(SHORT_SECOND_DRAIN_BYTES, 2));
     backends::UsbDevice dev(std::move(replay));
     core::SampleBatch last;
     dev.set_data_callback([&](const auto& b){ last = b; });
@@ -966,6 +969,7 @@ TEST(UsbReplayTest, AutoTriggerDeadline) {
 }
 
 TEST(UsbReplayTest, ShortBankFailsClosedAndReopens) {
+    constexpr int SHORT_SECOND_BANK_REPLY_BYTES = REPLAY_PACKET_BYTES - 1;
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
     auto open_and_arm = [&] {
@@ -986,7 +990,7 @@ TEST(UsbReplayTest, ShortBankFailsClosedAndReopens) {
     tr.add_transaction(10, {0xC6, 2}, {0, 64});
     tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(REPLAY_PACKET_BYTES));
     tr.add_transaction(12, {0xC6, 3}, {0, 64});
-    tr.add_transaction(13, {0xA6, 3}, std::vector<uint8_t>(63));
+    tr.add_transaction(13, {0xA6, 3}, std::vector<uint8_t>(SHORT_SECOND_BANK_REPLY_BYTES));
     open_and_arm();
     tr.add_transaction(0, {0xC6, 2}, {0, 0});
     tr.add_transaction(0, {0xC6, 3}, {0, 4});
@@ -1134,6 +1138,9 @@ TEST(UsbReplayTest, RangeTiming) {
 namespace {
 
 void check_stop_during_roll_read(uint8_t available) {
+    constexpr auto DRAIN_START_TIMEOUT = std::chrono::seconds{1};
+    // Two samples and the auxiliary word make up a row in this Roll fixture.
+    constexpr int ROLL_ROW_BYTES = 6;
     auto replay = std::make_unique<DelayedBankTransport<>>(0xC8);
     auto& tr = *replay;
     auto started = tr.chunk_started.get_future();
@@ -1156,17 +1163,17 @@ void check_stop_during_roll_read(uint8_t available) {
     ASSERT_TRUE(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll).has_value());
     ASSERT_TRUE(dev.open().has_value());
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
-    ASSERT_EQ(started.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(started.wait_for(DRAIN_START_TIMEOUT), std::future_status::ready);
     auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
     wait_for_worker_exit(dev);
     constexpr auto STOP_DURING_DRAIN_DELAY = std::chrono::milliseconds(5);
     std::this_thread::sleep_for(STOP_DURING_DRAIN_DELAY);
     tr.release_chunk.set_value();
     EXPECT_TRUE(stopped.get().has_value());
-    const std::vector<core::RawSample> expected(available / 6, 0x101);
+    const std::vector<core::RawSample> expected(available / ROLL_ROW_BYTES, 0x101);
     EXPECT_EQ(final.raw_channels[0], expected);
     EXPECT_EQ(final.raw_channels[1], expected);
-    EXPECT_EQ(dev.unpublished_stream_bytes(), available % 6);
+    EXPECT_EQ(dev.unpublished_stream_bytes(), available % ROLL_ROW_BYTES);
     const auto timing = dev.continuous_usb_timing();
     EXPECT_EQ(timing.queries, 1U);
     EXPECT_EQ(timing.drains, (available > REPLAY_PACKET_BYTES ? 2U : 1U));
@@ -1178,6 +1185,8 @@ void check_stop_during_roll_read(uint8_t available) {
 }
 
 void check_stop_during_bank_transfer(bool final_packet) {
+    constexpr auto TRANSFER_START_TIMEOUT = std::chrono::seconds{1};
+    constexpr int FIRST_SEQUENCE_TO_DISCARD = 41;
     auto replay = std::make_unique<DelayedBankTransport<>>();
     auto& tr = *replay;
     auto started = tr.chunk_started.get_future();
@@ -1206,8 +1215,8 @@ void check_stop_during_bank_transfer(bool final_packet) {
     });
     ASSERT_TRUE(dev.open().has_value());
     EXPECT_EQ(dev.start_acquisition(core::AcquisitionMode::Scan).error(), core::DeviceError::NotSupported);
-    ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Triggered, 41).has_value());
-    ASSERT_EQ(started.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Triggered, FIRST_SEQUENCE_TO_DISCARD).has_value());
+    ASSERT_EQ(started.wait_for(TRANSFER_START_TIMEOUT), std::future_status::ready);
     EXPECT_EQ(dev.start_acquisition(core::AcquisitionMode::Triggered).error(), core::DeviceError::DeviceBusy);
     auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
     wait_for_worker_exit(dev);
@@ -1227,11 +1236,15 @@ void check_stop_during_bank_transfer(bool final_packet) {
 } // namespace
 
 TEST(UsbReplayTest, StopDuringRollRead) {
+    constexpr int ROW_ALIGNED_BYTES_ACROSS_TWO_PACKETS = 72;
     check_stop_during_roll_read(REPLAY_PACKET_BYTES);
-    check_stop_during_roll_read(72);
+    check_stop_during_roll_read(ROW_ALIGNED_BYTES_ACROSS_TWO_PACKETS);
 }
 
 TEST(UsbReplayTest, StopDuringScanRead) {
+    constexpr auto DRAIN_START_TIMEOUT = std::chrono::seconds{4};
+    constexpr int SCAN_TEMPERATURE_REPLY_BYTES = 10;
+    constexpr int ANNOUNCED_BYTES_WITH_PARTIAL_ROW = 62;
     auto replay = std::make_unique<DelayedBankTransport<ScanWarmupReplay>>(0xCA);
     auto& tr = *replay;
     auto started = tr.chunk_started.get_future();
@@ -1240,12 +1253,12 @@ TEST(UsbReplayTest, StopDuringScanRead) {
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xA4, 1}, {0xA4});
     tr.add_transaction(0, {0xE4, 1}, {0xE4});
-    tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(10));
+    tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(SCAN_TEMPERATURE_REPLY_BYTES));
     tr.add_transaction(0, {0xC0}, {0xC0});
     tr.add_transaction(0, {0xC2}, {0xC2});
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
-    tr.add_transaction(0, {0xC9}, {0, 62});
+    tr.add_transaction(0, {0xC9}, {0, ANNOUNCED_BYTES_WITH_PARTIAL_ROW});
     tr.add_transaction(0, {0xCA}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
     tr.add_transaction(0, {0xF4}, {0xF4});
 
@@ -1255,7 +1268,7 @@ TEST(UsbReplayTest, StopDuringScanRead) {
     ASSERT_TRUE(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll).has_value());
     ASSERT_TRUE(dev.open().has_value());
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Scan).has_value());
-    ASSERT_EQ(started.wait_for(std::chrono::seconds(4)), std::future_status::ready);
+    ASSERT_EQ(started.wait_for(DRAIN_START_TIMEOUT), std::future_status::ready);
     auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
     wait_for_worker_exit(dev);
     tr.release_chunk.set_value();

@@ -242,22 +242,30 @@ TEST(CaptureRecordingTest, SimulatedStreamingToWriter) {
 }
 
 TEST(CaptureRecordingTest, CheckedWriterAndRawRoundtrip) {
+    constexpr int AGGREGATE_RATE_HZ = 1000;
+    constexpr int CHANNEL_RATE_HZ = 500;
+    constexpr int CAPTURE_CHANNEL_MASK = 0x81;
+    constexpr int LAST_ACTIVE_CHANNEL_INDEX = 7;
+    constexpr int MAX_VALID_ADC_CODE = 4095;
+    constexpr int OUT_OF_RANGE_ADC_CODE = 4096;
+    constexpr int MIDPOINT_ADC_CODE = 2048;
     test::TempDirectory temp;
     const std::filesystem::path path = temp.path() / "temp_checked_writer.lsrec";
     CaptureWriter writer;
-    EXPECT_FALSE(writer.open(path, 1000, 0).has_value());
+    EXPECT_FALSE(writer.open(path, AGGREGATE_RATE_HZ, 0).has_value());
     EXPECT_FALSE(writer.open(path, std::numeric_limits<double>::infinity(), 1).has_value());
-    EXPECT_FALSE(writer.open(path, 1000, 1, static_cast<SampleStorageFormat>(9)).has_value());
-    ASSERT_TRUE(writer.open(path, 1000, 0x81, SampleStorageFormat::RawAdc12_Int16, 500).has_value());
+    EXPECT_FALSE(writer.open(path, AGGREGATE_RATE_HZ, 1, static_cast<SampleStorageFormat>(9)).has_value());
+    ASSERT_TRUE(writer.open(path, AGGREGATE_RATE_HZ, CAPTURE_CHANNEL_MASK,
+                            SampleStorageFormat::RawAdc12_Int16, CHANNEL_RATE_HZ).has_value());
     core::SampleBatch b{};
-    b.sample_rate_hz = 500;
-    b.raw_channels[0] = {0, 4095};
+    b.sample_rate_hz = CHANNEL_RATE_HZ;
+    b.raw_channels[0] = {0, MAX_VALID_ADC_CODE};
     EXPECT_FALSE(writer.write_batch(b).has_value());
-    b.raw_channels[7] = {17};
+    b.raw_channels[LAST_ACTIVE_CHANNEL_INDEX] = {17};
     EXPECT_FALSE(writer.write_batch(b).has_value());
-    b.raw_channels[7].push_back(4096);
+    b.raw_channels[LAST_ACTIVE_CHANNEL_INDEX].push_back(OUT_OF_RANGE_ADC_CODE);
     EXPECT_FALSE(writer.write_batch(b).has_value());
-    b.raw_channels[7].back() = 2048;
+    b.raw_channels[LAST_ACTIVE_CHANNEL_INDEX].back() = MIDPOINT_ADC_CODE;
     EXPECT_TRUE(writer.write_batch(b).has_value());
     EXPECT_TRUE(writer.close().has_value());
     EXPECT_EQ(std::filesystem::file_size(path), sizeof(CaptureFileHeader) + sizeof(BlockHeader) + 8);
@@ -803,14 +811,18 @@ TEST(CaptureRecordingTest, TerminalUsbGap) {
 TEST(CaptureRecordingTest, RawPreview) {
     service::Preview preview;
     constexpr int PREVIEW_CHANNEL_INDEX = 7;
+    constexpr float DISPLAY_OFFSET_V = 0.5F;
+    constexpr int PROBE_ATTENUATION = 10;
+    constexpr int LOWER_ADC_CODE = 1968;
+    constexpr int UPPER_ADC_CODE = 2128;
     core::ChannelConfig config{};
     config.range = core::VoltageRange::Range_2V5;
-    config.offset_volts = 0.5F;
-    config.probe_attenuation = 10;
+    config.offset_volts = DISPLAY_OFFSET_V;
+    config.probe_attenuation = PROBE_ATTENUATION;
     core::SampleBatch batch{};
     batch.transforms[PREVIEW_CHANNEL_INDEX] = core::ChannelTransform::from_config(config);
-    batch.raw_channels[PREVIEW_CHANNEL_INDEX].assign(service::Preview::measurement_points + 1, 2128);
-    batch.raw_channels[PREVIEW_CHANNEL_INDEX].front() = 1968;
+    batch.raw_channels[PREVIEW_CHANNEL_INDEX].assign(service::Preview::measurement_points + 1, UPPER_ADC_CODE);
+    batch.raw_channels[PREVIEW_CHANNEL_INDEX].front() = LOWER_ADC_CODE;
     preview.publish(batch);
     auto snapshot = preview.read(service::Preview::measurement_points + 1, {}).second;
     ASSERT_TRUE(snapshot.has_value());
@@ -824,6 +836,10 @@ TEST(CaptureRecordingTest, PreviewUsbRecovery) {
     constexpr int LAST_PRE_RECOVERY_SEQUENCE = 5;
     constexpr int MISSING_SEQUENCE = 6;
     constexpr int RESUMED_SEQUENCE = 7;
+    constexpr int RESUMED_CONFIGURATION_SEGMENT = 12;
+    constexpr auto RESUMED_HOST_TIMESTAMP_NS = 9'007'199'254'740'993ULL;
+    constexpr int RESUMED_HOST_ARRIVAL_NS = 2000;
+    constexpr int RESUMED_GAP_DURATION_NS = 150;
     service::Preview preview;
     core::SampleBatch batch{};
     batch.sequence_id = LAST_PRE_RECOVERY_SEQUENCE;
@@ -846,11 +862,11 @@ TEST(CaptureRecordingTest, PreviewUsbRecovery) {
 
     batch.sequence_id = RESUMED_SEQUENCE;
     batch.session_id = "resumed";
-    batch.configuration_segment_id = 12;
-    batch.host_timestamp_ns = 9'007'199'254'740'993ULL;
-    batch.host_arrival_ns = 2000;
+    batch.configuration_segment_id = RESUMED_CONFIGURATION_SEGMENT;
+    batch.host_timestamp_ns = RESUMED_HOST_TIMESTAMP_NS;
+    batch.host_arrival_ns = RESUMED_HOST_ARRIVAL_NS;
     batch.has_discontinuity = true;
-    batch.gap_duration_ns = 150;
+    batch.gap_duration_ns = RESUMED_GAP_DURATION_NS;
     preview.mark_gap(MISSING_SEQUENCE, RESUMED_SEQUENCE);
     preview.publish(batch);
     const auto resumed = preview.read(2, gap_revision).second;

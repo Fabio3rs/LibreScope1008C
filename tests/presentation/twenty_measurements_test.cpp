@@ -58,6 +58,10 @@ void test_sine_wave_all_twenty_measurements() {
     constexpr double freq = 1000.0;
     constexpr float amp = 2.5F;
     constexpr size_t n = 5000; // 50 ciclos completos
+    constexpr float VOLTAGE_TOLERANCE_V = 0.05F;
+    constexpr float ENVELOPE_TOLERANCE_V = 0.1F;
+    constexpr float TIMING_TOLERANCE_S = 0.00002F;
+    constexpr float DUTY_TOLERANCE_PERCENTAGE_POINTS = 2.0F;
 
     std::vector<float> sine(n);
     for (size_t i = 0; i < n; ++i) {
@@ -69,17 +73,17 @@ void test_sine_wave_all_twenty_measurements() {
     TEST_ASSERT(stats.valid);
 
     // 12 Medidas de Nível / Tensão
-    TEST_ASSERT_NEAR(stats.max_volts, 2.5F, 0.05F);
-    TEST_ASSERT_NEAR(stats.min_volts, -2.5F, 0.05F);
-    TEST_ASSERT_NEAR(stats.vpp_volts, 5.0F, 0.05F);
-    TEST_ASSERT_NEAR(stats.mean_volts, 0.0F, 0.05F);
-    TEST_ASSERT_NEAR(stats.vamp_volts, 5.0F, 0.1F);
-    TEST_ASSERT_NEAR(stats.top_volts, 2.5F, 0.1F);
-    TEST_ASSERT_NEAR(stats.base_volts, -2.5F, 0.1F);
-    TEST_ASSERT_NEAR(stats.mid_volts, 0.0F, 0.05F);
-    TEST_ASSERT_NEAR(stats.rms_volts, amp / std::sqrt(2.0F), 0.05F);
+    TEST_ASSERT_NEAR(stats.max_volts, 2.5F, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.min_volts, -2.5F, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.vpp_volts, 5.0F, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.mean_volts, 0.0F, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.vamp_volts, 5.0F, ENVELOPE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.top_volts, 2.5F, ENVELOPE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.base_volts, -2.5F, ENVELOPE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.mid_volts, 0.0F, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(stats.rms_volts, amp / std::sqrt(2.0F), VOLTAGE_TOLERANCE_V);
     TEST_ASSERT(stats.cycle_rms_valid);
-    TEST_ASSERT_NEAR(stats.cycle_rms_volts, amp / std::sqrt(2.0F), 0.05F);
+    TEST_ASSERT_NEAR(stats.cycle_rms_volts, amp / std::sqrt(2.0F), VOLTAGE_TOLERANCE_V);
     TEST_ASSERT(stats.overshoot_valid);
     TEST_ASSERT_NEAR(stats.overshoot_percent, 0.0F, 1.0F);
     TEST_ASSERT_NEAR(stats.preshoot_percent, 0.0F, 1.0F);
@@ -87,12 +91,12 @@ void test_sine_wave_all_twenty_measurements() {
     // 8 Medidas Temporais
     TEST_ASSERT(stats.freq_valid);
     TEST_ASSERT_NEAR(stats.estimated_freq_hz, 1000.0F, 5.0F);
-    TEST_ASSERT_NEAR(stats.period_sec, 0.001F, 0.00002F);
+    TEST_ASSERT_NEAR(stats.period_sec, 0.001F, TIMING_TOLERANCE_S);
     TEST_ASSERT(stats.pulse_valid);
-    TEST_ASSERT_NEAR(stats.pos_width_sec, 0.0005F, 0.00002F);
-    TEST_ASSERT_NEAR(stats.neg_width_sec, 0.0005F, 0.00002F);
-    TEST_ASSERT_NEAR(stats.pos_duty_cycle, 50.0F, 2.0F);
-    TEST_ASSERT_NEAR(stats.neg_duty_cycle, 50.0F, 2.0F);
+    TEST_ASSERT_NEAR(stats.pos_width_sec, 0.0005F, TIMING_TOLERANCE_S);
+    TEST_ASSERT_NEAR(stats.neg_width_sec, 0.0005F, TIMING_TOLERANCE_S);
+    TEST_ASSERT_NEAR(stats.pos_duty_cycle, 50.0F, DUTY_TOLERANCE_PERCENTAGE_POINTS);
+    TEST_ASSERT_NEAR(stats.neg_duty_cycle, 50.0F, DUTY_TOLERANCE_PERCENTAGE_POINTS);
 }
 
 // 2. Onda Quadrada com Overshoot e Preshoot intencionais
@@ -214,6 +218,7 @@ void test_rise_and_fall_time_linear_edges() {
     constexpr int FALL_END_SAMPLE = FALL_START_SAMPLE + RAMP_SAMPLES;
     constexpr float HIGH_LEVEL_V = 4.0F;
     constexpr float RAMP_STEP_V = 0.4F;
+    constexpr float TRANSITION_TIME_TOLERANCE_S = 0.000015F;
 
     std::vector<float> sig(n, 0.0F);
     for (size_t i = 0; i < n; ++i) {
@@ -236,8 +241,8 @@ void test_rise_and_fall_time_linear_edges() {
     TEST_ASSERT(stats.transitions_valid);
 
     // 10% (0.4V) a 90% (3.6V) de uma rampa de 10 amostras corresponde a 8 amostras = 80 us
-    TEST_ASSERT_NEAR(stats.rise_time_sec, 0.000080F, 0.000015F);
-    TEST_ASSERT_NEAR(stats.fall_time_sec, 0.000080F, 0.000015F);
+    TEST_ASSERT_NEAR(stats.rise_time_sec, 0.000080F, TRANSITION_TIME_TOLERANCE_S);
+    TEST_ASSERT_NEAR(stats.fall_time_sec, 0.000080F, TRANSITION_TIME_TOLERANCE_S);
 }
 
 void test_pulse_measurement_ignores_incomplete_cycle() {
@@ -263,6 +268,8 @@ void test_pulse_measurement_ignores_incomplete_cycle() {
 void test_cycle_rms_integrates_linear_segments() {
     constexpr int REPEATED_CYCLES = 10;
     constexpr double SAMPLE_RATE_HZ = 4000.0;
+    constexpr float POST_GAP_LEVEL_V = 10.0F;
+    constexpr float CYCLE_RMS_TOLERANCE_V = 1e-6F;
     std::vector<float> signal;
     for (int i = 0; i < REPEATED_CYCLES; ++i) {
         signal.insert(signal.end(), {-0.5F, 0.5F, 1.5F, 0.5F});
@@ -270,18 +277,18 @@ void test_cycle_rms_integrates_linear_segments() {
     const auto stats = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(stats.cycle_rms_valid);
     TEST_ASSERT_NEAR(stats.cycle_rms_volts, std::sqrt(0.25F + 1.0F / 3.0F),
-                     1e-6F);
+                     CYCLE_RMS_TOLERANCE_V);
 
     signal.clear();
     for (int i = 0; i < REPEATED_CYCLES; ++i) {
         signal.insert(signal.end(), {-1.0F, -0.25F, 1.0F, 0.75F});
     }
     signal.insert(signal.end(),
-                  {std::numeric_limits<float>::quiet_NaN(), 10.0F});
+                  {std::numeric_limits<float>::quiet_NaN(), POST_GAP_LEVEL_V});
     const auto fractional = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(fractional.cycle_rms_valid);
     TEST_ASSERT_NEAR(fractional.cycle_rms_volts, std::sqrt(7.0F / 16.0F),
-                     1e-6F);
+                     CYCLE_RMS_TOLERANCE_V);
 }
 
 void test_pulse_width_uses_interpolated_midpoint() {
@@ -321,6 +328,8 @@ void test_triangle_long_transition_times() {
     constexpr int SINGLE_RISE_SAMPLES = 501;
     constexpr int GAP_SAMPLE_INDEX = 1500;
     constexpr float PRE_GAP_LEVEL_V = 20.0F;
+    constexpr float BATCH_TRANSITION_TOLERANCE_S = 0.000001F;
+    constexpr double DIRECT_TRANSITION_TOLERANCE_S = 0.000001;
     std::vector<float> signal(TRIANGLE_WINDOW_SAMPLES);
     for (size_t i = 0; i < signal.size(); ++i) {
         const size_t phase = i % TRIANGLE_PERIOD_SAMPLES;
@@ -330,36 +339,42 @@ void test_triangle_long_transition_times() {
     const auto stats = SignalProcessor::calculate_all_measurements(signal, rate);
     TEST_ASSERT(stats.transitions_valid && stats.freq_valid);
     TEST_ASSERT_NEAR(stats.estimated_freq_hz, 100.0F, 0.01F);
-    TEST_ASSERT_NEAR(stats.rise_time_sec, 0.004F, 0.000001F);
-    TEST_ASSERT_NEAR(stats.fall_time_sec, 0.004F, 0.000001F);
+    TEST_ASSERT_NEAR(stats.rise_time_sec, 0.004F, BATCH_TRANSITION_TOLERANCE_S);
+    TEST_ASSERT_NEAR(stats.fall_time_sec, 0.004F, BATCH_TRANSITION_TOLERANCE_S);
 
     auto rise_direct = SignalProcessor::calculate_rise_time(signal, 1.0 / rate);
     auto fall_direct = SignalProcessor::calculate_fall_time(signal, 1.0 / rate);
     TEST_ASSERT(rise_direct.has_value());
     TEST_ASSERT(fall_direct.has_value());
-    TEST_ASSERT_NEAR(*rise_direct, 0.004, 0.000001);
-    TEST_ASSERT_NEAR(*fall_direct, 0.004, 0.000001);
+    TEST_ASSERT_NEAR(*rise_direct, 0.004, DIRECT_TRANSITION_TOLERANCE_S);
+    TEST_ASSERT_NEAR(*fall_direct, 0.004, DIRECT_TRANSITION_TOLERANCE_S);
 
     const auto single_rise = SignalProcessor::calculate_all_measurements(
         std::span<const float>(signal).first(SINGLE_RISE_SAMPLES), rate);
     TEST_ASSERT(single_rise.rise_valid && !single_rise.fall_valid);
-    TEST_ASSERT_NEAR(single_rise.rise_time_sec, 0.004F, 0.000001F);
+    TEST_ASSERT_NEAR(single_rise.rise_time_sec, 0.004F, BATCH_TRANSITION_TOLERANCE_S);
 
     signal[GAP_SAMPLE_INDEX] = std::numeric_limits<float>::quiet_NaN();
     std::fill_n(signal.begin(), GAP_SAMPLE_INDEX, PRE_GAP_LEVEL_V);
     const auto gapped = SignalProcessor::calculate_all_measurements(signal, rate);
     TEST_ASSERT(gapped.freq_valid && gapped.rise_valid && gapped.fall_valid);
     TEST_ASSERT_NEAR(gapped.estimated_freq_hz, 100.0F, 0.01F);
-    TEST_ASSERT_NEAR(gapped.rise_time_sec, 0.004F, 0.000001F);
+    TEST_ASSERT_NEAR(gapped.rise_time_sec, 0.004F, BATCH_TRANSITION_TOLERANCE_S);
     TEST_ASSERT_NEAR(gapped.max_volts, 20.0F, 0.001F);
 }
 
 void test_measurement_gaps_keep_voltage_statistics() {
-    std::vector<float> signal(80, 2.0F);
+    constexpr int WINDOW_SAMPLES = 80;
+    constexpr float BASELINE_V = 2.0F;
+    constexpr int INFINITE_SAMPLE_INDEX = 39;
+    constexpr int NEGATIVE_SAMPLE_INDEX = 40;
+    constexpr float NEGATIVE_SAMPLE_V = -2.0F;
+    constexpr double SAMPLE_RATE_HZ = 1000.0;
+    std::vector<float> signal(WINDOW_SAMPLES, BASELINE_V);
     signal[0] = std::numeric_limits<float>::quiet_NaN();
-    signal[39] = std::numeric_limits<float>::infinity();
-    signal[40] = -2.0F;
-    const auto stats = SignalProcessor::calculate_all_measurements(signal, 1000.0);
+    signal[INFINITE_SAMPLE_INDEX] = std::numeric_limits<float>::infinity();
+    signal[NEGATIVE_SAMPLE_INDEX] = NEGATIVE_SAMPLE_V;
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(stats.valid);
     TEST_ASSERT_NEAR(stats.min_volts, -2.0F, 1e-6F);
     TEST_ASSERT_NEAR(stats.max_volts, 2.0F, 1e-6F);

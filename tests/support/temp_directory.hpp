@@ -32,11 +32,15 @@ public:
         std::random_device random;
         std::uniform_int_distribution<unsigned long long> word;
         static constexpr char hex[] = "0123456789abcdef";
-        for (int attempt = 0; attempt < 16; ++attempt) {
+        constexpr int MAX_DIRECTORY_ATTEMPTS = 16;
+        constexpr int ID_WORDS = 2;
+        constexpr int HEX_DIGITS_PER_WORD = 16;
+        constexpr int ID_HEX_DIGITS = ID_WORDS * HEX_DIGITS_PER_WORD;
+        for (int attempt = 0; attempt < MAX_DIRECTORY_ATTEMPTS; ++attempt) {
             std::string id;
-            id.reserve(32);
-            for (int half = 0; half < 2; ++half) {
-                for (auto value = word(random), i = 0ULL; i < 16;
+            id.reserve(ID_HEX_DIGITS);
+            for (int half = 0; half < ID_WORDS; ++half) {
+                for (auto value = word(random), i = 0ULL; i < HEX_DIGITS_PER_WORD;
                      ++i, value >>= 4) {
                     id += hex[value & 15];
                 }

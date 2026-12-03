@@ -89,8 +89,10 @@ void test_math_addition_subtraction_same_units() {
 void test_math_prefix_scaling() {
     constexpr double rate = 1'000.0;
     constexpr size_t n = 100;
-    std::vector<float> a(n, 2.0F);   // 2.0 V
-    std::vector<float> b(n, 500.0F); // 500.0 mV = 0.5 V
+    constexpr float INPUT_A_V = 2.0F;
+    constexpr float INPUT_B_MV = 500.0F;
+    std::vector<float> a(n, INPUT_A_V);
+    std::vector<float> b(n, INPUT_B_MV);
 
     // 2.0 V + 500 mV = 2.5 V
     auto res_add = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Millivolts);
@@ -157,8 +159,10 @@ void test_math_multiplication_power_watts() {
 void test_math_division_resistance_ohms() {
     constexpr double rate = 1'000.0;
     constexpr size_t n = 100;
-    std::vector<float> v(n, 12.0F);    // 12 V
-    std::vector<float> i_arr(n, 3.0F); // 3 A
+    constexpr float INPUT_V = 12.0F;
+    constexpr float INPUT_A = 3.0F;
+    std::vector<float> v(n, INPUT_V);
+    std::vector<float> i_arr(n, INPUT_A);
 
     auto r_res = MathProcessor::compute(MathOperator::Divide, v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
     TEST_ASSERT(r_res.valid);
@@ -172,9 +176,10 @@ void test_math_division_resistance_ohms() {
 // 6. Tratamento robusto de divisão por zero
 void test_math_division_by_zero_handling() {
     constexpr double rate = 1'000.0;
+    constexpr float NEAR_ZERO_DENOMINATOR_A = 0.00000001F;
     std::vector<float> a = {10.0F, 20.0F, 30.0F, 40.0F};
     std::vector<float> b = {2.0F, 0.0F, 5.0F,
-                            0.00000001F}; // zeros e valores próximos de zero
+                            NEAR_ZERO_DENOMINATOR_A};
 
     auto res = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Amperes);
     TEST_ASSERT(res.valid);
@@ -203,9 +208,10 @@ void test_math_division_by_zero_handling() {
 void test_math_invert_operator() {
     constexpr double rate = 10'000.0;
     constexpr size_t n = 500;
+    constexpr float RAMP_OFFSET_V = 250.0F;
     std::vector<float> a(n);
     for (size_t i = 0; i < n; ++i) {
-        a[i] = static_cast<float>(i) - 250.0F;
+        a[i] = static_cast<float>(i) - RAMP_OFFSET_V;
     }
 
     auto res = MathProcessor::compute(MathOperator::Invert, a, rate, PhysicalUnit::Volts);
@@ -331,10 +337,11 @@ void test_oscilloscope_controller_math_integration() {
 
     // Injeta lote de dados
     constexpr int CAPTURE_SAMPLES = 1000;
+    constexpr double CAPTURE_RATE_HZ = 10'000.0;
     constexpr float INPUT_V = 12.0F;
     constexpr float INPUT_A = 2.5F;
     SampleBatch batch;
-    batch.sample_rate_hz = 10'000.0;
+    batch.sample_rate_hz = CAPTURE_RATE_HZ;
     batch.time_quality = TimeQuality::HardwareClock;
     batch.channels[0].assign(CAPTURE_SAMPLES, INPUT_V);
     batch.channels[1].assign(CAPTURE_SAMPLES, INPUT_A);
@@ -397,9 +404,10 @@ void test_math_derived_units_volts_squared_and_ratio() {
 // 12. Proteção matemática contra overflow, singularidades e propagação de Inf
 void test_math_nan_inf_protection() {
     constexpr double rate = 10'000.0;
-    std::vector<float> a = {1e38F, std::numeric_limits<float>::infinity(), 5.0F,
+    constexpr float FINITE_OVERFLOW_OPERAND_V = 1e38F;
+    std::vector<float> a = {FINITE_OVERFLOW_OPERAND_V, std::numeric_limits<float>::infinity(), 5.0F,
                             10.0F};
-    std::vector<float> b = {1e38F, 2.0F, 0.0F, -0.0F};
+    std::vector<float> b = {FINITE_OVERFLOW_OPERAND_V, 2.0F, 0.0F, -0.0F};
 
     // Multiplicação com overflow e Inf
     auto res_mul = MathProcessor::compute(MathOperator::Multiply, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);

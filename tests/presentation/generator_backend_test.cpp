@@ -33,6 +33,8 @@
 namespace {
 namespace {
 
+constexpr int CONDITION_TIMEOUT_MS = 6000;
+
 void require(bool condition, const std::string& msg) {
     if (!condition) {
         std::cerr << "Assertion failed: " << msg << std::endl;
@@ -41,7 +43,8 @@ void require(bool condition, const std::string& msg) {
 }
 
 template<typename Fn>
-bool poll_condition(Fn check, int ms = 6000) {
+bool poll_condition(Fn check, int ms = CONDITION_TIMEOUT_MS) {
+    constexpr int CONDITION_POLL_INTERVAL_MS = 20;
     QElapsedTimer t;
     t.start();
     while (t.elapsed() < ms) {
@@ -49,7 +52,7 @@ bool poll_condition(Fn check, int ms = 6000) {
         if (check()) {
             return true;
         }
-        QThread::msleep(20);
+        QThread::msleep(CONDITION_POLL_INTERVAL_MS);
     }
     return false;
 }
@@ -65,6 +68,9 @@ void setup_mock_open(hantek::protocol::MockTransport* mock_ptr) {
 
 // 1. Teste de codificação e sequência USB para upload de padrão (BF/B8/B9)
 void test_usb_generator_protocol_exchange() {
+    constexpr int TWO_CHUNK_PATTERN_POINTS = 63;
+    constexpr int INITIAL_PERIOD_US = 50;
+    constexpr int UPDATED_PERIOD_US = 100;
     auto mock = std::make_unique<hantek::protocol::MockTransport>();
     auto* mock_ptr = mock.get();
 
@@ -78,7 +84,7 @@ void test_usb_generator_protocol_exchange() {
     mock_ptr->recorded_writes.clear();
 
     // Cria um padrão de 63 pontos (requer 2 blocos B8: bloco 1 com 62 pts, bloco 2 com 1 pt + 61 zeros)
-    std::vector<uint8_t> pattern(63);
+    std::vector<uint8_t> pattern(TWO_CHUNK_PATTERN_POINTS);
     for (size_t i = 0; i < pattern.size(); ++i) {
         pattern[i] = static_cast<uint8_t>(i & 0xFF);
     }
@@ -95,7 +101,7 @@ void test_usb_generator_protocol_exchange() {
     // Timing 50 us (0xB9) -> eco [0xB9]
     mock_ptr->queue_response({static_cast<uint8_t>(hantek::protocol::CommandOpcode::SetGeneratorTimeUS)});
 
-    auto cfg_res = dev.configure_generator(50, pattern);
+    auto cfg_res = dev.configure_generator(INITIAL_PERIOD_US, pattern);
     require(cfg_res.has_value(), "UsbDevice::configure_generator failed");
 
     // Verifica que 5 comandos foram enviados
@@ -125,13 +131,13 @@ void test_usb_generator_protocol_exchange() {
     require(w4.size() == 6 && w4[0] == 0xB9 && w4[1] == 1, "Command 4 must be timing mode 1 [B9, 01]");
     uint32_t ticks = w4[2] | (w4[3] << 8) | (w4[4] << 16) | (w4[5] << 24);
     require(ticks == 1200, "Timing count for 50 us must be 1200");
-    require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
+    require(dev.configure_generator(INITIAL_PERIOD_US, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
             "confirmed identical pattern was sent to USB again");
     mock_ptr->queue_response({0xB9});
-    require(dev.configure_generator(100, pattern).has_value() && mock_ptr->recorded_writes.size() == 6 &&
+    require(dev.configure_generator(UPDATED_PERIOD_US, pattern).has_value() && mock_ptr->recorded_writes.size() == 6 &&
             mock_ptr->recorded_writes.back() == std::vector<uint8_t>({0xB9, 1, 0x60, 0x09, 0, 0}),
             "timing change did not match the vendor B9-only exchange");
-    require(dev.configure_generator(100, pattern).has_value() && mock_ptr->recorded_writes.size() == 6,
+    require(dev.configure_generator(UPDATED_PERIOD_US, pattern).has_value() && mock_ptr->recorded_writes.size() == 6,
             "confirmed timing was sent again");
 
     auto changed = pattern;
@@ -139,9 +145,9 @@ void test_usb_generator_protocol_exchange() {
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response({0xBF});
     mock_ptr->queue_response({0x00});
-    require(!dev.configure_generator(100, changed) && mock_ptr->recorded_writes.size() == 9,
+    require(!dev.configure_generator(UPDATED_PERIOD_US, changed) && mock_ptr->recorded_writes.size() == 9,
             "partial upload did not fail at the first chunk");
-    require(!dev.configure_generator(100, pattern),
+    require(!dev.configure_generator(UPDATED_PERIOD_US, pattern),
             "previous configuration appeared confirmed after a partial upload");
 
     dev.close();
@@ -151,15 +157,15 @@ void test_usb_generator_protocol_exchange() {
     for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB8, 0xB9}) {
         mock_ptr->queue_response({ack});
     }
-    require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
+    require(dev.configure_generator(INITIAL_PERIOD_US, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
             "reopened device did not resend the full configuration");
 
     mock_ptr->queue_response({0x00});
-    const auto timing_failure = dev.configure_generator(100, pattern);
+    const auto timing_failure = dev.configure_generator(UPDATED_PERIOD_US, pattern);
     require(!timing_failure && mock_ptr->recorded_writes.size() == 6 &&
             mock_ptr->recorded_writes.back().front() == 0xB9,
             "invalid timing ACK did not fail the B9-only update");
-    require(!dev.configure_generator(50, pattern) && !dev.configure_generator(100, pattern) &&
+    require(!dev.configure_generator(INITIAL_PERIOD_US, pattern) && !dev.configure_generator(UPDATED_PERIOD_US, pattern) &&
             mock_ptr->recorded_writes.size() == 6,
             "an unconfirmed timing update was reused or retried on the failed session");
 
@@ -224,6 +230,14 @@ void test_usb_generator_start_stop() {
 
 // 3. Teste de leitura reversa (readback 0xBA)
 void test_usb_generator_readback() {
+    // Independent wire dimensions for the synthetic BA replies.
+    constexpr int REPLY_PACKET_BYTES = 64;
+    constexpr int SINGLE_PACKET_PATTERN_POINTS = 40;
+    constexpr int PATTERN_COUNT_BYTES = 2;
+    constexpr int FIRST_PACKET_PATTERN_POINTS = 62;
+    constexpr int MULTI_PACKET_PATTERN_POINTS = 127;
+    constexpr int SHORT_CONTINUATION_BYTES = 63;
+    constexpr int CACHE_PRIME_PERIOD_US = 50;
     auto mock = std::make_unique<hantek::protocol::MockTransport>();
     auto* mock_ptr = mock.get();
 
@@ -241,29 +255,29 @@ void test_usb_generator_readback() {
     // Bytes 0..1: contagem N = 40 (0x28, 0x00)
     // Bytes 2..41: padrão de teste
     // Bytes 42..63: padding
-    std::vector<uint8_t> readback_packet(64, 0);
-    readback_packet[0] = 40;
+    std::vector<uint8_t> readback_packet(REPLY_PACKET_BYTES, 0);
+    readback_packet[0] = SINGLE_PACKET_PATTERN_POINTS;
     readback_packet[1] = 0;
-    for (size_t i = 0; i < 40; ++i) {
-        readback_packet[2 + i] = static_cast<uint8_t>((i * 3) & 0xFF);
+    for (size_t i = 0; i < SINGLE_PACKET_PATTERN_POINTS; ++i) {
+        readback_packet[PATTERN_COUNT_BYTES + i] = static_cast<uint8_t>((i * 3) & 0xFF);
     }
     mock_ptr->queue_response(readback_packet);
 
     auto rb_res = dev.readback_generator_pattern();
     require(rb_res.has_value(), "readback_generator_pattern failed");
     require(rb_res->size() == 40, "Readback size must be 40");
-    for (size_t i = 0; i < 40; ++i) {
+    for (size_t i = 0; i < SINGLE_PACKET_PATTERN_POINTS; ++i) {
         require((*rb_res)[i] == static_cast<uint8_t>((i * 3) & 0xFF), "Readback byte mismatch at index " + std::to_string(i));
     }
 
     require(mock_ptr->recorded_writes.size() == 2, "Expected 2 OUT writes for readback");
     require(mock_ptr->recorded_writes[0] == std::vector<uint8_t>({0xB7, 0x00}), "Slot select 0 mismatch");
     require(mock_ptr->recorded_writes[1] == std::vector<uint8_t>({0xBA}), "Query 0xBA mismatch");
-    const std::vector<uint8_t> cached_pattern(40, 0xff);
+    const std::vector<uint8_t> cached_pattern(SINGLE_PACKET_PATTERN_POINTS, 0xff);
     for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) {
         mock_ptr->queue_response({ack});
     }
-    require(dev.configure_generator(50, cached_pattern).has_value(), "could not prime generator cache");
+    require(dev.configure_generator(CACHE_PRIME_PERIOD_US, cached_pattern).has_value(), "could not prime generator cache");
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response(readback_packet);
     require(dev.readback_generator_pattern().has_value(), "could not read divergent pattern");
@@ -271,19 +285,19 @@ void test_usb_generator_readback() {
     for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) {
         mock_ptr->queue_response({ack});
     }
-    require(dev.configure_generator(50, cached_pattern).has_value() && mock_ptr->recorded_writes.size() == 4,
+    require(dev.configure_generator(CACHE_PRIME_PERIOD_US, cached_pattern).has_value() && mock_ptr->recorded_writes.size() == 4,
             "divergent readback did not invalidate generator cache");
 
-    std::vector<uint8_t> first_packet(64, 0x11);
-    first_packet[0] = 127;
+    std::vector<uint8_t> first_packet(REPLY_PACKET_BYTES, 0x11);
+    first_packet[0] = MULTI_PACKET_PATTERN_POINTS;
     first_packet[1] = 0;
-    const std::vector<uint8_t> continuation(64, 0x22);
+    const std::vector<uint8_t> continuation(REPLY_PACKET_BYTES, 0x22);
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response(first_packet);
     mock_ptr->queue_response(continuation);
     mock_ptr->queue_response({0x33});
     const auto multiple_packets = dev.readback_generator_pattern();
-    std::vector<uint8_t> expected(62, 0x11);
+    std::vector<uint8_t> expected(FIRST_PACKET_PATTERN_POINTS, 0x11);
     expected.insert(expected.end(), continuation.begin(), continuation.end());
     expected.push_back(0x33);
     require(multiple_packets && *multiple_packets == expected,
@@ -304,7 +318,7 @@ void test_usb_generator_readback() {
 
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response(first_packet);
-    mock_ptr->queue_response(std::vector<uint8_t>(63, 0x22));
+    mock_ptr->queue_response(std::vector<uint8_t>(SHORT_CONTINUATION_BYTES, 0x22));
     require(!dev.readback_generator_pattern(), "short continuation was interpreted as a valid pattern");
 
     dev.close();

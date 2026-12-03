@@ -49,6 +49,14 @@ void run_test(const char* name, void (*test_func)()) {
 
 } // namespace
 
+constexpr double SPARK_SAMPLE_RATE_HZ = 100'000.0;
+constexpr int SPARK_WINDOW_SAMPLES = 600;
+constexpr int FIRING_START_INDEX = 100;
+constexpr int FIRING_RAMP_SAMPLES = 10;
+constexpr float FIRING_STEP_V = 1200.0F;
+constexpr int BURN_LINE_SAMPLES = 150;
+constexpr int COIL_RINGING_SAMPLES = 100;
+
 void test_pre_meas_increasing_ramp_minimum_defect_fixed() {
     // Defeito G10 confirmado: na implementação original de MeasDll.dll, qualquer amostra
     // maior que top_peaks[4] entrava no ramo de pico e executava 'jmp', saltando completamente
@@ -76,10 +84,13 @@ void test_pre_meas_increasing_ramp_minimum_defect_fixed() {
 // five samples, it is stored in a maximum slot (initialised to -32767) and
 // later overwritten, so the DLL reports min -500 instead of -2000.
 void test_pre_meas_early_minimum() {
+    constexpr int TONE_SAMPLES = 2000;
+    constexpr int TONE_AMPLITUDE_COUNTS = 500;
+    constexpr double TONE_PERIOD_SAMPLES = 100.0;
     std::vector<int16_t> samples = {-2000, 0, 0, 0, 0};
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < TONE_SAMPLES; ++i) {
         samples.push_back(static_cast<int16_t>(
-            std::lround(500 * std::sin(2 * std::numbers::pi * i / 100.0))));
+            std::lround(TONE_AMPLITUDE_COUNTS * std::sin(2 * std::numbers::pi * i / TONE_PERIOD_SAMPLES))));
     }
     const auto pt = SignalProcessor::pre_meas(samples);
     TEST_ASSERT(pt.min_trough() == -2000);
@@ -91,8 +102,9 @@ void test_pre_meas_early_minimum() {
 // (-2.6%). The LibreScope estimate must stay within 0.1%.
 void test_frequency_non_integer_period() {
     constexpr double rate = 100'000.0;
+    constexpr int WINDOW_SAMPLES = 4000;
     for (const double period : {101.0, 37.0, 100.5}) {
-        std::vector<float> samples(4000);
+        std::vector<float> samples(WINDOW_SAMPLES);
         for (size_t i = 0; i < samples.size(); ++i) {
             samples[i] = static_cast<float>(std::sin(
                 2 * std::numbers::pi * static_cast<double>(i) / period));
@@ -154,35 +166,36 @@ void test_pre_meas_saturated_series() {
 }
 
 void test_ignition_analysis_decoupled_from_volt_div() {
+    constexpr int POST_FIRE_RINGING_SAMPLES = 50;
     // Cria sinal de ignição realista em Volts físicos (de 0 a 12 kV)
-    std::vector<float> spark_waveform(600, 0.0F);
-    size_t idx = 100;
+    std::vector<float> spark_waveform(SPARK_WINDOW_SAMPLES, 0.0F);
+    size_t idx = FIRING_START_INDEX;
 
     // Disparo (pico de ionização até 12 kV)
-    for (size_t i = 0; i < 10; ++i) {
-        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0F;
+    for (size_t i = 0; i < FIRING_RAMP_SAMPLES; ++i) {
+        spark_waveform[idx + i] = static_cast<float>(i) * FIRING_STEP_V;
     }
-    idx += 10;
+    idx += FIRING_RAMP_SAMPLES;
     // Ringing inicial pós-disparo
-    for (size_t i = 0; i < 50; ++i) {
+    for (size_t i = 0; i < POST_FIRE_RINGING_SAMPLES; ++i) {
         float decay = std::exp(-static_cast<float>(i) * 0.1F);
         spark_waveform[idx + i] =
             1500.0F + std::sin(static_cast<float>(i)) * 2500.0F * decay;
     }
-    idx += 50;
+    idx += POST_FIRE_RINGING_SAMPLES;
     // Linha de queima estável (~1.8 kV durante 1.5 ms a 100 kSa/s = 150 amostras)
-    for (size_t i = 0; i < 150; ++i) {
+    for (size_t i = 0; i < BURN_LINE_SAMPLES; ++i) {
         spark_waveform[idx + i] = 1800.0F + (static_cast<float>(i) * 1.5F);
     }
-    idx += 150;
+    idx += BURN_LINE_SAMPLES;
     // Oscilação final da bobina
-    for (size_t i = 0; i < 100; ++i) {
+    for (size_t i = 0; i < COIL_RINGING_SAMPLES; ++i) {
         float decay = std::exp(-static_cast<float>(i) * 0.05F);
         spark_waveform[idx + i] =
             std::sin(static_cast<float>(i) * 0.5F) * 2000.0F * decay;
     }
 
-    const double dt = 1.0 / 100'000.0; // 100 kSa/s
+    const double dt = 1.0 / SPARK_SAMPLE_RATE_HZ;
 
     // G10: Analisa com o método decoupled direto
     auto res_pure = IgnitionAnalyzer::analyze_secondary(spark_waveform, dt);
@@ -208,27 +221,28 @@ void test_ignition_invalidation_when_signal_lost() {
     presentation::OscilloscopeController controller;
 
     // 1. Envia sinal de centelha válido
-    std::vector<float> spark_waveform(600, 0.0F);
-    size_t idx = 100;
-    for (size_t i = 0; i < 10; ++i) {
-        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0F;
+    constexpr int FIRING_TO_BURN_OFFSET_SAMPLES = 60;
+    std::vector<float> spark_waveform(SPARK_WINDOW_SAMPLES, 0.0F);
+    size_t idx = FIRING_START_INDEX;
+    for (size_t i = 0; i < FIRING_RAMP_SAMPLES; ++i) {
+        spark_waveform[idx + i] = static_cast<float>(i) * FIRING_STEP_V;
     }
-    idx += 60;
-    for (size_t i = 0; i < 150; ++i) {
+    idx += FIRING_TO_BURN_OFFSET_SAMPLES;
+    for (size_t i = 0; i < BURN_LINE_SAMPLES; ++i) {
         spark_waveform[idx + i] = 1800.0F;
     }
-    idx += 150;
-    for (size_t i = 0; i < 100; ++i) {
+    idx += BURN_LINE_SAMPLES;
+    for (size_t i = 0; i < COIL_RINGING_SAMPLES; ++i) {
         spark_waveform[idx + i] = std::sin(static_cast<float>(i)) * 2000.0F;
     }
 
-    controller.analyze_ignition(spark_waveform, 100'000.0);
+    controller.analyze_ignition(spark_waveform, SPARK_SAMPLE_RATE_HZ);
     TEST_ASSERT(!controller.diagnostic_text().isEmpty());
     TEST_ASSERT(controller.diagnostic_text().contains("CH1 Automotive: FIRE="));
 
     // 2. Agora o sinal analógico desaparece (motor desligado, ponta desconectada = ruído 0V)
-    std::vector<float> flat_noise(600, 0.01F);
-    controller.analyze_ignition(flat_noise, 100'000.0);
+    std::vector<float> flat_noise(SPARK_WINDOW_SAMPLES, 0.01F);
+    controller.analyze_ignition(flat_noise, SPARK_SAMPLE_RATE_HZ);
 
     // G10: Diagnóstico DEVE SER INVALIDADO (limpo), sem reter a centelha anterior!
     TEST_ASSERT(controller.diagnostic_text().isEmpty());

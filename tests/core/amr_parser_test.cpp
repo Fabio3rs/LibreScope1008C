@@ -96,15 +96,18 @@ TEST(AmrParserTest, FileNotFound) {
 }
 
 TEST(AmrParserTest, FileTooSmall) {
-    std::vector<uint8_t> short_buf(20, 0x41);
+    constexpr int INCOMPLETE_HEADER_BYTES = 20;
+    std::vector<uint8_t> short_buf(INCOMPLETE_HEADER_BYTES, 0x41);
     auto res = AmrParser::parse_bytes(short_buf);
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), ParseError::FileTooSmall);
 }
 
 TEST(AmrParserTest, InvalidMagic) {
-    std::vector<uint8_t> bad_buf(30, 0x00);
-    std::memcpy(bad_buf.data(), "CORRUPT_MAGIC_HEADER", 20);
+    constexpr int MALFORMED_FILE_BYTES = 30;
+    constexpr int MALFORMED_SIGNATURE_BYTES = 20;
+    std::vector<uint8_t> bad_buf(MALFORMED_FILE_BYTES, 0x00);
+    std::memcpy(bad_buf.data(), "CORRUPT_MAGIC_HEADER", MALFORMED_SIGNATURE_BYTES);
     auto res = AmrParser::parse_bytes(bad_buf);
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), ParseError::InvalidMagic);
@@ -133,7 +136,8 @@ TEST(AmrParserTest, ZeroPoints) {
 }
 
 TEST(AmrParserTest, TruncatedPayload) {
-    std::vector<uint8_t> buf(35, 0); // Ends within the first calibration pair.
+    constexpr int TRUNCATED_FILE_BYTES = 35; // Ends within the first calibration pair.
+    std::vector<uint8_t> buf(TRUNCATED_FILE_BYTES, 0);
     constexpr uint32_t DECLARED_POINTS = 10;
     write_fixture_header(buf, FLOAT_FIXTURE_SIGNATURE, 1, DECLARED_POINTS);
 
@@ -195,20 +199,25 @@ TEST(AmrParserTest, SyntheticRawAdc) {
 }
 
 TEST(AmrParserTest, SyntheticRoundTripSerializationAndFileWrite) {
+    constexpr int POINTS_PER_CHANNEL = 1000;
+    constexpr double CALIBRATION_LIMIT_STEP_V = 10.0;
+    constexpr float PHASE_STEP_RAD = 0.05F;
+    constexpr float CH1_PEAK_V = 5.0F;
+    constexpr float CH2_PEAK_V = 3.0F;
     AmrDocument orig_doc{};
     orig_doc.format_type = AmrFormatType::StandardFloat;
     orig_doc.channel_count = 2;
-    orig_doc.points_per_channel = 1000;
+    orig_doc.points_per_channel = POINTS_PER_CHANNEL;
 
     for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
         AmrChannel channel{};
-        channel.calibration.max_voltage = 10.0 * (ch + 1);
-        channel.calibration.min_voltage = -10.0 * (ch + 1);
+        channel.calibration.max_voltage = CALIBRATION_LIMIT_STEP_V * (ch + 1);
+        channel.calibration.min_voltage = -CALIBRATION_LIMIT_STEP_V * (ch + 1);
         channel.samples.resize(orig_doc.points_per_channel);
         for (size_t i = 0; i < channel.samples.size(); ++i) {
-            float phase = static_cast<float>(i) * 0.05F;
+            float phase = static_cast<float>(i) * PHASE_STEP_RAD;
             channel.samples[i] =
-                (ch == 0) ? std::sin(phase) * 5.0F : std::cos(phase) * 3.0F;
+                (ch == 0) ? std::sin(phase) * CH1_PEAK_V : std::cos(phase) * CH2_PEAK_V;
         }
         orig_doc.channels.push_back(channel);
     }

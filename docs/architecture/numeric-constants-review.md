@@ -27,35 +27,35 @@ por ocorrência. Os arquivos `before.log` e `before-unique.tsv` ficam em
 | --- | ---: | ---: |
 | Unidades de tradução Windows | 135 | 135 |
 | Erros de análise | 0 | 0 |
-| Emissões | 27.945 | 10.720 |
-| Emissões repetidas em headers | 22.151 | 7.235 |
-| Diagnósticos únicos | 5.794 | 3.485 |
+| Emissões | 27.945 | 9.670 |
+| Emissões repetidas em headers | 22.151 | 6.893 |
+| Diagnósticos únicos | 5.794 | 2.777 |
 
-O balanço usa as mesmas unidades e o mesmo filtro de diagnósticos,
-com aliases e avisos repetidos deduplicados. Os logs completos,
-`after-measurement-compression-fixtures.log`, `after-measurement-compression-fixtures-unique.tsv`,
+O balanço usa as mesmas 135 unidades e o mesmo filtro de diagnósticos,
+com aliases e avisos repetidos deduplicados. Os dois checks apontaram
+as mesmas 2.777 ocorrências únicas na coleta final. O log
+`after-final-semantic-review.log`, a lista `after-final-semantic-review-unique.tsv`,
 a comparação `by-file.tsv` e o inventário por linha
-`after-measurement-compression-fixtures-context.tsv` estão em `.work/tidy/numeric/`.
-O log vem de uma nova coleta integral das 135 unidades, incluindo
-os cenários de replay USB, Qt Quick, serviço local, medições e compressão.
-A coluna de indícios por linha indexa
-o contexto para inspeção. O significado auditado consta nas seções
-abaixo.
+`after-final-semantic-review-context.tsv` estão em `.work/tidy/numeric/`.
+O checkpoint anterior tinha 2.789 ocorrências, 12 a mais nos testes
+de escrita, histórico local e locale. A unidade
+nova `src/service/usb_calibration.cpp`
+está fora das 135 unidades do inventário original.
 
 | Componente responsável | Inicial | Medição atual |
 | --- | ---: | ---: |
-| USB, calibração e gerador | 359 | 76 |
-| LSREC e gravação | 135 | 32 |
+| USB, calibração e gerador | 359 | 73 |
+| LSREC e gravação | 135 | 30 |
 | RPC e serialização | 24 | 2 |
 | Aquisição e temporização | 94 | 17 |
 | Filas e memória | 5 | 0 |
-| Compressão e recuperação | 315 | 88 |
+| Compressão e recuperação | 315 | 84 |
 | DSP e análise automotiva | 171 | 21 |
-| Renderização e interface | 329 | 43 |
-| Benchmarks fora da compressão | 206 | 51 |
-| Testes e fixtures | 3.937 | 3.133 |
-| Outros formatos e utilitários | 219 | 22 |
-| Total | 5.794 | 3.485 |
+| Renderização e interface | 329 | 44 |
+| Benchmarks fora da compressão | 206 | 9 |
+| Testes e fixtures | 3.937 | 2.472 |
+| Outros formatos e utilitários | 219 | 25 |
+| Total | 5.794 | 2.777 |
 
 ## Protocolo USB
 
@@ -1721,7 +1721,7 @@ mostrou os mesmos 0 e 1 MiB nas respectivas fronteiras.
 
 ## Literais dos pacotes USB
 
-Os 55 diagnósticos de `packets.hpp` permanecem nos pontos em que o
+Os 52 diagnósticos de `packets.hpp` permanecem nos pontos em que o
 valor pode ser conferido diretamente com o layout, a tabela ou a
 fórmula correspondente.
 
@@ -1729,7 +1729,7 @@ fórmula correspondente.
 | --- | --- |
 | 11 | Taxas medidas de palavras por segundo e divisores do relógio Triggered, mantidos nas tabelas de cada modo. |
 | 15 | Profundidades de referência em palavras e fatores de tempo do comando AC, conforme a base selecionada. |
-| 24 | Deslocamentos em bits e máscaras de byte ou de palavra ADC. A ordem de cada campo continua visível no empacotamento. |
+| 21 | Deslocamentos em bits e máscaras de byte. A ordem de cada campo continua visível no empacotamento. |
 | 3 | Coeficientes da fórmula do sensor de temperatura em volts, volts por grau Celsius e graus Celsius. |
 | 1 | Largura física de seis vias no descarte de varreduras finais em duas bases Triggered. A condição preserva a tabela de larguras observadas. |
 | 1 | Segundo byte `0x5A` do poll A5, confirmado nas capturas. A função do byte dentro do firmware segue desconhecida. |
@@ -2183,7 +2183,1034 @@ e o período inicial substituído ao confirmar a configuração.
   arquivos normalizados cobre as entradas verificadas. Os resultados
   por arquivo ficam em `.work/tidy/numeric/measurement-compression-fixtures/`.
 
-A auditoria continua aberta nas famílias de fixtures sem decisão semântica.
+## Fixtures do gerador digital
+
+- No upload USB, `TWO_CHUNK_PATTERN_POINTS` identifica a entrada de
+  63 posições que cruza a fronteira de 62 estados por B8.
+  `INITIAL_PERIOD_US` e `UPDATED_PERIOD_US` identificam os argumentos
+  de 50 e 100 µs do cenário que exige que o segundo upload envie somente
+  B9. Os bytes esperados, inclusive o contador little-endian de B9,
+  permanecem explícitos. [Protocolo do gerador](../reverse-engineering/generator.md)
+- A fixture de leitura BA distingue o tamanho da resposta de 64 bytes,
+  a contagem de dois bytes no cabeçalho e as 62 posições do primeiro
+  pacote. As entradas com 40 e 127 posições exercitam a leitura de um
+  e de vários pacotes. A continuação truncada tem 63 bytes. Esses valores
+  foram declarados localmente, independentes do decodificador.
+- No editor, os parâmetros nomeados distinguem a trilha, o ponto de
+  início e a largura do pulso. Os índices dos dentes ausentes e as
+  contagens esperadas de 58 e 35 pulsos continuam explícitos. O padrão
+  SQU usa o módulo da quantidade de estados de um byte e mantém a
+  asserção independente de 2.926 bytes. As esperas de teste continuam
+  em 6.000 ms para a condição e 20 ms entre consultas.
+- A análise direcionada com LLVM 23.1.3 emitiu 130 e 92 diagnósticos
+  únicos nos dois arquivos antes da alteração, e 108 e 81 depois.
+  Ambos os checks foram habilitados. Cada ocorrência foi contada uma
+  vez, mesmo quando o diagnóstico nomeava os dois checks. Com os headers,
+  o total deduplicado caiu de 348 para 315, com 119 repetições em ambas
+  as coletas. Essa medição usa dois arquivos do build Qt atual, com a
+  calibração em andamento, e fica separada do balanço integral anterior.
+  O build Qt concluiu e os 17 testes do gerador e dos padrões digitais
+  passaram. Os logs são `generator-tests-before.log`,
+  `generator-tests-after.log` e `ctest-generator-tests-qt.log`.
+
+## Fixtures de pacotes USB e tabelas de calibração
+
+- Os vetores das leituras B5/B6 e F7/F8/FA continuam byte a byte.
+  As constantes locais dos testes dão nome ao comprimento, ao banco
+  completo e ao deslocamento do último banco de amplitude. Os dois
+  bancos de zero totalizam 128 bytes. Na tabela de amplitude, 128 bytes
+  marcam o início da resposta de FA e 184 bytes são a extensão total.
+  O zero capturado de CH1 na faixa de 20 V continua em 2.005 contagens.
+  O cenário aplica 100 contagens de diferença e uma ponta 10×,
+  mantendo as tensões esperadas nas asserções.
+  [Leituras de EEPROM](../reverse-engineering/evidence-log.md#evidência-ev-013-leitura-de-tabelas-de-calibração-da-eeprom-0xb50xb6-e-0xf70xf80xfa)
+- As fixtures de Roll e Scan distinguem a palavra que completa uma
+  largura ímpar e a palavra auxiliar exclusiva do Roll. As referências
+  independentes de 4.012 palavras/s no Roll e 800 palavras/s no Scan
+  vêm da descrição do protocolo. Os bytes de preenchimento e da linha
+  truncada ficam junto aos vetores. [Modos contínuos](../reverse-engineering/usb-protocol.md)
+- O payload B8 de 62 posições e as 62 posições da primeira resposta
+  BA têm declarações locais separadas. Em BA, a capacidade resulta
+  dos 64 bytes da resposta menos os dois bytes de comprimento. Os
+  casos de fronteira, os vetores hexadecimais de captura, a contagem
+  esperada de amostras e os bytes dos ACKs permanecem explícitos.
+  [Protocolo do gerador](../reverse-engineering/generator.md)
+- A análise direcionada com LLVM 23.1.3 caiu de 78 para 66 ocorrências
+  em `protocol_test.cpp` e de 42 para 17 em `calibration_test.cpp`.
+  Com os headers, são 198 para 161 ocorrências únicas, com 72
+  repetições nas duas coletas. Os dois checks emitem um único aviso
+  por ocorrência neste recorte. As ocorrências restantes incluem
+  valores de saturação e corrupção, bytes de pacote, códigos ADC
+  sintéticos, comprimentos e índices de fixtures de fronteira.
+  Os 28 testes direcionados passaram no build Qt Windows e no Linux
+  via WSL2. Os logs são `protocol-fixture-review-before.log`,
+  `protocol-fixture-review-after.log`,
+  `ctest-protocol-fixture-review-qt.log` e
+  `ctest-protocol-fixture-review-linux.log`.
+
+## Fixtures de RPC e visualização do histórico
+
+- Nos testes do codec RPC, a semente 1.234, as 20.000 entradas e o
+  limite de 96 bytes identificam o cenário determinístico de dados
+  sintéticos. A moldura inválida mantém o byte de versão no offset 4,
+  o tipo no offset 5 e preenche os quatro bytes de comprimento a
+  partir do offset 16. A fixture declara esses offsets separadamente
+  do parser. O limite de 2 bytes exercita a rejeição do payload de
+  4 bytes pelo montador. [Enquadramento binário](rpc-refactoring.md)
+- O teste de preview usa uma janela de 4.000 amostras dividida em
+  1.000 e 3.000. O limite de tamanho fica expresso em bytes de amostras
+  float32, bytes de índices u32 e um orçamento de 1.024 bytes para os
+  metadados da fixture. A igualdade de tamanho entre um float e um
+  índice pertence a campos independentes. No histórico, a mesma
+  sequência associa a página disponível à sua entrada no intervalo.
+- Os vetores de referência little-endian, os IDs esperados, os bytes
+  malformados e os valores sintéticos de ida e volta continuam
+  explícitos. LLVM 23.1.3 registrou 35 para 24 ocorrências em
+  `rpc_wire_test.cpp` e 36 para 28 em `rpc_contracts_test.cpp`.
+  Com os headers, são 91 para 72 ocorrências deduplicadas e uma
+  repetição em cada coleta. Os 11 testes passaram no build Windows e
+  no Linux via WSL2. Os logs são `rpc-fixture-review-before.log`,
+  `rpc-fixture-review-after.log`, `ctest-rpc-fixture-review-qt.log` e
+  `ctest-rpc-fixture-review-linux.log`.
+
+## Fixtures de memória e concorrência no histórico
+
+- O cenário de orçamento de 512 KiB identifica a taxa de 100 kSa/s,
+  a cadência de blocos de 10 ms, os oito canais de 1.000 amostras
+  e a consulta limitada a 16 blocos. O teste de concorrência usa
+  200 kSa/s e blocos de 500 amostras espaçados por 5 ms. A cadência
+  de publicação é um parâmetro separado da duração das amostras.
+  Também aparecem nomeados os 3.000 blocos produzidos, o yield
+  a cada 100 blocos e os tamanhos das leituras dos dois consumidores.
+- O cenário de reciclagem distingue 64 blocos de oito canais com
+  4.000 amostras por canal dos blocos seguintes de um canal com
+  1.000 amostras. As asserções mantêm a última sequência esperada
+  de 163 e o limite inferior de 90% da capacidade estimada. Os
+  cenários com blocos retidos por leitores mantêm o orçamento de
+  1 MiB e nomeiam os tamanhos de cada publicação. A asserção do
+  custo mínimo de 1.000.000 bytes para o bloco destacado continua
+  explícita. [Contabilidade do histórico](local-service.md)
+- LLVM 23.1.3 registrou 81 para 58 ocorrências em
+  `tests/acquisition/block_pool_test.cpp`. Com os headers, são
+  153 para 130 ocorrências, sem repetições em ambas as coletas.
+  Os 13 testes passaram no build Windows e no Linux via WSL2.
+  Os logs são `history-fixture-review-before.log`,
+  `history-fixture-review-after.log`, `ctest-history-fixture-review-qt.log`
+  e `ctest-history-fixture-review-linux.log`.
+
+## Fixtures de aquisição, cancelamento e replay AMR
+
+- A espera por mudança de estado tem prazo de cinco segundos e
+  consulta a cada cinco milissegundos. A espera pelo primeiro poll de
+  disparo tem prazo de dois segundos. O transporte do teste avança
+  seu relógio simulado em 100 ms por poll. Esses intervalos pertencem
+  ao cenário de teste e continuam independentes dos tempos do backend.
+- A recuperação do fluxo sintético usa linhas de seis bytes em Roll
+  e quatro em Scan, dez amostras por canal antes e depois da lacuna
+  e uma leitura que começa na última amostra anterior à lacuna.
+  Os opcodes, as palavras ADC esperadas, os números de sequência
+  confirmados e os marcadores CSV permanecem explícitos.
+- A janela Triggered do PCAP tem oito canais, 16 bytes por linha
+  e 250 amostras de cada canal por banco. A fixture continua
+  reconstituindo cada palavra little-endian e verificando 500
+  amostras por canal. O simulador distingue o lote Roll de 1.000
+  amostras e as 16 amostras do arquivo AMR triangular. No teste de
+  parada, 750 ms é o limite de latência da parada e 900 ms é o
+  limite inferior do intervalo entre lotes Roll.
+  [Geometria das janelas USB](../reverse-engineering/usb-protocol.md)
+- LLVM 23.1.3 registrou 35 para 25 ocorrências no teste da máquina
+  de estados e 6 para 2 no teste do simulador. Com os headers,
+  são 148 para 134 ocorrências únicas, com 20 repetições em
+  cada coleta. Os 22 testes passaram no build Windows e no Linux
+  via WSL2. Os logs são
+  `acquisition-fixture-review-before.log` e
+  `acquisition-fixture-review-after.log`,
+  `ctest-acquisition-fixture-review-qt.log` e
+  `ctest-acquisition-fixture-review-linux.log`.
+
+## Fixtures de durabilidade, recuperação e memória da fila
+
+- Os arquivos de teste têm oito canais, 100 amostras float32 por
+  canal, taxa de 50 kSa/s e timestamps espaçados por 20 ms.
+  Os offsets independentes usam o cabeçalho de arquivo de 64 bytes
+  e blocos de 3.236 bytes (36 de cabeçalho e 3.200 de payload).
+  O CRC de bloco fica no offset 32 e o timestamp de host no
+  offset 12. As mutações mantêm os mesmos bytes e posições.
+  [Formato LSREC](recording-format.md)
+- O caso histórico `FaultTruncationMidBlockHeader` corta 15 bytes
+  no fim do último payload. Esse caso cobre um payload truncado.
+  O outro corte remove 500 bytes. O caso que zera o timestamp
+  também invalida o CRC do bloco, pois o cabeçalho entra no CRC
+  desde a V3. Sua asserção confirma que a recuperação devolve blocos
+  válidos, sem isolar a validação de tempo.
+- Nos testes da fila, as dimensões da carga separam os blocos em
+  espera, os canais ativos e as amostras por canal. As verificações
+  acompanham os bytes em trânsito e os bytes retidos após a
+  drenagem. No teste com preview lento, a janela de 512 pontos
+  é independente dos 500 pontos por canal produzidos em cada
+  bloco. No ensaio repetido de orçamento, cada ciclo espera dez
+  recusas antes da drenagem e usa 4.000 pontos por canal.
+- LLVM 23.1.3 registrou 31 para 12 ocorrências em
+  `capture_durability_and_faults_test.cpp` e 43 para 37 em
+  `recording_queue_control_test.cpp`. Com os headers, são 177
+  para 152 ocorrências únicas, com 48 repetições em cada coleta.
+  Os 30 testes passaram no build Windows e no Linux via WSL2.
+  Os logs são `durability-fixture-review-before.log`,
+  `durability-fixture-review-after.log`,
+  `ctest-durability-fixture-review-qt.log` e
+  `ctest-durability-fixture-review-linux.log`.
+
+## Fixtures de análise automotiva e plano XY
+
+- A ignição secundária sintética usa 100 kSa/s. A carga começa no
+  índice 200, o disparo ocorre no 500, a queima termina antes do
+  índice 650 e o trecho oscilatório vai até o 750 exclusivo.
+  As rodas CKP distinguem posições por volta e dentes presentes.
+  A roda 60-2 tem 60 posições e 58 dentes, enquanto a 36-1 tem
+  36 posições e 35 dentes. A conversão de RPM usa 60 segundos
+  por minuto. Os limites de aceitação de RPM, tensão e tempo
+  continuam como referências independentes nas asserções.
+  [Análise automotiva](automotive-analysis-pipeline.md)
+- A fixture do injetor usa 50 kSa/s, alimentação de 13,8 V e
+  injeção entre os índices 250 e 400 exclusivo. O primeiro valor
+  de flyback está no índice de corte. Os três valores do pico e
+  os limites esperados permanecem explícitos.
+- No plano XY, os casos de Lissajous usam um tom de 50 Hz.
+  Os testes identificam a amplitude comum dos sinais e o ângulo
+  intermediário em radianos. Na integração, as amplitudes de
+  tensão e corrente ficam em constantes com unidades distintas.
+  As fases esperadas em graus, tolerâncias, valores dos pontos
+  nos gaps e amostras de teste permanecem independentes.
+  [Plano XY](xy-mode.md)
+- A coleta LLVM 23.1.3 passou de 79 para 57 ocorrências em
+  `automotive_analyzer_test.cpp` e de 75 para 50 em
+  `xy_plot_test.cpp`. Com os headers, são 273 para 226
+  ocorrências únicas, com 119 repetições em cada coleta.
+  No build Qt Windows, passaram os 18 casos padrão que executaram
+  as asserções. Os dois AMR opcionais foram executados separadamente:
+  ignição passou e injeção falhou na asserção `diag_real.valid`
+  antes e depois. As macros auxiliares XY escrevem falhas no log,
+  então a verificação incluiu a saída detalhada e confirmou a
+  ausência dessas mensagens. Os logs ficam em
+  `analysis-fixture-review-{before,after}.log`,
+  `ctest-analysis-fixture-review-qt.log` e
+  `ctest-analysis-fixture-vendor-{before,after}.log`.
+
+## Fixtures de persistência de sessões e relatórios
+
+- Na sessão, as 720 posições CKP determinam tanto a contagem
+  serializada quanto o comprimento do padrão. A fixture reaproveita
+  o vetor de níveis iniciais já usado na sessão com importação SQU.
+  A referência preserva o índice da lacuna e a extensão de
+  40.000 amostras, com verificações independentes da taxa, da
+  amostra final e da saída do gerador desligada. Os prazos de
+  3.000 e 8.000 ms pertencem ao início e ao término do processo
+  filho. O timestamp de 9.007.199.254.740.993 ns fica acima de
+  `2^53`, de modo que o teste verifica sua preservação exata
+  após serialização e restauração.
+  [Persistência de sessões](session-persistence-and-migration.md)
+- No relatório, o conjunto padrão tem 2.000 pontos a 100 kSa/s.
+  A senoide de 1 kHz e a onda quadrada de 500 Hz têm amplitudes
+  e geometria próprias. A janela de inspeção de pixels distingue
+  as margens do gráfico, o recuo da borda e a margem de oito pixels
+  ao redor do ponto médio. A fixture de CSV identifica os limites
+  temporais entre amostras e a taxa de 2,4 MSa/s, preservando os
+  timestamps esperados como texto para conferir o arredondamento.
+  [Relatórios e exportação](reporting-and-export.md)
+- LLVM 23.1.3 registrou 98 para 88 ocorrências em
+  `session_document_test.cpp` e 97 para 72 em
+  `report_generator_test.cpp`. Com os headers, são 314 para
+  279 ocorrências únicas e 119 repetições em cada coleta.
+  Os 21 testes passaram no build Qt Windows. Os logs são
+  `presentation-fixture-review-before.log`,
+  `presentation-fixture-review-after.log` e
+  `ctest-presentation-fixture-review-qt.log`. A reexecução conjunta
+  dos seis grupos de apresentação já revisados obteve 56 casos
+  aprovados e dois AMR opcionais pulados. A saída detalhada ficou
+  em `ctest-presentation-checkpoint-qt.log`, sem mensagens de
+  falha das asserções auxiliares XY.
+
+## Fixtures de referência e correções de medida
+
+- A referência capturada usa 2.000 amostras a 100 kSa/s, tom
+  de 1 kHz e amplitude de 2 V. O timestamp do host acima
+  de `2^53` e a duração da lacuna ficam identificados em
+  nanossegundos. As asserções de frequência, Vpp e extremos
+  mantêm os valores de referência explícitos.
+- O teste de gravação RFC distingue o índice da lacuna, a
+  quantidade de pontos e a excursão da rampa em volts. A
+  verificação independente continua exigindo 2.008 bytes,
+  incluindo oito de cabeçalho e dois por amostra. O cursor
+  reaproveita `CursorEngine::REFERENCE_SOURCE_INDEX` para
+  selecionar a referência e mantém a asserção do índice 9.
+  [Formato RFC e cursores de referência](reference-trace-rfc.md)
+- Nos testes de medida, a senoide após o mínimo inicial usa
+  período de 100 amostras e amplitude de 500 contagens.
+  A ignição distingue o começo da rampa, as 150 amostras
+  da linha de queima e as 100 da oscilação final. A faixa de
+  escalas de exibição em V/div e as tolerâncias de resultado
+  físico permanecem explícitas nas verificações.
+- LLVM 23.1.3 registrou 62 para 36 ocorrências em
+  `reference_trace_test.cpp` e 52 para 28 em
+  `measurement_corrections_test.cpp`. Com os headers, são
+  237 para 187 ocorrências únicas, com 119 repetições em cada
+  coleta. Os 22 testes de referência, correções de medida e
+  cursores passaram no Qt Windows. Na reexecução do conjunto
+  headless no WSL2, 328 testes passaram e o teste de localidade
+  com vírgula decimal foi pulado. Os logs são
+  `reference-fixture-review-before.log`,
+  `reference-fixture-review-after.log` e
+  `ctest-reference-fixture-review-qt.log`. A suíte headless
+  consta em `ctest-reference-checkpoint-linux.log`.
+
+## Replay de interrupções em Roll, Scan e Triggered
+
+- Na leitura interrompida de Roll e Scan, a consulta anuncia
+  128 bytes e a segunda drenagem devolve somente 32. O teste
+  verifica as linhas completas da primeira drenagem e os bytes
+  ainda não publicados. No Roll de dois canais, cada linha soma
+  seis bytes, com um campo auxiliar após as duas amostras.
+- O teste de parada em Roll compara um pacote de 64 bytes com
+  72 bytes alinhados ao fim de uma linha após a segunda drenagem.
+  Em Scan, a consulta anuncia 62 bytes para exercitar uma linha
+  parcial. No disparo, o replay distingue a resposta curta do
+  segundo banco do pacote completo e nomeia a primeira sequência
+  a descartar. Os números de quadro e os valores ADC esperados
+  continuam explícitos. [Protocolo de aquisição](../reverse-engineering/usb-protocol.md)
+- Na análise direcionada com LLVM 23.1.3 e os dois checks,
+  `usb_replay_test.cpp` passou de 697 para 690 ocorrências.
+  Com os headers, são 772 para 765 ocorrências únicas. A
+  coleta parte da árvore que já inclui os testes da calibração
+  manual. Os logs são `usb-stream-fixture-review-before.log`
+  e `usb-stream-fixture-review-after.log`. Os 28 testes de replay
+  passaram no Windows e no Linux via WSL2. A comparação
+  instrumentada dos cinco casos modificados confirmou igualdade
+  de 152 transações e 1.305 bytes USB, com números de quadro,
+  tempos e ordem registrados. Os registros e o comparador estão
+  em `.work/tidy/numeric/usb-stream-fixture-comparison/`. Os
+  testes constam em `ctest-usb-stream-fixture-review-{qt,linux}.log`.
+
+## Fixtures Qt Quick de cursores, exportação e recuperação
+
+- O recorte CSV usa cinco amostras a 1 kSa/s. A seleção de
+  1,5 a 3,5 ms exige as linhas correspondentes a 2 e 3 ms.
+  A seleção de 20 a 30 ms exercita o erro de intervalo sem
+  amostras e a preservação do CSV anterior. O índice do formato
+  corresponde ao item CSV no seletor QML, e o CSV esperado
+  continua explícito na verificação.
+- A conversão de cursores verifica ida e volta em coordenadas
+  normalizadas com tolerância de `1e-4`. A tolerância de
+  tensão continua em 0,01 V e os valores esperados em volts
+  permanecem independentes. O gesto de pinça identifica
+  a meia distância inicial de 24 px, o passo de 10 px e
+  os 20 ms entre eventos.
+- A integração com o serviço separa os prazos de prévia,
+  gravação, manutenção, disparo único e desligamento.
+  A recuperação de sessão usa um cabeçalho cortado em 32 bytes.
+  A fixture binária LSREC de replay mantém o cabeçalho, os
+  dois blocos de 4.000 amostras e a cauda incompleta. Os
+  comprimentos de 60 e 32 bytes correspondem aos prefixos
+  do cabeçalho de arquivo e de bloco usados pelo CRC.
+  [Formato LSREC](recording-format.md)
+- LLVM 23.1.3 registrou 300 para 281 ocorrências em
+  `quick_smoke_test.cpp` e 27 para 6 em
+  `quick_service_integration_test.cpp`. Com os headers, são
+  455 para 415 ocorrências únicas, com 47 repetições
+  em cada coleta. Os cinco testes passaram no build Qt Windows,
+  incluindo o smoke com renderização por software e os três
+  fluxos do serviço. Os logs são `quick-fixture-review-before.log`,
+  `quick-fixture-review-after.log` e
+  `ctest-quick-fixture-review-qt.log`.
+
+## Fixtures de FFT assíncrona e entradas dos canais matemáticos
+
+- Na FFT, o teste posiciona o tom no bin coerente 20 e
+  solicita envelopes de 16 e 32 colunas. Os limites esperados
+  de magnitude, Nyquist e densidade do envelope seguem como
+  referências explícitas. O caso de vazamento espectral mede
+  a 15 bins do pico. O teste com taxa indisponível tem uma janela
+  de 1.024 amostras, avanço de fase de 0,1 rad por amostra e
+  espera de até dez segundos pelo cálculo pendente.
+- A janela de Nyquist distingue as 256 amostras de entrada,
+  a transformada de 512 pontos e a lacuna no índice 128.
+  Os valores da frequência, da duração e o número de bins
+  esperados mantêm as expressões independentes. No teste de
+  reconfiguração, o tom tem período de 64 amostras.
+- Os canais matemáticos identificam as entradas em V, mV e A,
+  o denominador quase nulo, o deslocamento da rampa e o operando
+  finito que causa overflow na multiplicação. Os vetores com
+  infinito, zeros com sinal e as saídas esperadas permanecem
+  visíveis na fixture. [Canais matemáticos](math-channels.md)
+- LLVM 23.1.3 registrou 68 para 60 ocorrências em
+  `fft_integration_test.cpp` e 77 para 68 em
+  `math_channels_test.cpp`. Com os headers, são 264 para
+  247 ocorrências únicas, com 119 repetições em cada coleta.
+  A comparação com `HEAD` reexpandiu 20 constantes e conferiu
+  10.014 tokens de C++. Os 42 testes registrados de FFT, canais
+  matemáticos e DSP passaram no Windows. A função
+  `test_division_does_not_count_missing_numerator_as_zero_division`
+  carece de registro no GTest e fica fora da contagem.
+  Os logs são `dsp-fixture-review-{before,after}.log`,
+  `dsp-fixture-review-token-comparison.log` e
+  `ctest-dsp-fixture-review-qt.log`.
+
+## Resumos dos benchmarks de pipeline e renderização
+
+- O resumo do pipeline passa a localizar as medianas de A−B
+  e XY pelo índice capturado no início de cada carga. A saída
+  continua selecionando as mesmas quatro cargas, inclusive
+  A−B com 50.000 e 250.000 amostras. As larguras das colunas
+  e os limites de caracteres dos números foram nomeados.
+  As larguras existentes permanecem idênticas, inclusive
+  as diferentes larguras de título e valor no renderer.
+- A comparação entre binários confirmou 26 cargas em Float32
+  de um canal e 26 em Raw16 de oito canais, com contadores
+  idênticos. Os quatro LSREC passaram na verificação dos 1.000
+  blocos. A comparação binária ignorou os timestamps de abertura
+  e fechamento e os respectivos CRCs. As nove cargas do renderer
+  mantiveram as mesmas contagens de vértices. A verificação
+  também confirmou os offsets dos títulos e as posições das
+  medianas no resumo do pipeline contra o JSON da mesma execução.
+- LLVM 23.1.3 registrou 24 para quatro ocorrências no pipeline
+  e 27 para cinco no renderer. Com os headers, são 158 para
+  116 ocorrências únicas, com 17 repetições em cada coleta.
+  As ocorrências restantes incluem a matriz explícita de cargas,
+  os coeficientes elementares da senoide e da mediana e os
+  valores de preenchimento dos buffers. Os três testes de
+  benchmark passaram no Windows, e os dois perfis do pipeline
+  passaram no Linux via WSL2. Os logs são
+  `bench-fixture-review-{before,after}.log`,
+  `benchmark-summary-comparison.log` e
+  `ctest-bench-fixture-review-qt.log` e
+  `ctest-bench-fixture-review-linux.log`.
+
+## Fixtures binárias de SQU, RFC e integridade LSREC
+
+- A ida e volta SQU identifica o passo de 125,5 µs, a extensão
+  de 60 posições, a trilha alternada até a posição 58 exclusiva
+  e a trilha em nível alto nas primeiras 30 posições. Na fixture
+  RFC, 512 é a quantidade de amostras, 2.048 é o zero ADC, e
+  a senoide tem amplitude de 500 contagens e período de 64
+  amostras. Os bytes little-endian dos cabeçalhos e seus
+  tamanhos esperados continuam explícitos.
+  [Formatos legados](../reverse-engineering/legacy-formats.md)
+- No LSREC, as fixtures de quatro canais distinguem a taxa
+  agregada de 100 kSa/s e a taxa de 25 kSa/s por canal. Os
+  timestamps têm passo de 10 ms, independente da duração calculada
+  do payload. O caso de inversão insere um timestamp inferior e
+  recalcula o CRC para exercitar a verificação de ordem.
+  A fixture de truncamento remove 100 bytes do fim do arquivo,
+  incluindo o trailer. A validação de CRC usa deslocamentos
+  de 0 a 7 bytes e cargas de 0 a 64 bytes. O polinômio IEEE
+  continua escrito no cálculo de referência independente.
+  [Formato LSREC](recording-format.md)
+- No código de produção, os literais restantes auditados em
+  AMR, RFC, SQU, DRC e SET expressam os tamanhos das asserções
+  de layout, deslocamentos little-endian de 8 e 16 bits, ou
+  a máscara de um byte. Os três tamanhos de gerador aceitos
+  em sessões (3, 5 e 8 trilhas) continuam agrupados no próprio
+  predicado. As duas larguras no validador AMR pertencem à
+  apresentação da saída de texto.
+- LLVM 23.1.3 registrou 54 para 46 ocorrências em
+  `legacy_formats_test.cpp` e 48 para 26 em
+  `lsrec_integrity_test.cpp`. Com os headers, são 168 para
+  138 ocorrências únicas, com 21 repetições nas duas coletas.
+  A reexpansão conferiu o tipo dos literais e 17.745 tokens
+  de C++ após expandir 24 constantes. Os 31 testes passaram
+  no Windows e no Linux via WSL2. Os logs são
+  `binary-fixture-review-{before,after}.log`,
+  `binary-fixture-review-token-comparison.log` e
+  `ctest-binary-fixture-review-{qt,linux}.log`.
+
+## Fronteiras de gravação e replay indexado
+
+- A fixture Raw16 distingue 1.000 palavras/s agregadas de
+  500 amostras/s por canal. Ela usa a máscara `0x81` para
+  CH1 e CH8, a última contagem ADC válida (4.095), uma
+  contagem fora da faixa (4.096) e a contagem central (2.048).
+  Na prévia, a atenuação 10× e o offset de exibição são
+  independentes dos códigos ADC usados como entrada.
+- Na prévia de retomada, o timestamp do host, o instante de
+  chegada e a duração da lacuna estão nomeados em nanossegundos.
+  A quantidade de blocos, os índices de sequência e os valores
+  de tensão esperados permanecem explícitos nas verificações.
+- O teste de extremos do índice situa os picos nas amostras
+  16.383 e 16.384, de lados opostos de uma fronteira de leitura
+  de 64 KiB para Float32. A janela usa um orçamento de cache de
+  4.096 bytes. Na fixture da varredura parcial, os blocos têm 64
+  amostras por canal e só o segundo inclui cauda ADC. Os
+  índices dos picos no replay multissegmento e o tamanho do
+  primeiro bloco no teste de timestamps também estão nomeados.
+  [Leitura e integridade LSREC](recording-format.md)
+- LLVM 23.1.3 registrou 51 para 36 ocorrências em
+  `capture_recording_test.cpp` e 35 para 27 em
+  `indexed_capture_replay_test.cpp`. Com os headers, são 193
+  para 170 ocorrências únicas, com 49 repetições nas duas
+  coletas. A reexpansão das 22 constantes confirmou 21.484
+  tokens equivalentes. Os 38 testes passaram no Windows e no
+  Linux via WSL2. Os logs são
+  `capture-replay-fixture-review-{before,after}.log`,
+  `capture-replay-fixture-token-comparison.log` e
+  `ctest-capture-replay-fixture-review-{qt,linux}.log`.
+
+## Grupos Pack12, planos de bits e limite do varint colunar
+
+- `PACK12_SAMPLES_PER_PAIR` e `PACK12_BYTES_PER_PAIR` descrevem
+  as duas amostras armazenadas em três bytes. O par determina o tamanho
+  do buffer e o avanço dos dois cursores. As máscaras e os deslocamentos
+  explícitos mostram onde cada nibble cai e quais bits de preenchimento
+  devem ser zero quando a contagem é ímpar.
+- Os filtros Raw16 e Float32 reutilizam `SAMPLES_PER_PLANE_BYTE`
+  na divisão que localiza o byte e no resto que localiza o bit. A
+  divisão e o resto por oito operam sobre o mesmo índice sem sinal
+  dos deslocamentos e máscaras anteriores.
+- No diretório colunar, `SIGN_BIT_SHIFT` segue a largura de magnitude
+  de `int64_t` no ZigZag. O varint deriva o último deslocamento e o
+  limite de bytes da largura de `uint64_t` e de `VARINT_PAYLOAD_BITS`.
+  `LAST_U64_VARINT_OVERFLOW_MASK` exclui o único bit de carga útil que
+  cabe no décimo byte. A regra de continuação continua expressa por
+  `VARINT_CONTINUATION_BIT`. Os deslocamentos little-endian explícitos
+  indicam o byte selecionado em cada operação.
+- O LLVM 23.1.3 registrou 28 para 26 ocorrências em
+  `reversible_filters.cpp` e 14 para 12 em `columnar_meta.cpp`.
+  Com os headers, foram 86 para 82 diagnósticos únicos, com 17
+  repetições em cada coleta. Os 22 testes de compressão passaram no
+  Windows e no Linux via WSL2. Três fixtures instrumentadas produziram
+  os mesmos 123.396 bytes codificados, cobrindo filtros Raw16, Float32
+  e o diretório em quatro layouts e três estratégias de CRC. A comparação
+  dos 256 valores possíveis para o décimo byte do varint também confirmou
+  as mesmas decisões de aceitação e os mesmos valores de saída.
+  As evidências estão nos logs `compression-layout-review-{before,after}.log`,
+  `ctest-compression-layout-review-{windows,linux}.log` e
+  `compression-layout-byte-comparison.log`.
+
+## Fixtures de DSP e corpus diferencial de medições
+
+- Os testes de pulso e FFT nomeiam as taxas de amostragem, os níveis de
+  tensão e o intervalo do teste de subida. A escala ADC da chamada
+  de Vpp fica explícita em `ADC_FULL_SCALE_CODE`. As amostras pequenas,
+  os índices esperados, os coeficientes das fórmulas e as tolerâncias
+  das verificações diretas continuam legíveis como literais.
+- O corpus analítico explicita o tamanho da captura, as taxas e os níveis
+  das rampas e dos sinais com clipping. Os valores de duty cycle de 20%
+  e 80% continuam visíveis nas chamadas e nas verificações independentes.
+  O cálculo esperado da amplitude em contagens usa os mesmos literais
+  de escala e faixa, independentes do gerador de sinais.
+- No corpus diferencial, `INPUT_VOLTS_PER_COUNT` mantém o tipo `float`
+  usado para gerar o vetor de entrada de 1 mV por contagem.
+  `EXPECTED_VOLTS_PER_COUNT` mantém a aritmética em `double` para os
+  valores esperados. `FREQUENCY_RELATIVE_TOLERANCE` expressa a margem
+  de 0,1% de frequência. O header compartilhado com o probe do fabricante
+  nomeia a taxa padrão, o tamanho das capturas, as amplitudes das
+  senoides em contagens e o meio período da onda quadrada, preservando
+  os níveis esperados, os dados de extremo e a lista de períodos.
+  [Corpus de comportamento](../reverse-engineering/behavior-corpus.md)
+- O LLVM 23.1.3 registrou 41 para 28 ocorrências em `dsp_test.cpp`,
+  32 para 4 em `behavior_corpus_test.cpp` e 33 para 19 no header
+  `vendor_measurement_signals.hpp`. Com os demais headers, são
+  158 para 103 diagnósticos únicos e 17 repetições em ambas as coletas.
+  A reexpansão das 44 declarações confirmou 4.817 tokens equivalentes.
+  Os sete casos compartilhados com o probe produziram os mesmos
+  44.353 bytes de amostras e metadados serializados para comparação.
+  O JSONL resultante da execução histórica manteve seu SHA-256 registrado.
+  Os 21 testes de DSP e do corpus passaram no Windows e no Linux via WSL2.
+  As evidências estão em `dsp-corpus-fixture-review-{before,after}.log`,
+  `dsp-corpus-fixture-comparison.log` e
+  `ctest-dsp-corpus-fixture-review-{windows,linux}.log`.
+
+## Envelope de prévia e exportação em fluxo
+
+- As fixtures da prévia nomeiam o nível de fundo, os impulsos que
+  precisam sobreviver à decimação, a taxa e o timestamp do lote e o
+  orçamento de pontos da saída com lacunas. Os índices dos impulsos
+  e das lacunas continuam explícitos para mostrar quais posições da
+  janela são exercitadas.
+- A prévia Raw16 distingue resolução nominal do ADC em volts por
+  contagem, ganho, zero em contagens, tara na unidade da saída e
+  atenuação da sonda. Os códigos de entrada e as duas correntes
+  esperadas depois da conversão e da inversão permanecem literais.
+- A exportação explicita os timestamps dos blocos e segmentos, o
+  avanço de fase da senoide, o incremento do nível entre canais e
+  a máscara de CH1 e CH3. O teste de localidade usa 150 casas para
+  acionar a formatação por stream, acima da faixa do buffer usado
+  por `to_chars`. O Scope CSV distingue 500 µs/div aceitos de
+  550 µs/div rejeitados. As amostras pequenas e os valores esperados
+  de metadados e de conteúdo CSV continuam explícitos.
+- O LLVM 23.1.3 registrou 25 para 10 ocorrências em
+  `preview_envelope_test.cpp` e 21 para 5 em `streaming_export_test.cpp`.
+  Com os headers, foram 153 para 122 diagnósticos únicos, com 17
+  repetições em cada coleta. Os 28 testes passaram no Windows e no
+  Linux via WSL2. Vinte casos instrumentados produziram os mesmos
+  797.143 bytes registrados, incluindo arquivos exportados, amostras
+  de prévia, posições e resultados das operações.
+  As evidências estão em `preview-streaming-fixture-review-{before,after}.log`,
+  `preview-streaming-fixture-review-comparison.log` e
+  `ctest-preview-streaming-fixture-review-{windows,linux}.log`.
+
+## Tolerâncias e janelas das vinte medições
+
+- A senoide agrupa as tolerâncias de tensão, do envelope, dos
+  tempos de período e largura, e do duty cycle em pontos
+  percentuais. As amplitudes esperadas, as fórmulas analíticas
+  de RMS e as verificações de frequência continuam explícitas.
+- A rampa linear e o triângulo nomeiam as tolerâncias de tempo de
+  transição. No triângulo, a tolerância das medições de lote é
+  `float` e a das chamadas diretas é `double`, conforme os
+  literais originais. A amplitude depois da lacuna e a tolerância
+  de RMS por ciclo têm papéis distintos.
+- Na janela de estatísticas com lacunas, o infinito permanece na
+  amostra 39 e o nível negativo na amostra seguinte. Os códigos
+  ADC da fixture de saturação e as verificações da saída do
+  controlador continuam como referências explícitas.
+- O LLVM 23.1.3 registrou 134 para 103 ocorrências no fonte e
+  253 para 222 diagnósticos únicos com os headers. A reexpansão
+  das 15 constantes confirmou 3.634 tokens equivalentes.
+  Das 103 ocorrências restantes, 82 são operandos ou tolerâncias
+  de asserções. As outras 21 pertencem a fórmulas analíticas e a
+  vetores curtos de entrada.
+  Os 13 testes passaram no Windows com Qt 6.7.0 e no Linux via
+  WSL2 com Qt 6.4.2.
+  As evidências estão em `twenty-measurements-fixture-review-{before,after}.log`
+  e `twenty-measurements-fixture-token-comparison.log`, com as decisões
+  em `twenty-measurements-fixture-review-after-literal-decisions.tsv`
+  e os resultados em `ctest-twenty-measurements-fixture-review-{windows,linux}.log`.
+
+## Posições e unidades nas fixtures de cursores
+
+- Os modos vertical e horizontal nomeiam as posições de entrada em
+  segundos e volts. O modo cruzado usa amperes para verificar a
+  unidade exibida. Os deltas, as frequências e as strings esperadas
+  continuam independentes dessas entradas.
+- A proteção de inverso de zero usa a mesma posição para ambos os
+  cursores. A fixture de lacunas distingue as posições antes e depois
+  do buffer e a posição válida a 1 ms. Os valores das cinco amostras
+  e a fórmula da senoide usada para conferir a interpolação continuam
+  explícitos.
+- As tolerâncias de tensão no acompanhamento e de tempo na integração
+  do controlador agrupam as comparações da mesma grandeza. O LLVM
+  23.1.3 registrou 55 para 33 ocorrências no fonte e 174 para 152
+  diagnósticos únicos com os headers. Entre as 33 ocorrências
+  preservadas, 27 são entradas de asserções, três pertencem a fórmulas
+  e três a um vetor curto de amostras. A reexpansão das 15 constantes
+  confirmou 2.141 tokens equivalentes. Os sete testes passaram no
+  Windows e no Linux via WSL2.
+- A suíte de apresentação no Linux registrou 133 testes aprovados,
+  duas fixtures AMR opcionais puladas e uma falha de
+  `LocalServiceTest.RoundTripAndLimits`, reproduzida isoladamente.
+  O handshake anuncia `acquisition.usb_calibration` e
+  `acquisition.prepare_usb_calibration` das alterações de calibração
+  do workspace, e a asserção ainda compara com a lista anterior.
+  As evidências estão em `cursor-system-fixture-review-{before,after}.log`,
+  `cursor-system-fixture-token-comparison.log`,
+  `ctest-cursor-system-fixture-review-{windows,linux}.log` e
+  `ctest-cursor-checkpoint-linux-{presentation,service-retry}.log`.
+
+## Taxas, retenção e tempos nas fixtures do serviço local
+
+- Os IDs de taxa do Scan e do Roll reaparecem nas configurações
+  aceitas, nas combinações rejeitadas e nos comandos de edição da
+  interface. As asserções que conferem os IDs anunciados e as
+  taxas por canal continuam com valores explícitos.
+- A fixture nomeia a janela de observação de 300 ms de um peer
+  ocioso, as 1.000 amostras do deskew, a FFT ao vivo de 4.096
+  amostras, o orçamento de histórico de 1 MiB e os 125 ms de
+  recuperação USB armazenados em nanossegundos.
+- A gravação com lacuna terminal mantém a assinatura explícita
+  e nomeia seus oito bytes. Os três segmentos da sessão usam
+  50 kSa/s. O segmento vazio reutiliza `CH2_CH8_MASK` do
+  cenário de seleção de canais.
+- A lista esperada pelo teste de handshake inclui os dois métodos
+  da calibração USB já anunciados pelo serviço. A comparação
+  exata do conjunto de métodos e eventos continua válida.
+- O LLVM 23.1.3 registrou 80 para 59 ocorrências no fonte e
+  199 para 178 diagnósticos únicos com os headers. A reexpansão das
+  nove constantes, contabilizando à parte os dois métodos do
+  handshake e a máscara reaproveitada, confirmou 13.608 tokens
+  equivalentes. Os logs de análise e equivalência são
+  `local-service-fixture-followup-{before,after}.log` e
+  `local-service-fixture-followup-token-comparison.log`.
+- O Windows aprovou os dois testes selecionados de serviço local.
+  No Linux via WSL2, a suíte de apresentação aprovou 134 de 136
+  casos, com duas fixtures AMR opcionais puladas e zero falhas.
+  A reexecução aprovou `LocalServiceTest.RoundTripAndLimits` em
+  ambas as plataformas. Os logs são
+  `ctest-local-service-fixture-followup-{windows,linux}.log`.
+
+## Amostras, perfis de sonda e calibração em contagens ADC
+
+- Os testes de lote nomeiam amostras por janela e por fase,
+  taxas de amostragem, níveis de tensão, duração da lacuna e
+  deslocamento temporal entre canais em nanossegundos. A fixture
+  mantém explícitos os oito canais e as posições esperadas.
+- A transformação física usa nomes distintos para volts por
+  contagem do ADC, zero em contagens, atenuação e ganho do
+  transdutor em amperes por volt. Os parâmetros de apresentação
+  usam divisões, volts por divisão e segundos, conforme o campo.
+- As entradas de disparo distinguem volts, amperes e pedidos
+  acima ou abaixo da faixa. A fixture da EEPROM nomeia os índices
+  24 e 56 do zero e do divisor da faixa de 20 V no CH1. Os valores
+  de teste 1.980 e 505 ficam explícitos, assim como os códigos
+  esperados de disparo. O perfil serializado nomeia zero, ganho
+  e tara em amperes e confere a preservação dos bits de ganho e
+  tara. O vetor de amostras ADC do reprocessamento permanece
+  legível como fixture.
+  [Tabela de calibração B5/B6](../reverse-engineering/usb-protocol.md)
+- O LLVM 23.1.3 registrou 24 para 4 ocorrências em
+  `sample_contract_test.cpp` e 24 para 10 em
+  `probe_and_calibration_profiles_test.cpp`. Com os headers,
+  foram 122 para 88 diagnósticos únicos, com 17 repetições em cada
+  coleta. A reexpansão das 32 constantes confirmou 3.105 tokens
+  equivalentes. Os 19 testes de amostras, sondas e protocolo de
+  calibração passaram no Windows e no Linux via WSL2. As evidências
+  estão em
+  `samples-probes-fixture-review-{before,after}.log` e
+  `samples-probes-fixture-token-comparison.log`, com os resultados
+  em `ctest-samples-probes-fixture-review-{windows,linux}.log`.
+
+## Respostas USB e fixtures de recuperação interrompida
+
+- A resposta simulada E6 nomeia suas cinco leituras do ADC de
+  temperatura. Os bytes de confirmação, os valores little-endian
+  e o tamanho e conteúdo das respostas ARM válidas e malformadas
+  permanecem explícitos para conferir o protocolo.
+  [Temperatura e versão ARM](../reverse-engineering/usb-protocol.md)
+- A gravação da recuperação usa 256 blocos de 256 KiB, a
+  100 kSa/s, com carimbos espaçados por 700 ms. O cabeçalho
+  legado cobre 60 bytes no CRC e tem 64 bytes antes do primeiro
+  bloco. O poll observa o arquivo temporário a cada 5 ms até
+  encontrar dados além desse cabeçalho. Os 64 bytes cortados da
+  cauda do segmento danificado têm uma constante própria.
+- O teste distingue os prazos do executável de recuperação e
+  dos comandos de reconstrução e exportação do manifesto. A
+  assinatura da lacuna terminal, os argumentos dos executáveis
+  e os resultados esperados continuam visíveis na fixture.
+- O LLVM 23.1.3 registrou 23 para 22 ocorrências em
+  `usb_device_test.cpp` e 17 para 1 em
+  `recovery_interruption_test.cpp`. Com os headers, foram
+  147 para 130 diagnósticos únicos, com 17 repetições em cada
+  coleta. A reexpansão das 13 constantes confirmou 5.101 tokens
+  equivalentes. Os cinco testes direcionados passaram no Windows
+  e no Linux via WSL2. As evidências estão em
+  `usb-recovery-fixture-review-{before,after}.log` e
+  `usb-recovery-fixture-token-comparison.log`, com os resultados
+  em `ctest-usb-recovery-fixture-review-{windows,linux}.log`.
+- A reexecução dos grupos headless `core` e `compression` no
+  Linux via WSL2 aprovou 348 casos, com zero falhas e um caso
+  pulado por falta de locale com vírgula decimal.
+  O log é `ctest-usb-recovery-checkpoint-linux.log`.
+
+## Ignição sintética, limites AMR e aplicação de presets
+
+- A fixture de ignição nomeia a taxa de 100 kSa/s, a escala
+  usada sem referência, o início e comprimento da rampa de
+  disparo, a duração do burn e os parâmetros das oscilações
+  amortecidas. As durações estão em amostras e os níveis em
+  volts, mantendo as expressões e as posições no buffer.
+- Os testes AMR distinguem o cabeçalho incompleto, a assinatura
+  inválida e o arquivo que termina no primeiro par de calibração.
+  Na serialização sintética, a contagem de amostras, os limites
+  de calibração e os parâmetros das formas de onda estão nomeados.
+  Os bytes de preenchimento e a sequência little-endian do
+  cabeçalho inválido permanecem explícitos.
+  [Formato AMR](../reverse-engineering/waveform-formats.md)
+- Os testes Qt nomeiam tolerâncias para o nível de disparo, a
+  escala de tensão por divisão e o offset. O teste de rejeição
+  do preset define o estado inicial da base de tempo, do
+  disparo e do canal ativo. As asserções do estado após a rejeição
+  continuam com os resultados esperados explícitos.
+- O LLVM 23.1.3 registrou 21 para zero ocorrências em
+  `automotive_presets_test.cpp`, 12 para 2 em `amr_parser_test.cpp`
+  e 9 para 2 em `preset_application_test.cpp`. Com os headers,
+  foram 165 para 127 diagnósticos únicos, com 25 repetições em
+  cada coleta. A reexpansão das 34 constantes confirmou 5.236
+  tokens equivalentes. Os 23 testes selecionados passaram no
+  Windows e no Linux via WSL2. As evidências estão em
+  `automotive-amr-fixture-review-{before,after}.log`,
+  `automotive-amr-fixture-token-comparison.log` e
+  `ctest-automotive-amr-fixture-review-{windows,linux}-{core,qt}.log`.
+  A execução em diretório sem as referências originais confirmou
+  os mesmos 2.400 bytes do vetor de ignição sintética e 8.058
+  bytes do AMR serializado antes e depois. O log é
+  `automotive-amr-fixture-comparison.log`.
+
+## Prazos e cargas da desconexão de assinantes e encerramento do daemon
+
+- A fixture de assinantes distingue os prazos de abertura do processo,
+  conexão do cliente e encerramento do daemon. As esperas depois da
+  inscrição e da reinscrição são em milissegundos. Com a aquisição
+  parada, os dois pedidos de prévia compartilham o prazo de 3 s e a
+  espera de até 50 ms por tentativa. A máscara seleciona CH1 a CH4 e
+  os 1.000 Hz são a taxa solicitada pelo cliente.
+- A fixture de encerramento usa um prazo de estado de 6 s e um
+  intervalo de consulta de 40 ms, expressos com `std::chrono`.
+  Ela solicita 128 blocos do histórico, até 4.000 pontos por página
+  e envia 96 pedidos consecutivos de prévia a partir do ID 1.000
+  pela conexão que fica sem ler. A contagem esperada do histórico
+  fica explícita.
+- O teste Linux aplica o mesmo limite de 40.000 bytes nos campos
+  soft e hard de `RLIMIT_FSIZE`. A verificação do tamanho do arquivo
+  truncado mantém o valor esperado explícito. Os identificadores
+  de canais rejeitados e os modos de permissão dos sockets também
+  permanecem como referências diretas.
+- O LLVM 23.1.3 registrou 12 para zero ocorrências em
+  `service_peer_churn_test.cpp` e 8 para zero em
+  `service_shutdown_test.cpp`. Com os headers, foram 49 para 29
+  diagnósticos únicos, com 20 repetições em cada coleta. A reexpansão
+  das 19 constantes confirmou 4.678 tokens equivalentes, incluindo
+  o trecho compilado apenas no Linux. Passaram três testes no
+  Windows e cinco no Linux via WSL2, onde também são exercitados
+  o socket privado e o limite de tamanho do arquivo.
+  As evidências estão em
+  `service-lifecycle-fixture-review-{before,after}.log`
+  e `service-lifecycle-fixture-token-comparison.log`, com os
+  resultados em
+  `ctest-service-lifecycle-fixture-review-{windows,linux}-{core,qt}.log`.
+
+## Múltiplas instâncias e utilitários de teste
+
+- A fixture de duas instâncias nomeia os tons Roll e Triggered, a
+  tolerância relativa de 5%, os marcos de blocos gravados e os
+  intervalos de consulta. Os valores de frequência esperados
+  continuam explícitos. O teste do snapshot de calibração nomeia
+  os zeros de 1.977 e 2.110 contagens e o disparo de 21 V que
+  distingue os perfis.
+- O wrapper do daemon reutiliza o prazo de conexão de 8 s do
+  cliente RPC de teste. Os prazos de encerramento e de observação
+  de estado continuam independentes. O cliente nomeia a cadência
+  de reconexão e o buffer de leitura de 16 KiB. O executador de
+  processos nomeia o prazo padrão de 15 s e reutiliza o buffer
+  de 8 KiB para drenar a saída nos dois sistemas. O Windows
+  aguarda até 5 s depois de forçar o encerramento do processo.
+- O diretório temporário nomeia o máximo de 16 tentativas e deriva
+  os 32 dígitos hexadecimais de duas palavras com 16 dígitos cada.
+  O sandbox IPC distingue a largura hexadecimal dos sufixos de
+  relógio e contador. As máscaras hexadecimais permanecem explícitas
+  para mostrar os bits selecionados.
+- O LLVM 23.1.3 registrou 12 para zero ocorrências no teste de
+  múltiplas instâncias e 14 para 3 nos utilitários. A análise de
+  três unidades, incluindo os demais headers, passou de 46 para
+  23 diagnósticos únicos e de três para uma repetição. A reexpansão
+  das 24 declarações confirmou 11.378 tokens equivalentes usando a
+  cópia do worktree tirada antes desta etapa.
+  As evidências estão em `multi-instance-fixture-review-{before,after}.log`
+  e `multi-instance-fixture-token-comparison.log`.
+- No Windows passaram 14 testes de integração e três de Qt Quick.
+  No Linux via WSL2, os grupos `core` e `compression` tiveram 348
+  aprovações, zero falhas e um caso pulado por falta de locale com
+  vírgula decimal. Os resultados estão em
+  `ctest-multi-instance-fixture-review-{windows,linux,quick}.log`.
+
+## Renderização Widgets e edição concorrente de padrões
+
+- O smoke test Widgets usa fontes de 9 pt quando disponíveis,
+  janela de 1.200 × 750 px e cinco ciclos de eventos espaçados
+  por 30 ms. A fixture ainda abre o AMR, aplica o preset, renderiza
+  e confere as dimensões e a gravação da imagem.
+- A fixture do editor usa oito posições para checar uma edição
+  válida, o limite superior e a limpeza do padrão. Os leitores
+  concorrentes percorrem o snapshot em passos de 97 posições
+  enquanto o editor realiza 200 atualizações. Os bytes de máscara
+  e o período esperado no upload continuam explícitos.
+- Os 40 avisos nos três renderizadores correspondem a componentes
+  RGB e de opacidade. A conferência no fonte associou cada literal
+  a seu papel na paleta, incluindo grade, fundo, eixos, cursores
+  e sinais especiais. Os componentes continuam junto das chamadas
+  `QColor`. O inventário é `render-palette-reviewed-literals.tsv`.
+- O LLVM 23.1.3 registrou 6 para zero ocorrências em
+  `widgets_smoke_test.cpp` e 5 para 2 em `pattern_editor_test.cpp`.
+  Com os headers, foram 45 para 36 diagnósticos únicos. A reexpansão
+  das oito constantes confirmou 1.205 tokens equivalentes.
+  Os quatro testes selecionados passaram no Windows e no Linux
+  via WSL2. A leitura concorrente de snapshots passou em mais
+  20 execuções em cada ambiente. As evidências estão em
+  `widgets-pattern-fixture-review-{before,after}.log`,
+  `widgets-pattern-fixture-token-comparison.log`,
+  `ctest-widgets-pattern-fixture-review-{windows,linux}-{core,widgets}.log`
+  e `ctest-pattern-snapshot-repeat-{windows,linux}.log`.
+
+## Offsets do LSREC nas fixtures de argumentos e rotação
+
+- A fixture da CLI nomeia os comprimentos dos cabeçalhos legado
+  e de bloco. Os offsets de carimbo, tamanho do payload, flags,
+  faixa e CRC explicitam o layout usado para construir arquivos
+  legados, truncados ou com entradas de erro. Os offsets continuam
+  definidos na fixture, de forma independente das estruturas do
+  leitor. Os valores hexadecimais `0x0a` e `0x06` preservam
+  explícitas as duas combinações de flags usadas na verificação.
+  [Integridade do LSREC](lsrec-v2-integrity.md)
+- A captura que verifica inversão nomeia as 16 amostras e
+  mantém a contagem explícita passada à CLI. O teste de disputa
+  por um arquivo usa o mesmo prazo para os dois processos. O
+  perfil sintético identifica seu zero de 1.977 contagens,
+  preservando os níveis de disparo fornecidos na linha de comando.
+- Na rotação, o gerador de amostras nomeia o passo de fase,
+  o passo ADC entre blocos e a quantidade de códigos ADC.
+  Os cenários nomeiam a atenuação de 10×, o bloco de 100 pontos
+  e as taxas dos testes de checkpoint e de reserva de disco.
+- O LLVM 23.1.3 registrou 27 para 2 ocorrências em
+  `acqd_arguments_test.cpp` e 9 para zero em
+  `capture_rotation_test.cpp`. Com os headers, foram 82 para
+  48 diagnósticos únicos, com 45 repetições por coleta.
+  A reexpansão das 20 constantes confirmou 15.547 tokens
+  equivalentes em relação ao worktree anterior a esta etapa.
+  Cinco testes de rotação instrumentados registraram os mesmos
+  154.348 bytes de entradas. Passaram 22 testes no Windows e
+  21 no Linux via WSL2. O Windows inclui o caso de substituição
+  de manifesto com um handle aberto. As evidências estão em
+  `acqd-rotation-fixture-review-{before,after}.log`,
+  `acqd-rotation-fixture-token-comparison.log` e
+  `acqd-rotation-fixture-bytes-comparison.log`, com os resultados
+  em `ctest-acqd-rotation-fixture-review-{windows,linux}.log`.
+
+## Passo do CRC32, normalização FFT e tabelas nominais
+
+- A construção das fatias CRC32 e o processamento dos bytes
+  restantes reutilizam `LSREC_BITS_PER_BYTE`. A expressão
+  desenrolada conserva os índices das fatias e as máscaras
+  explícitas para mostrar a associação com cada byte de entrada.
+  As asserções de representação e layout continuam verificando
+  larguras fixas de forma independente dos tipos serializados.
+- A FFT nomeia o peso de 0,5 aplicado à soma da janela na
+  normalização dos bins internos do espectro unilateral. Os
+  coeficientes e harmônicos das janelas, a fórmula de frequência
+  de Nyquist e o cálculo de amplitude em DC e Nyquist continuam
+  explícitos. [Corpus de FFT](../reverse-engineering/behavior-corpus.md)
+- As tabelas de faixa e taxas agregadas em `core/types.hpp`
+  apresentam cada valor nominal ao lado de seu código. O span
+  de 5,118 V da faixa de 2,5 V permanece o valor nominal
+  documentado. Os 60 literais remanescentes nos três arquivos
+  foram conferidos no fonte e registrados em
+  `crc-fft-rates-retained-literals.tsv`.
+- O LLVM 23.1.3 registrou 27 para 25 ocorrências em
+  `capture_format.hpp`; `fft_processor.cpp` manteve 20. A
+  coleta das duas unidades passou de 92 para 90 diagnósticos
+  únicos. Os 8.200 vetores de CRC testados coincidiram com uma
+  implementação bit a bit em três pontos de divisão por vetor.
+  A comparação antes e depois confirmou 98.400 bytes de resultados
+  CRC e 464.983 bytes no verificador que inclui 288 casos de FFT.
+  Os 57 testes selecionados de integridade, compressão e DSP
+  passaram no Windows e no Linux via WSL2.
+  As evidências estão em `crc-fft-contract-review-{before,after}.log`
+  e `crc-fft-contract-comparison.log`, com os resultados em
+  `ctest-crc-fft-contract-review-{windows,linux}.log`.
+
+## Largura e máscara das palavras de aquisição USB
+
+- `ADC_SAMPLE_WORD_BYTES` nomeia o tamanho de dois bytes da palavra
+  little-endian de aquisição. Os decodificadores Triggered, Roll
+  e Scan usam essa largura para validar tamanhos e navegar pelo
+  buffer. O backend Triggered a reutiliza para calcular varreduras
+  completas e preservar as palavras da cauda.
+- `ADC_SAMPLE_WORD_MASK` seleciona os 12 bits da contagem ADC no
+  desentrelaçamento e na cauda do Triggered. A checagem prévia dos
+  bits altos no cenário de seis vias em taxa de pico permanece
+  explícita. Os deslocamentos little-endian e as larguras da
+  leitura de temperatura e da EEPROM têm seus próprios contextos.
+  [Protocolo e capturas USB](../reverse-engineering/usb-protocol.md)
+- O LLVM 23.1.3 registrou 55 para 52 ocorrências em
+  `packets.hpp` e 6 para 5 em `usb_device.cpp`.
+  Nas duas unidades, foram 151 para 147 diagnósticos únicos e
+  76 para 73 emissões repetidas. A reexpansão no backend
+  confirmou 11.014 tokens equivalentes, inclusive a conversão
+  original para `unsigned` no tamanho mínimo da varredura.
+- Os 175 casos de desentrelaçamento incluíram todas as 65.536
+  palavras de 16 bits, entradas ímpares e máscaras esparsas.
+  A comparação produziu 4.581.690 bytes de saída idênticos.
+  Os 52 testes de protocolo, backend simulado e replay passaram
+  no Windows e no Linux via WSL2.
+  As evidências estão em `usb-adc-contract-review-{before,after}.log`,
+  `usb-adc-contract-comparison.log` e
+  `usb-adc-backend-token-comparison.log`, com os resultados em
+  `ctest-usb-adc-contract-review-{windows,linux}.log`.
+
+## Verificação acumulada após a revisão USB
+
+- O verificador comparou a lista de unidades desta coleta com a
+  linha de base e encontrou as mesmas 135, com zero faltas,
+  excedentes ou erros de análise. As duas grafias do check
+  identificaram as mesmas ocorrências. Nenhuma supressão para
+  esses checks foi introduzida.
+- A suíte headless `core` e `compression` no Linux via WSL2,
+  com os binários reconstruídos depois da etapa USB, teve
+  348 aprovações, zero falhas e um caso pulado por ausência de
+  locale com vírgula decimal. O caso de locale passou no Windows
+  junto com quatro testes de contrato RPC. Os logs são
+  `ctest-usb-adc-checkpoint-linux-headless.log` e
+  `ctest-usb-adc-checkpoint-windows-rpc-locale.log`.
+
+## Falhas de escrita, histórico local e seleção de locale
+
+- A interrupção de escrita no Windows distingue os buffers de
+  pipe de 4 KiB e a leitura dos oito bytes da assinatura LSREC.
+  O cenário de espera usa buffers de pipe e leitura de 64 KiB
+  com responsabilidades próprias. No Linux, os limites de arquivo
+  de 64 e 40.000 bytes representam, respectivamente, o cabeçalho
+  sem blocos e um bloco parcial. O conteúdo esperado e os tamanhos
+  verificados permanecem explícitos.
+- O histórico local nomeia o período de 200 ms em que a captura
+  parada deve conservar os blocos. As duas fases de processamento
+  de eventos usam o mesmo intervalo de 10 ms. A seleção de locale
+  nomeia seu buffer de 16 bytes e o valor 1,5, mantendo a string
+  esperada e os valores JSON independentes.
+- O LLVM 23.1.3 registrou 4 para zero ocorrências em
+  `recording_io_failure_test.cpp`, 3 para zero em
+  `recording_stall_test.cpp`, 3 para zero em
+  `local_history_test.cpp` e 2 para zero em `json_locale_test.cpp`.
+  Com os headers foram 127 para 115 diagnósticos únicos, com uma
+  repetição em ambas as coletas. A reexpansão das 14 constantes
+  confirmou 4.541 tokens equivalentes. Os seis testes
+  executados em cada plataforma passaram. O Windows executou o
+  teste com vírgula decimal, pulado no Linux via WSL2 por falta
+  desse locale. As evidências estão em
+  `io-history-locale-fixture-review-{before,after}.log` e
+  `io-history-locale-fixture-token-comparison.log`, com os resultados
+  em `ctest-io-history-locale-fixture-review-{windows,linux}-{core,qt}.log`.
+- A reexecução da suíte de apresentação registrou 136 aprovações
+  no Windows e 134 no Linux via WSL2, com dois testes AMR opcionais
+  pulados no Linux e zero falhas em ambos os ambientes. Os logs são
+  `ctest-io-history-locale-checkpoint-{windows,linux}-presentation.log`.
+- No inventário anterior, duas ocorrências em `amr_validator.cpp`
+  eram larguras de coluna e uma em `rpc/schema.hpp` era a máscara
+  da metade baixa de um byte. O helper Qt recém-adicionado para
+  calibração tem uma ocorrência que especifica 15 dígitos na
+  passagem da tensão à CLI. Esses valores permanecem junto às
+  chamadas que documentam o formato de saída.
+
+## Conferência final
+
+A coleta final com LLVM 23.1.3 confirmou as 135 unidades do inventário
+inicial, com zero erros. As duas grafias do check apontaram o mesmo
+conjunto de ocorrências. A queda foi de 3.017 diagnósticos únicos
+(52,1%) e de 15.258 emissões repetidas em headers. Os diagnósticos
+que permanecem continuam disponíveis no inventário deduplicado.
+
+| Grupo | Referência preservada e verificação |
+| --- | --- |
+| USB e calibração | Os opcodes, bytes de replay, taxas medidas, divisores e a checagem de bits altos permanecem conferíveis no fonte e nas capturas. O comparador de desentrelaçamento cobre os 65.536 valores da palavra no barramento e o replay cobre os caminhos do backend. |
+| LSREC, compressão e recuperação | As asserções de tamanhos permanecem independentes do código serializador. As comparações cobrem bytes de amostras, CRC incremental, contêineres e metadados reconstruídos. As verificações v1 a v5 exercitam gravações existentes e limites de truncamento. |
+| RPC, aquisição, temporização e filas | Os formatos de mensagem, as opções padrão, os prazos e os limites de retenção têm comparações de representações, testes de serviço e testes de interrupção. Faixas, taxas e sessões sem relógio mantêm expectativas independentes nas fixtures. |
+| DSP, análise automotiva e interface | Os coeficientes de janela, a escala e as unidades do corpus, as cores da paleta e os resultados esperados das medições continuam comparáveis diretamente. Há comparação de 288 casos de FFT, traços sintéticos, geometria e pixels, além dos testes de apresentação. |
+| Benchmarks e testes | Os contadores esperados, máscaras, posições de edição, quantidades de linhas de exportação e valores das amostras continuam explícitos onde definem o cenário. No smoke Quick, a leitura por cenário distingue as pausas de toque dos limites de espera por mudança visual e dos tamanhos das fixtures. Os relatórios de benchmark foram comparados por carga e contadores. |
+
+O inventário de contexto separa as ocorrências pelo trecho de código.
+O arquivo `after-final-semantic-review-reviewed-assertions.tsv` localiza
+201 literais de comparações e tolerâncias diretas. Os arquivos
+`render-palette-reviewed-literals.tsv` e
+`crc-fft-rates-retained-literals.tsv` registram decisões em grupos
+de produção. As ambiguidades de engenharia reversa estão descritas
+em **Literais mantidos e pendências**. A revisão introduziu zero
+supressões para os dois checks.
+
+Nos binários headless reconstruídos, passaram 345 testes no Windows
+e 348 no Linux via WSL2. O caso de vírgula decimal ficou pulado
+no Linux e passou no Windows. Os logs são
+`ctest-final-semantic-review-{windows,linux}-headless.log`.
+Na apresentação passaram 136 testes no Windows e 134 no Linux
+via WSL2, com duas fixtures AMR opcionais puladas no Linux.
+Os seis testes de renderização Widgets e Quick passaram no Windows
+após reconstruir os alvos. As evidências são
+`ctest-io-history-locale-checkpoint-{windows,linux}-presentation.log`
+e `ctest-final-semantic-review-windows-render.log`.
 
 ## Reprodução
 

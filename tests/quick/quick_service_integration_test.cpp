@@ -19,10 +19,13 @@ namespace {
 
 namespace api = hantek::service::api;
 
+constexpr auto STATUS_WAIT_TIMEOUT = std::chrono::seconds{8};
+constexpr auto STATUS_POLL_INTERVAL = std::chrono::milliseconds{40};
+
 template <typename Pred>
 api::ServiceStatus wait_status(hantek::test::RpcClient& peer,
                                 Pred pred,
-                                std::chrono::milliseconds timeout = std::chrono::seconds(8)) {
+                                std::chrono::milliseconds timeout = STATUS_WAIT_TIMEOUT) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true) {
         auto st = peer.call<api::GetStatus>();
@@ -37,7 +40,7 @@ api::ServiceStatus wait_status(hantek::test::RpcClient& peer,
             ADD_FAILURE() << "unexpected worker state=" << static_cast<int>(st->state);
             return *st;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        std::this_thread::sleep_for(STATUS_POLL_INTERVAL);
     }
 }
 
@@ -47,6 +50,13 @@ std::string read_str(const std::filesystem::path& p) {
 }
 
 TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
+    constexpr auto OBSERVER_TIMEOUT = std::chrono::seconds{20};
+    constexpr auto RECORDING_WORKFLOW_TIMEOUT = std::chrono::seconds{25};
+    constexpr auto RECOVERY_WORKFLOW_TIMEOUT = std::chrono::seconds{20};
+    constexpr auto PREVIEW_WORKFLOW_TIMEOUT = std::chrono::seconds{20};
+    constexpr auto SINGLE_SHOT_WORKFLOW_TIMEOUT = std::chrono::seconds{20};
+    constexpr auto DAEMON_SHUTDOWN_TIMEOUT = std::chrono::seconds{10};
+    constexpr int TRUNCATED_HEADER_BYTES = 32;
     hantek::test::TestSandbox sb("quick_srv");
     const std::string name = sb.endpoint("q");
     const std::string self_exe = LIBRESCOPE_TEST_QUICK_TESTS_PATH;
@@ -86,7 +96,7 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     auto observed = hantek::test::run_process({
         .args = {self_exe, "--observe-service"},
         .env = gui_env,
-        .timeout = std::chrono::seconds(20),
+        .timeout = OBSERVER_TIMEOUT,
     });
     EXPECT_TRUE(observed.ok()) << observed.stdout_bytes << "\n" << observed.stderr_bytes;
     EXPECT_TRUE(daemon->is_running());
@@ -109,7 +119,7 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     auto gui_rec = hantek::test::run_process({
         .args = {self_exe, "--exercise-service-recording", "--recording-directory", chosen.string()},
         .env = gui_env,
-        .timeout = std::chrono::seconds(25),
+        .timeout = RECORDING_WORKFLOW_TIMEOUT,
     });
     EXPECT_TRUE(gui_rec.ok()) << gui_rec.stdout_bytes << "\n" << gui_rec.stderr_bytes;
 
@@ -134,14 +144,14 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     }
     const auto first = interrupted / std::filesystem::u8path(segments.front()["file_name"].string_value());
     const auto tail = interrupted / std::filesystem::u8path(segments.back()["file_name"].string_value());
-    std::filesystem::resize_file(tail, 32);
+    std::filesystem::resize_file(tail, TRUNCATED_HEADER_BYTES);
     const auto rebuilt = interrupted / "recovered.manifest.json";
     const auto csv = interrupted / "recovered.csv";
     auto recovered = hantek::test::run_process({
         .args = {self_exe, "--exercise-capture-maintenance", first.string(), rebuilt.string(), csv.string(),
                  "--rebuild-session", "--compact-workflow"},
         .env = gui_env,
-        .timeout = std::chrono::seconds(20),
+        .timeout = RECOVERY_WORKFLOW_TIMEOUT,
     });
     ASSERT_TRUE(recovered.ok()) << recovered.stdout_bytes << "\n" << recovered.stderr_bytes;
     EXPECT_EQ(std::filesystem::file_size(tail), 32U);
@@ -162,7 +172,7 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     auto gui_preview = hantek::test::run_process({
         .args = {self_exe, "--exercise-service-preview"},
         .env = gui_env,
-        .timeout = std::chrono::seconds(20),
+        .timeout = PREVIEW_WORKFLOW_TIMEOUT,
     });
     EXPECT_TRUE(gui_preview.ok()) << gui_preview.stdout_bytes << "\n" << gui_preview.stderr_bytes;
     auto previewed = peer.call<api::GetStatus>();
@@ -174,7 +184,7 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     auto gui_single = hantek::test::run_process({
         .args = {self_exe, "--exercise-service-single"},
         .env = gui_env,
-        .timeout = std::chrono::seconds(20),
+        .timeout = SINGLE_SHOT_WORKFLOW_TIMEOUT,
     });
     EXPECT_TRUE(gui_single.ok()) << gui_single.stdout_bytes << "\n" << gui_single.stderr_bytes;
     auto single = peer.call<api::GetStatus>();
@@ -185,10 +195,13 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
 
     peer.close();
     ASSERT_TRUE(daemon->terminate_graceful());
-    EXPECT_EQ(daemon->wait(std::chrono::seconds(10)).exit_code, 0);
+    EXPECT_EQ(daemon->wait(DAEMON_SHUTDOWN_TIMEOUT).exit_code, 0);
 }
 
 TEST(QuickServiceIntegrationTest, GeneratorReadbackFromService) {
+    constexpr int PATTERN_POINTS = 1440;
+    constexpr int GENERATOR_STEP_US = 1000;
+    constexpr auto READBACK_WORKFLOW_TIMEOUT = std::chrono::seconds{20};
     hantek::test::TestSandbox sb("quick_gen");
     const std::string name = sb.endpoint("qg");
     const std::string self_exe = LIBRESCOPE_TEST_QUICK_TESTS_PATH;
@@ -210,9 +223,9 @@ TEST(QuickServiceIntegrationTest, GeneratorReadbackFromService) {
     ASSERT_TRUE(peer_res->call<api::Configure>(sim).has_value());
 
     api::GeneratorConfig gen_cfg;
-    gen_cfg.period_us = 1000;
-    gen_cfg.pattern.resize(1440);
-    for (std::size_t i = 0; i < 1440; ++i) {
+    gen_cfg.period_us = GENERATOR_STEP_US;
+    gen_cfg.pattern.resize(PATTERN_POINTS);
+    for (std::size_t i = 0; i < PATTERN_POINTS; ++i) {
         gen_cfg.pattern[i] = static_cast<uint8_t>((73 * i + 19 * (i / 256)) & 255);
     }
     ASSERT_TRUE(peer_res->call<api::ConfigureGenerator>(gen_cfg).has_value());
@@ -225,7 +238,7 @@ TEST(QuickServiceIntegrationTest, GeneratorReadbackFromService) {
     auto res = hantek::test::run_process({
         .args = {self_exe, "--exercise-service-generator-readback"},
         .env = gui_env,
-        .timeout = std::chrono::seconds(20),
+        .timeout = READBACK_WORKFLOW_TIMEOUT,
     });
     EXPECT_TRUE(res.ok()) << res.stdout_bytes << "\n" << res.stderr_bytes;
 
@@ -234,6 +247,13 @@ TEST(QuickServiceIntegrationTest, GeneratorReadbackFromService) {
 }
 
 TEST(QuickServiceIntegrationTest, RecoveredReplayTerminalGap) {
+    constexpr auto CAPTURE_START_TIMESTAMP_NS = 1'000'000'000ULL;
+    constexpr auto BLOCK_INTERVAL_NS = 20'000'000ULL;
+    constexpr double SAMPLE_RATE_HZ = 200'000.0;
+    constexpr int BLOCK_SAMPLES_PER_CHANNEL = 4000;
+    constexpr int FILE_HEADER_CRC_INPUT_BYTES = 60;
+    constexpr int BLOCK_HEADER_CRC_INPUT_BYTES = 32;
+    constexpr auto MAINTENANCE_WORKFLOW_TIMEOUT = std::chrono::seconds{20};
     test::TempDirectory tmp("quick_rec_replay");
     const auto raw_capture = tmp.path() / "two_blocks.lsrec";
     const auto recovered = tmp.path() / "recovered.lsrec";
@@ -245,30 +265,30 @@ TEST(QuickServiceIntegrationTest, RecoveredReplayTerminalGap) {
         hdr.magic = {'L', 'S', 'R', 'E', 'C', '0', '3', '\0'};
         hdr.version = 3;
         hdr.header_size = sizeof(hdr);
-        hdr.start_timestamp_ns = 1'000'000'000ULL;
-        hdr.sample_rate_hz = 200'000.0;
+        hdr.start_timestamp_ns = CAPTURE_START_TIMESTAMP_NS;
+        hdr.sample_rate_hz = SAMPLE_RATE_HZ;
         hdr.active_channels_mask = 1;
         hdr.sample_format = 0;
         hdr.channel_count = 1;
         hdr.reserved_flags = 3;
-        hdr.channel_rate_hz = 200'000.0;
+        hdr.channel_rate_hz = SAMPLE_RATE_HZ;
         hdr.header_crc32 = hantek::recording::Crc32::calculate(
-            {reinterpret_cast<const uint8_t*>(&hdr), 60});
+            {reinterpret_cast<const uint8_t*>(&hdr), FILE_HEADER_CRC_INPUT_BYTES});
         os.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
 
-        std::vector<float> samples(4000, 1.0F);
+        std::vector<float> samples(BLOCK_SAMPLES_PER_CHANNEL, 1.0F);
         std::vector<uint8_t> payload(samples.size() * sizeof(float));
         std::memcpy(payload.data(), samples.data(), payload.size());
         for (uint64_t seq = 0; seq < 2; ++seq) {
             hantek::recording::BlockHeader blk{};
             blk.sync_marker = hantek::recording::BLOCK_SYNC_MARKER;
             blk.seq_id = seq;
-            blk.timestamp_ns = 1'000'000'000ULL + seq * 20'000'000ULL;
-            blk.points_per_channel = 4000;
+            blk.timestamp_ns = CAPTURE_START_TIMESTAMP_NS + seq * BLOCK_INTERVAL_NS;
+            blk.points_per_channel = BLOCK_SAMPLES_PER_CHANNEL;
             blk.payload_bytes = static_cast<uint32_t>(payload.size());
             blk.channel_mask = 1;
             const uint32_t c1 = hantek::recording::Crc32::calculate(
-                {reinterpret_cast<const uint8_t*>(&blk), 32});
+                {reinterpret_cast<const uint8_t*>(&blk), BLOCK_HEADER_CRC_INPUT_BYTES});
             blk.block_crc32 = hantek::recording::Crc32::calculate(payload, ~c1);
             os.write(reinterpret_cast<const char*>(&blk), sizeof(blk));
             os.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
@@ -281,7 +301,7 @@ TEST(QuickServiceIntegrationTest, RecoveredReplayTerminalGap) {
         .args = {self_exe, "--exercise-capture-maintenance", raw_capture.string(), recovered.string(),
                  (raw_capture.parent_path() / "recovered.csv").string()},
         .env = {{"QT_QPA_PLATFORM", "offscreen"}, {"QT_QUICK_BACKEND", "software"}},
-        .timeout = std::chrono::seconds(20),
+        .timeout = MAINTENANCE_WORKFLOW_TIMEOUT,
     });
     ASSERT_TRUE(maintenance.ok()) << maintenance.stdout_bytes << "\n" << maintenance.stderr_bytes;
     EXPECT_TRUE(read_str(raw_capture).ends_with("truncated"));

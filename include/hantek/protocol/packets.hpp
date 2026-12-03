@@ -18,6 +18,8 @@ namespace hantek::protocol {
 inline constexpr int CHANNEL_SETTINGS_COMMAND_BYTES = 1 + ANALOG_INPUT_CHANNELS;
 inline constexpr int HORIZONTAL_TRIGGER_COMMAND_BYTES = 9;
 inline constexpr int PEAK_RATE_PRE_TRIGGER_PERCENT = 50;
+inline constexpr int ADC_SAMPLE_WORD_BYTES = 2;
+inline constexpr int ADC_SAMPLE_WORD_MASK = 0x0FFF;
 
 namespace detail {
 inline constexpr int TRIGGERED_WINDOW_BYTES = 8000;
@@ -443,11 +445,11 @@ inline void deinterleave_triggered_samples(
     std::array<std::vector<core::RawSample>, ANALOG_INPUT_CHANNELS>& out_channels,
     std::optional<core::SampleRateCode> rate = std::nullopt
 ) {
-    if (raw_bytes.size() < 2 || active_channel_indices.empty()) {
+    if (raw_bytes.size() < ADC_SAMPLE_WORD_BYTES || active_channel_indices.empty()) {
         return;
     }
 
-    const size_t word_count = raw_bytes.size() / 2;
+    const size_t word_count = raw_bytes.size() / ADC_SAMPLE_WORD_BYTES;
     const uint8_t user_ch_count = static_cast<uint8_t>(active_channel_indices.size());
     const uint8_t physical_width = rate ? triggered_scan_width(*rate, user_ch_count) : round_physical_channels(user_ch_count);
 
@@ -461,16 +463,17 @@ inline void deinterleave_triggered_samples(
         auto& samples = out_channels[channel];
         const size_t paired_words = word_count & ~size_t{1};
         for (size_t i = 0; i < word_count; ++i) {
-            const size_t offset = 2 * (i < paired_words ? (i ^ 1U) : i);
-            samples.push_back((raw_bytes[offset] | (raw_bytes[offset + 1] << 8)) & 0x0FFF);
+            const size_t offset = ADC_SAMPLE_WORD_BYTES * (i < paired_words ? (i ^ 1U) : i);
+            samples.push_back((raw_bytes[offset] | (raw_bytes[offset + 1] << 8)) & ADC_SAMPLE_WORD_MASK);
         }
         return;
     }
 
     size_t lane_slot = 0;
     for (size_t i = 0; i < word_count; ++i) {
-        uint16_t word = static_cast<uint16_t>(raw_bytes[i * 2] | (static_cast<uint16_t>(raw_bytes[i * 2 + 1]) << 8));
-        core::RawSample adc_12bit = word & 0x0FFF;
+        const size_t offset = i * ADC_SAMPLE_WORD_BYTES;
+        uint16_t word = static_cast<uint16_t>(raw_bytes[offset] | (static_cast<uint16_t>(raw_bytes[offset + 1]) << 8));
+        core::RawSample adc_12bit = word & ADC_SAMPLE_WORD_MASK;
 
         if (lane_slot < user_ch_count) {
             uint8_t ch = active_channel_indices[lane_slot];
@@ -490,11 +493,11 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     std::span<const uint8_t> active_channel_indices,
     std::array<std::vector<core::RawSample>, ANALOG_INPUT_CHANNELS>& out_channels
 ) {
-    if (raw_bytes.size() < 2 || active_channel_indices.empty()) {
+    if (raw_bytes.size() < ADC_SAMPLE_WORD_BYTES || active_channel_indices.empty()) {
         return;
     }
 
-    const size_t word_count = raw_bytes.size() / 2;
+    const size_t word_count = raw_bytes.size() / ADC_SAMPLE_WORD_BYTES;
     const size_t user_ch_count = active_channel_indices.size();
     const size_t row_width = continuous_row_words(mode, user_ch_count);
     if (!row_width) {
@@ -517,9 +520,9 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
             if (channel >= out_channels.size()) {
                 continue;
             }
-            const size_t offset = 2 * (row + col);
+            const size_t offset = ADC_SAMPLE_WORD_BYTES * (row + col);
             const auto word = raw_bytes[offset] | (uint16_t(raw_bytes[offset + 1]) << 8);
-            out_channels[channel].push_back(static_cast<core::RawSample>(word & 0x0fff));
+            out_channels[channel].push_back(static_cast<core::RawSample>(word & ADC_SAMPLE_WORD_MASK));
         }
     }
 }

@@ -16,18 +16,20 @@ TEST(DspTest, DutyCycleMeasurement50Percent) {
     constexpr int PULSE_CYCLES = 3;
     constexpr int HIGH_SAMPLES = 50;
     constexpr int LOW_SAMPLES = 50;
+    constexpr float HIGH_V = 5.0F;
+    constexpr double SAMPLE_RATE_HZ = 100'000.0;
     std::vector<float> samples;
     samples.reserve(PULSE_CYCLES * (HIGH_SAMPLES + LOW_SAMPLES));
     for (int cycle = 0; cycle < PULSE_CYCLES; ++cycle) {
         for (int i = 0; i < HIGH_SAMPLES; ++i) {
-            samples.push_back(5.0F);
+            samples.push_back(HIGH_V);
         }
         for (int i = 0; i < LOW_SAMPLES; ++i) {
             samples.push_back(0.0F);
         }
     }
 
-    auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
+    auto meas = SignalProcessor::measure_pulse(samples, SAMPLE_RATE_HZ);
     ASSERT_TRUE(meas.has_value());
     EXPECT_NEAR(meas->duty_cycle_percent, 50.0F, 1.0F);
     EXPECT_NEAR(meas->period_sec, 0.001F, 1e-4F);
@@ -37,17 +39,19 @@ TEST(DspTest, DutyCycleMeasurement60Percent) {
     constexpr int PULSE_CYCLES = 3;
     constexpr int HIGH_SAMPLES = 60;
     constexpr int LOW_SAMPLES = 40;
+    constexpr float HIGH_V = 5.0F;
+    constexpr double SAMPLE_RATE_HZ = 100'000.0;
     std::vector<float> samples;
     for (int cycle = 0; cycle < PULSE_CYCLES; ++cycle) {
         for (int i = 0; i < HIGH_SAMPLES; ++i) {
-            samples.push_back(5.0F);
+            samples.push_back(HIGH_V);
         }
         for (int i = 0; i < LOW_SAMPLES; ++i) {
             samples.push_back(0.0F);
         }
     }
 
-    auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
+    auto meas = SignalProcessor::measure_pulse(samples, SAMPLE_RATE_HZ);
     ASSERT_TRUE(meas.has_value());
     EXPECT_NEAR(meas->duty_cycle_percent, 60.0F, 1.5F);
 }
@@ -56,18 +60,20 @@ TEST(DspTest, PulseWidth25Percent) {
     constexpr int PULSE_CYCLES = 3;
     constexpr int HIGH_SAMPLES = 25;
     constexpr int LOW_SAMPLES = 75;
+    constexpr float HIGH_V = 12.0F;
+    constexpr double SAMPLE_RATE_HZ = 100'000.0;
     std::vector<float> samples;
     samples.reserve(PULSE_CYCLES * (HIGH_SAMPLES + LOW_SAMPLES));
     for (int cycle = 0; cycle < PULSE_CYCLES; ++cycle) {
         for (int i = 0; i < HIGH_SAMPLES; ++i) {
-            samples.push_back(12.0F);
+            samples.push_back(HIGH_V);
         }
         for (int i = 0; i < LOW_SAMPLES; ++i) {
             samples.push_back(0.0F);
         }
     }
 
-    auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
+    auto meas = SignalProcessor::measure_pulse(samples, SAMPLE_RATE_HZ);
     ASSERT_TRUE(meas.has_value());
     EXPECT_NEAR(meas->duty_cycle_percent, 25.0F, 1.0F);
 }
@@ -118,6 +124,8 @@ TEST(DspTest, DecimationAndInterpolation) {
 }
 
 TEST(DspTest, PreMeasAndCalibratedVpp) {
+    constexpr int ADC_FULL_SCALE_CODE = 4095;
+    constexpr double SAMPLE_INTERVAL_S = 1e-6;
     std::vector<int16_t> adc_data = {
         100, 500, 2048, -100, -500, -2048, 1500, -1500, 2000, -2000
     };
@@ -125,24 +133,26 @@ TEST(DspTest, PreMeasAndCalibratedVpp) {
     EXPECT_EQ(pt.max_peak(), 2048);
     EXPECT_EQ(pt.min_trough(), -2048);
 
-    double vpp = SignalProcessor::calculate_calibrated_vpp(pt.max_peak(), pt.min_trough(), 1.0, 4095);
+    double vpp = SignalProcessor::calculate_calibrated_vpp(
+        pt.max_peak(), pt.min_trough(), 1.0, ADC_FULL_SCALE_CODE);
     EXPECT_GT(vpp, 0.0);
     EXPECT_NEAR(vpp, (8.0 / 4095.0) * 4096.0, 0.1);
 
     std::vector<float> step = {0.0F, 0.0F, 0.1F, 0.5F, 0.9F, 1.0F, 1.0F};
-    auto rise = SignalProcessor::calculate_rise_time(step, 1e-6);
+    auto rise = SignalProcessor::calculate_rise_time(step, SAMPLE_INTERVAL_S);
     ASSERT_TRUE(rise.has_value());
     EXPECT_GT(*rise, 0.0);
 }
 
 TEST(DspTest, FftSinePeak) {
+    constexpr double PEAK_V = 2.5;
     const double fs = 16000.0;
     const double f_target = 1000.0;
     const size_t n = 1024;
     std::vector<float> sine(n);
     for (size_t i = 0; i < n; ++i) {
         double t = static_cast<double>(i) / fs;
-        sine[i] = static_cast<float>(2.5 * std::sin(2.0 * std::numbers::pi * f_target * t));
+        sine[i] = static_cast<float>(PEAK_V * std::sin(2.0 * std::numbers::pi * f_target * t));
     }
 
     auto res = FftProcessor::compute(sine, fs, FftWindowType::Hanning, FftScaleType::Linear, n);
@@ -171,7 +181,8 @@ TEST(DspTest, FftDbvScalingAndWindows) {
     double delta_db = res_flattop_peak.peak_magnitude - res_flattop_rms.peak_magnitude;
     EXPECT_NEAR(delta_db, 3.0103, 0.05);
 
-    std::vector<float> dc_signal(n, 2.0F);
+    constexpr float DC_V = 2.0F;
+    std::vector<float> dc_signal(n, DC_V);
     auto res_dc = FftProcessor::compute(dc_signal, fs, FftWindowType::Rectangular, FftScaleType::Linear, n);
     EXPECT_NEAR(res_dc.magnitudes[0], 2.0, 1e-4);
 }
@@ -180,11 +191,13 @@ TEST(DspTest, FftTwoCoherentTones) {
     constexpr size_t n = 1024;
     constexpr double fs = 64'000.0;
     constexpr size_t first_bin = 16, second_bin = 23;
+    constexpr double DC_OFFSET_V = 0.25;
+    constexpr double SECOND_TONE_PEAK_V = 0.4;
     std::vector<float> samples(n);
     for (size_t i = 0; i < n; ++i) {
         const auto phase = 2 * std::numbers::pi * i / n;
-        samples[i] = static_cast<float>(0.25 + std::sin(first_bin * phase) +
-                                        0.4 * std::cos(second_bin * phase));
+        samples[i] = static_cast<float>(DC_OFFSET_V + std::sin(first_bin * phase) +
+                                        SECOND_TONE_PEAK_V * std::cos(second_bin * phase));
     }
     const auto result = FftProcessor::compute(samples, fs, FftWindowType::Rectangular,
                                                FftScaleType::Linear, n);
@@ -230,8 +243,9 @@ TEST(DspTest, BatchFrequencyPartialPeriods) {
     constexpr int HIGH_SAMPLES = 50;
     constexpr float HIGH_V = 1.8F;
     constexpr float LOW_V = -0.2F;
+    constexpr int SAMPLE_RATE_HZ = 100000;
     core::SampleBatch batch{};
-    batch.sample_rate_hz = 100000;
+    batch.sample_rate_hz = SAMPLE_RATE_HZ;
     for (size_t phase : {0, 25, 73}) {
         auto& samples = batch.channels[0];
         samples.clear();

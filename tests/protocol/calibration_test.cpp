@@ -15,6 +15,14 @@ using namespace hantek::protocol;
 
 namespace {
 
+// Captured bank dimensions are independent of the decoder.
+constexpr int CAPTURE_CHANNEL_COUNT = 8;
+constexpr int ZERO_BANK_BYTES = 64;
+constexpr int ZERO_CAPTURE_BYTES = 128;
+constexpr int AMPLITUDE_FULL_BANK_BYTES = 64;
+constexpr int AMPLITUDE_TAIL_OFFSET_BYTES = 128;
+constexpr int AMPLITUDE_CAPTURE_BYTES = 184;
+
 constexpr const char* REAL_B5_HEX = "000800080008000800080008000800087507660766077407830769078a077f0793078f078b079b07a2078f07a807a307d507db07cb07da07de07d107d907de07";
 constexpr const char* REAL_B6_HEX = "04040404040404040404040404040404b800aa00af00ae00ba00ab00b600b2008b008f00900094009000900093009300f901f901f901fb01fa01fb01f801f901";
 constexpr const char* REAL_F7_HEX = "28fdcafbddfa75f968006000640063006a0061006700650098017c01870184019c017f0194018b01cd02a302b402af02d602a802ca02bb02a3ffacffa8ffaaff";
@@ -22,11 +30,13 @@ constexpr const char* REAL_F8_HEX = "a2ffabffa4ffa6fffafe14ff09ff0cfff6fe11fffdf
 constexpr const char* REAL_FA_HEX = "affeaffea2fea3fe71017b017e0186017e017e01830184016f027b0281028b0280028002880288021ffe04fef5fde1fdf9fdfbfde2fde3fd";
 
 std::vector<uint8_t> hex_to_bytes(std::string_view hex) {
+    constexpr int HEX_DIGITS_PER_BYTE = 2;
+    constexpr int HEX_RADIX = 16;
     std::vector<uint8_t> bytes;
-    bytes.reserve(hex.size() / 2);
-    for (size_t i = 0; i < hex.size(); i += 2) {
+    bytes.reserve(hex.size() / HEX_DIGITS_PER_BYTE);
+    for (size_t i = 0; i < hex.size(); i += HEX_DIGITS_PER_BYTE) {
         uint8_t byte = static_cast<uint8_t>(
-            std::stoi(std::string(hex.substr(i, 2)), nullptr, 16)
+            std::stoi(std::string(hex.substr(i, HEX_DIGITS_PER_BYTE)), nullptr, HEX_RADIX)
         );
         bytes.push_back(byte);
     }
@@ -37,7 +47,7 @@ std::vector<uint8_t> hex_to_bytes(std::string_view hex) {
 
 TEST(CalibrationTest, DefaultNominalCalibration) {
     ZeroCalibrationTable default_zero;
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < CAPTURE_CHANNEL_COUNT; ++ch) {
         EXPECT_EQ(default_zero.zero_offset(ch, core::VoltageRange::Range_400mV), 2048);
         EXPECT_EQ(default_zero.zero_offset(ch, core::VoltageRange::Range_2V5), 2048);
         EXPECT_EQ(default_zero.zero_offset(ch, core::VoltageRange::Range_20V), 2048);
@@ -53,36 +63,36 @@ TEST(CalibrationTest, RealHardwareZeroCalibration) {
     ASSERT_EQ(b5.size(), 64U);
     ASSERT_EQ(b6.size(), 64U);
 
-    std::array<uint8_t, 128> offset_bytes{};
+    std::array<uint8_t, ZERO_CAPTURE_BYTES> offset_bytes{};
     std::ranges::copy(b5, offset_bytes.begin());
-    std::ranges::copy(b6, offset_bytes.begin() + 64);
+    std::ranges::copy(b6, offset_bytes.begin() + ZERO_BANK_BYTES);
 
     ZeroCalibrationTable zero_table = decode_zero_calibration(offset_bytes);
 
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < CAPTURE_CHANNEL_COUNT; ++ch) {
         EXPECT_EQ(zero_table.words[ch], 2048);
     }
 
     constexpr std::array<uint16_t, 8> exp_r1 = {1909, 1894, 1894, 1908, 1923, 1897, 1930, 1919};
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < CAPTURE_CHANNEL_COUNT; ++ch) {
         EXPECT_EQ(zero_table.zero_offset(ch, core::VoltageRange::Range_400mV), exp_r1[ch]);
         EXPECT_TRUE(zero_table.is_valid_zero(ch, core::VoltageRange::Range_400mV));
     }
 
     constexpr std::array<uint16_t, 8> exp_r2 = {1939, 1935, 1931, 1947, 1954, 1935, 1960, 1955};
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < CAPTURE_CHANNEL_COUNT; ++ch) {
         EXPECT_EQ(zero_table.zero_offset(ch, core::VoltageRange::Range_2V5), exp_r2[ch]);
         EXPECT_TRUE(zero_table.is_valid_zero(ch, core::VoltageRange::Range_2V5));
     }
 
     constexpr std::array<uint16_t, 8> exp_r3 = {2005, 2011, 1995, 2010, 2014, 2001, 2009, 2014};
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < CAPTURE_CHANNEL_COUNT; ++ch) {
         EXPECT_EQ(zero_table.zero_offset(ch, core::VoltageRange::Range_20V), exp_r3[ch]);
         EXPECT_TRUE(zero_table.is_valid_zero(ch, core::VoltageRange::Range_20V));
     }
 
     constexpr std::array<uint16_t, 8> exp_div_r3 = {505, 505, 505, 507, 506, 507, 504, 505};
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < CAPTURE_CHANNEL_COUNT; ++ch) {
         EXPECT_EQ(zero_table.scale_divisor(ch, core::VoltageRange::Range_20V), exp_div_r3[ch]);
         const float expected_gain = 513.0F / static_cast<float>(exp_div_r3[ch]);
         EXPECT_NEAR(
@@ -115,10 +125,10 @@ TEST(CalibrationTest, RealHardwareAmplitudeCalibration) {
     ASSERT_EQ(f8.size(), 64U);
     ASSERT_EQ(fa.size(), 56U);
 
-    std::array<uint8_t, 184> amp_bytes{};
+    std::array<uint8_t, AMPLITUDE_CAPTURE_BYTES> amp_bytes{};
     std::ranges::copy(f7, amp_bytes.begin());
-    std::ranges::copy(f8, amp_bytes.begin() + 64);
-    std::ranges::copy(fa, amp_bytes.begin() + 128);
+    std::ranges::copy(f8, amp_bytes.begin() + AMPLITUDE_FULL_BANK_BYTES);
+    std::ranges::copy(fa, amp_bytes.begin() + AMPLITUDE_TAIL_OFFSET_BYTES);
 
     AmplitudeCalibrationTable amp_table = decode_amplitude_calibration(amp_bytes);
     EXPECT_EQ(amp_table.words.size(), 92U);
@@ -131,30 +141,35 @@ TEST(CalibrationTest, RealHardwareAmplitudeCalibration) {
 }
 
 TEST(CalibrationTest, CalibratedVoltsPhysicalConversion) {
+    constexpr int CAPTURED_CH1_20V_ZERO_CODE = 2005;
+    constexpr int SIGNAL_DELTA_COUNTS = 100;
+    constexpr double PROBE_ATTENUATION = 10.0;
     auto b5 = hex_to_bytes(REAL_B5_HEX);
     auto b6 = hex_to_bytes(REAL_B6_HEX);
     auto f7 = hex_to_bytes(REAL_F7_HEX);
     auto f8 = hex_to_bytes(REAL_F8_HEX);
     auto fa = hex_to_bytes(REAL_FA_HEX);
 
-    std::array<uint8_t, 128> offset_bytes{};
+    std::array<uint8_t, ZERO_CAPTURE_BYTES> offset_bytes{};
     std::ranges::copy(b5, offset_bytes.begin());
-    std::ranges::copy(b6, offset_bytes.begin() + 64);
+    std::ranges::copy(b6, offset_bytes.begin() + ZERO_BANK_BYTES);
 
-    std::array<uint8_t, 184> amp_bytes{};
+    std::array<uint8_t, AMPLITUDE_CAPTURE_BYTES> amp_bytes{};
     std::ranges::copy(f7, amp_bytes.begin());
-    std::ranges::copy(f8, amp_bytes.begin() + 64);
-    std::ranges::copy(fa, amp_bytes.begin() + 128);
+    std::ranges::copy(f8, amp_bytes.begin() + AMPLITUDE_FULL_BANK_BYTES);
+    std::ranges::copy(fa, amp_bytes.begin() + AMPLITUDE_TAIL_OFFSET_BYTES);
 
     ParsedCalibration cal = parse_factory_calibration(offset_bytes, amp_bytes);
 
-    double v_zero = cal.calibrated_volts(2005, 0, core::VoltageRange::Range_20V);
+    double v_zero = cal.calibrated_volts(CAPTURED_CH1_20V_ZERO_CODE, 0, core::VoltageRange::Range_20V);
     EXPECT_NEAR(v_zero, 0.0, 1e-9);
 
-    double v_100 = cal.calibrated_volts(2005 + 100, 0, core::VoltageRange::Range_20V);
+    double v_100 = cal.calibrated_volts(CAPTURED_CH1_20V_ZERO_CODE + SIGNAL_DELTA_COUNTS,
+                                       0, core::VoltageRange::Range_20V);
     EXPECT_NEAR(v_100, 1.01584, 1e-4);
 
-    double v_10x = cal.calibrated_volts(2005 + 100, 0, core::VoltageRange::Range_20V, 10.0);
+    double v_10x = cal.calibrated_volts(CAPTURED_CH1_20V_ZERO_CODE + SIGNAL_DELTA_COUNTS,
+                                       0, core::VoltageRange::Range_20V, PROBE_ATTENUATION);
     EXPECT_NEAR(v_10x, 10.1584, 1e-3);
 }
 
@@ -180,8 +195,9 @@ TEST(CalibrationTest, TemperatureAndArmVersion) {
 }
 
 TEST(CalibrationTest, WriteCalibrationEncoders) {
-    std::array<uint8_t, 32> chunk{};
-    for (size_t i = 0; i < 32; ++i) {
+    constexpr int ZERO_WRITE_PAYLOAD_BYTES = 32;
+    std::array<uint8_t, ZERO_WRITE_PAYLOAD_BYTES> chunk{};
+    for (size_t i = 0; i < ZERO_WRITE_PAYLOAD_BYTES; ++i) {
         chunk[i] = static_cast<uint8_t>(i + 1);
     }
 

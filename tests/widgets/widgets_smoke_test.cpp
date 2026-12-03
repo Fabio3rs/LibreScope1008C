@@ -12,6 +12,11 @@
 #include <thread>
 
 TEST(WidgetsSmokeTest, MainWindowLoadsFixtureAppliesPresetAndRenders) {
+    constexpr int FONT_SIZE_PT = 9;
+    constexpr int WINDOW_WIDTH_PX = 1200;
+    constexpr int WINDOW_HEIGHT_PX = 750;
+    constexpr int EVENT_PUMP_TICKS = 5;
+    constexpr auto EVENT_PUMP_INTERVAL = std::chrono::milliseconds(30);
     qputenv("QT_QPA_PLATFORM", "offscreen");
 #ifdef _WIN32
     qputenv("QT_QPA_FONTDIR", "C:\\Windows\\Fonts");
@@ -24,14 +29,14 @@ TEST(WidgetsSmokeTest, MainWindowLoadsFixtureAppliesPresetAndRenders) {
 
     if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) {
         QFontDatabase::addApplicationFont("C:/Windows/Fonts/segoeui.ttf");
-        app.setFont(QFont("Segoe UI", 9));
+        app.setFont(QFont("Segoe UI", FONT_SIZE_PT));
     } else if (std::filesystem::exists("C:/Windows/Fonts/arial.ttf")) {
         QFontDatabase::addApplicationFont("C:/Windows/Fonts/arial.ttf");
-        app.setFont(QFont("Arial", 9));
+        app.setFont(QFont("Arial", FONT_SIZE_PT));
     }
 
     hantek::ui::MainWindow window;
-    window.resize(1200, 750);
+    window.resize(WINDOW_WIDTH_PX, WINDOW_HEIGHT_PX);
     window.show();
 
     EXPECT_EQ(window.width(), 1200);
@@ -41,8 +46,8 @@ TEST(WidgetsSmokeTest, MainWindowLoadsFixtureAppliesPresetAndRenders) {
     ASSERT_TRUE(window.load_amr_file(amr_path, false));
     ASSERT_TRUE(window.apply_automotive_preset("IGN_SECONDARY_PL"));
 
-    for (int i = 0; i < 5; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    for (int i = 0; i < EVENT_PUMP_TICKS; ++i) {
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
         window.on_timer_tick();
     }

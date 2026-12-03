@@ -20,6 +20,9 @@ using namespace hantek::core;
 
 
 namespace {
+constexpr double LISSAJOUS_TONE_HZ = 50.0;
+constexpr double EQUAL_CHANNEL_AMPLITUDE_V = 5.0;
+
 static int total_tests = 0;
 static int passed_tests = 0;
 
@@ -61,7 +64,7 @@ void test_xy_in_phase_line() {
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        x[i] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 50.0 * t));
+        x[i] = static_cast<float>(EQUAL_CHANNEL_AMPLITUDE_V * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
         y[i] = x[i]; // Em fase (phi = 0)
     }
 
@@ -84,7 +87,7 @@ void test_xy_anti_phase_line() {
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        x[i] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 50.0 * t));
+        x[i] = static_cast<float>(EQUAL_CHANNEL_AMPLITUDE_V * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
         y[i] = -x[i]; // Oposição de fase (phi = 180)
     }
 
@@ -108,8 +111,8 @@ void test_xy_quadrature_circle() {
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        x[i] = static_cast<float>(radius * std::sin(2.0 * std::numbers::pi * 50.0 * t));
-        y[i] = static_cast<float>(radius * std::cos(2.0 * std::numbers::pi * 50.0 * t)); // 90 deg shift
+        x[i] = static_cast<float>(radius * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
+        y[i] = static_cast<float>(radius * std::cos(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t)); // 90 deg shift
     }
 
     auto res = XyProcessor::compute(x, rate, PhysicalUnit::Volts, y, rate, PhysicalUnit::Volts);
@@ -134,8 +137,8 @@ void test_xy_quadrature_ellipse_different_amplitudes() {
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        x[i] = static_cast<float>(a * std::sin(2.0 * std::numbers::pi * 50.0 * t));
-        y[i] = static_cast<float>(b * std::cos(2.0 * std::numbers::pi * 50.0 * t));
+        x[i] = static_cast<float>(a * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
+        y[i] = static_cast<float>(b * std::cos(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
     }
 
     auto res = XyProcessor::compute(x, rate, PhysicalUnit::Volts, y, rate, PhysicalUnit::Volts);
@@ -150,11 +153,13 @@ void test_xy_quadrature_ellipse_different_amplitudes() {
 void test_xy_intermediate_phase_lissajous() {
     constexpr double rate = 10'000.0;
     constexpr size_t n = 1000;
+    constexpr double PHASE_SHIFT_RAD = std::numbers::pi / 4.0;
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        x[i] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 50.0 * t));
-        y[i] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 50.0 * t + std::numbers::pi / 4.0)); // 45 deg
+        x[i] = static_cast<float>(EQUAL_CHANNEL_AMPLITUDE_V * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
+        y[i] = static_cast<float>(
+            EQUAL_CHANNEL_AMPLITUDE_V * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t + PHASE_SHIFT_RAD));
     }
 
     auto res = XyProcessor::compute(x, rate, PhysicalUnit::Volts, y, rate, PhysicalUnit::Volts);
@@ -183,12 +188,14 @@ void test_xy_gap_and_discontinuity_handling() {
 void test_xy_phase_uses_one_contiguous_run() {
     constexpr auto rate = 1000.0;
     constexpr auto unit = PhysicalUnit::Volts;
-    std::vector<float> x(49), y(49);
+    constexpr int WINDOW_SAMPLES = 49;
+    constexpr int PHASE_TRANSITION_INDEX = 32;
+    std::vector<float> x(WINDOW_SAMPLES), y(WINDOW_SAMPLES);
     for (size_t i = 0; i < x.size(); ++i) {
         x[i] = i % 2 ? 1.0F : -1.0F;
-        y[i] = i < 32 ? x[i] : -x[i];
+        y[i] = i < PHASE_TRANSITION_INDEX ? x[i] : -x[i];
     }
-    y[32] = std::numeric_limits<float>::quiet_NaN();
+    y[PHASE_TRANSITION_INDEX] = std::numeric_limits<float>::quiet_NaN();
     const auto mixed = XyProcessor::compute(x, rate, unit, y, rate, unit);
     TEST_ASSERT(mixed.valid && mixed.phase_valid && !mixed.points[32].valid);
     TEST_ASSERT_NEAR(mixed.estimated_phase_deg, 0.0, 1e-6);
@@ -257,6 +264,10 @@ void test_xy_heterogeneous_physical_units() {
 
 // 9. Integração completa do Modo X-Y com OscilloscopeController
 void test_oscilloscope_controller_xy_integration() {
+    constexpr double SAMPLE_RATE_HZ = 10'000.0;
+    constexpr int WINDOW_SAMPLES = 1000;
+    constexpr double VOLTAGE_AMPLITUDE_V = 5.0;
+    constexpr double CURRENT_AMPLITUDE_A = 2.0;
     presentation::OscilloscopeController controller;
     controller.stop(); // Isola canal simulado de fundo
 
@@ -275,14 +286,16 @@ void test_oscilloscope_controller_xy_integration() {
 
     // Injeta lote de dados em quadratura (90 deg)
     SampleBatch batch;
-    batch.sample_rate_hz = 10'000.0;
+    batch.sample_rate_hz = SAMPLE_RATE_HZ;
     batch.time_quality = TimeQuality::HardwareClock;
-    batch.channels[0].resize(1000);
-    batch.channels[1].resize(1000);
-    for (size_t k = 0; k < 1000; ++k) {
-        const double t = k / 10'000.0;
-        batch.channels[0][k] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 50.0 * t));
-        batch.channels[1][k] = static_cast<float>(2.0 * std::cos(2.0 * std::numbers::pi * 50.0 * t));
+    batch.channels[0].resize(WINDOW_SAMPLES);
+    batch.channels[1].resize(WINDOW_SAMPLES);
+    for (size_t k = 0; k < WINDOW_SAMPLES; ++k) {
+        const double t = k / SAMPLE_RATE_HZ;
+        batch.channels[0][k] = static_cast<float>(
+            VOLTAGE_AMPLITUDE_V * std::sin(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
+        batch.channels[1][k] = static_cast<float>(
+            CURRENT_AMPLITUDE_A * std::cos(2.0 * std::numbers::pi * LISSAJOUS_TONE_HZ * t));
     }
     batch.transforms[0].unit = PhysicalUnit::Volts;
     batch.transforms[1].unit = PhysicalUnit::Amperes;

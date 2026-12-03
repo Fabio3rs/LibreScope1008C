@@ -33,27 +33,32 @@ void require(bool value, const char* detail) {
     }
 }
 
-bool connect_client(AcquisitionClient& client, const QString& endpoint, int ms = 5000) {
+constexpr int CLIENT_CONNECT_TIMEOUT_MS = 5000;
+
+bool connect_client(AcquisitionClient& client, const QString& endpoint, int ms = CLIENT_CONNECT_TIMEOUT_MS) {
+    constexpr int SOCKET_CONNECT_WAIT_MS = 100;
+    constexpr int CONNECTION_RETRY_DELAY_MS = 10;
     QElapsedTimer t;
     t.start();
     while (t.elapsed() < ms) {
         if (!client.is_connected()) {
             client.connect_to(endpoint);
         }
-        if (client.is_connected() || client.wait_connected(100)) {
+        if (client.is_connected() || client.wait_connected(SOCKET_CONNECT_WAIT_MS)) {
             return true;
         }
-        QThread::msleep(10);
+        QThread::msleep(CONNECTION_RETRY_DELAY_MS);
     }
     return false;
 }
 
 api::SubscribeRequest shape(bool analysis) {
+    constexpr int REQUESTED_PREVIEW_RATE_HZ = 1000;
     api::SubscribeRequest r;
     r.shape.traces = true;
     r.shape.analysis = analysis;
     r.shape.measurements = analysis;
-    r.max_rate_hz = 1000;
+    r.max_rate_hz = REQUESTED_PREVIEW_RATE_HZ;
     return r;
 }
 
@@ -62,6 +67,8 @@ api::SubscribeRequest shape(bool analysis) {
 } // namespace
 
 TEST(ServicePeerChurnTest, SubscriberChurn) {
+    constexpr int DAEMON_STARTUP_TIMEOUT_MS = 5000;
+    constexpr int DAEMON_SHUTDOWN_TIMEOUT_MS = 5000;
 
     
     
@@ -83,14 +90,15 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
     daemon.setProcessChannelMode(QProcess::MergedChannels);
     daemon.start(QString::fromUtf8(LIBRESCOPE_TEST_ACQD_PATH), {"--serve", name, output});
     try {
-        require(daemon.waitForStarted(5000), "daemon startup failed");
+        require(daemon.waitForStarted(DAEMON_STARTUP_TIMEOUT_MS), "daemon startup failed");
         AcquisitionClient control;
         require(connect_client(control, endpoint), "daemon unavailable");
         api::AcquisitionConfig sim;
         sim.device = api::Device::Sim;
         sim.mode = hantek::core::AcquisitionMode::Triggered;
         sim.rate = 3;
-        sim.channel_mask = 0x0f;
+        constexpr int CH1_THROUGH_CH4_MASK = 0x0f;
+        sim.channel_mask = CH1_THROUGH_CH4_MASK;
         require(control.call_sync<api::Configure>(sim).has_value(), "configure failed");
         require(control.call_sync<api::Start>({}).has_value(), "start failed");
 
@@ -99,6 +107,8 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
         // drops all connections without unsubscribing.
         constexpr int rounds = 40;
         constexpr int batch = 12;
+        constexpr int AFTER_SUBSCRIBE_WAIT_MS = 5;
+        constexpr int AFTER_RESUBSCRIBE_WAIT_MS = 2;
         std::size_t frames = 0;
         for (int round = 0; round < rounds; ++round) {
             std::vector<std::unique_ptr<AcquisitionClient>> clients;
@@ -110,13 +120,13 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
                 clients.push_back(std::move(client));
             }
             for (auto &client : clients) {
-                client->wait_for_frames(5);
+                client->wait_for_frames(AFTER_SUBSCRIBE_WAIT_MS);
             }
             for (int i = 0; i < batch; i += 2) {
                 clients[i]->call<api::Subscribe>(shape(false), [](auto) {});
             }
             for (auto &client : clients) {
-                client->wait_for_frames(2);
+                client->wait_for_frames(AFTER_RESUBSCRIBE_WAIT_MS);
             }
             // Abrupt close: the daemon sees EOF with subscriptions still active.
             for (auto &client : clients) {
@@ -132,14 +142,16 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
         // encoded for the previous shape must not mark the newest revision as sent.
         require(control.call_sync<api::Stop>({}).has_value(), "stop failed");
         AcquisitionClient viewer;
+        constexpr int STOPPED_PREVIEW_TIMEOUT_MS = 3000;
+        constexpr int STOPPED_PREVIEW_POLL_MS = 50;
         std::vector<api::PreviewFrame> received;
         viewer.on_preview = [&](api::PreviewFrame&& f) { received.push_back(std::move(f)); };
         require(connect_client(viewer, endpoint), "viewer could not connect");
         require(viewer.call_sync<api::Subscribe>(shape(false)).has_value(), "subscribe failed");
         QElapsedTimer t;
         t.start();
-        while (received.empty() && t.elapsed() < 3000) {
-            viewer.wait_for_frames(50);
+        while (received.empty() && t.elapsed() < STOPPED_PREVIEW_TIMEOUT_MS) {
+            viewer.wait_for_frames(STOPPED_PREVIEW_POLL_MS);
         }
         require(!received.empty() && received.back().has_data, "first subscription got no frame");
         require(received.back().channels[0].analysis.empty(), "traces-only frame carried analysis");
@@ -154,8 +166,8 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
             }
             return false;
         };
-        while (!has_analysis() && t.elapsed() < 3000) {
-            viewer.wait_for_frames(50);
+        while (!has_analysis() && t.elapsed() < STOPPED_PREVIEW_TIMEOUT_MS) {
+            viewer.wait_for_frames(STOPPED_PREVIEW_POLL_MS);
         }
         require(has_analysis(), "re-subscription with a new shape got no frame while stopped");
     } catch (const std::exception& e) {
@@ -165,7 +177,7 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
         FAIL() << "exit code 1";
     }
     daemon.terminate();
-    if (!daemon.waitForFinished(5000)) {
+    if (!daemon.waitForFinished(DAEMON_SHUTDOWN_TIMEOUT_MS)) {
         daemon.kill();
         daemon.waitForFinished();
     }

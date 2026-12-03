@@ -63,10 +63,12 @@ TEST(AutomotivePresetsTest, ReferenceWaveformsExistAndParse) {
 }
 
 TEST(AutomotivePresetsTest, SecondaryIgnitionAnalysis) {
+    constexpr double SAMPLE_RATE_HZ = 100'000.0;
+    constexpr double FALLBACK_VOLTS_PER_DIV = 1.25;
     const auto file_path = test::source_dir() / "Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr";
     std::vector<float> voltage_samples;
-    double dt = 1.0 / 100'000.0;
-    double volt_div = 1.25;
+    double dt = 1.0 / SAMPLE_RATE_HZ;
+    double volt_div = FALLBACK_VOLTS_PER_DIV;
 
     if (std::filesystem::exists(file_path)) {
         auto doc = core::AmrParser::parse_file(file_path.string());
@@ -76,29 +78,45 @@ TEST(AutomotivePresetsTest, SecondaryIgnitionAnalysis) {
         voltage_samples = doc->channels[0].samples;
         double span = doc->channels[0].calibration.max_voltage - doc->channels[0].calibration.min_voltage;
         if (span > 0.0) {
-            volt_div = span / 8.0;
+            constexpr double VERTICAL_DIVISIONS = 8.0;
+            volt_div = span / VERTICAL_DIVISIONS;
         }
     } else {
-        voltage_samples.resize(600, 0.0F);
-        size_t idx = 100;
-        for (size_t i = 0; i < 10; ++i) {
-            voltage_samples[idx + i] = static_cast<float>(i) * 1500.0F;
+        constexpr int WINDOW_SAMPLES = 600;
+        constexpr int FIRING_START_SAMPLE = 100;
+        constexpr int FIRING_RAMP_SAMPLES = 10;
+        constexpr float FIRING_RAMP_STEP_V = 1500.0F;
+        constexpr int INITIAL_RINGING_SAMPLES = 50;
+        constexpr float INITIAL_RINGING_DECAY_PER_SAMPLE = 0.1F;
+        constexpr float INITIAL_RINGING_BASELINE_V = 1500.0F;
+        constexpr float INITIAL_RINGING_AMPLITUDE_V = 3000.0F;
+        constexpr int BURN_SAMPLES = 150;
+        constexpr float BURN_BASELINE_V = 1500.0F;
+        constexpr float BURN_RAMP_STEP_V = 2.0F;
+        constexpr int FINAL_RINGING_SAMPLES = 100;
+        constexpr float FINAL_RINGING_DECAY_PER_SAMPLE = 0.05F;
+        constexpr float FINAL_RINGING_PHASE_STEP_RAD = 0.5F;
+        constexpr float FINAL_RINGING_AMPLITUDE_V = 2500.0F;
+        voltage_samples.resize(WINDOW_SAMPLES, 0.0F);
+        size_t idx = FIRING_START_SAMPLE;
+        for (size_t i = 0; i < FIRING_RAMP_SAMPLES; ++i) {
+            voltage_samples[idx + i] = static_cast<float>(i) * FIRING_RAMP_STEP_V;
         }
-        idx += 10;
-        for (size_t i = 0; i < 50; ++i) {
-            float decay = std::exp(-static_cast<float>(i) * 0.1F);
+        idx += FIRING_RAMP_SAMPLES;
+        for (size_t i = 0; i < INITIAL_RINGING_SAMPLES; ++i) {
+            float decay = std::exp(-static_cast<float>(i) * INITIAL_RINGING_DECAY_PER_SAMPLE);
             voltage_samples[idx + i] =
-                1500.0F + std::sin(static_cast<float>(i)) * 3000.0F * decay;
+                INITIAL_RINGING_BASELINE_V + std::sin(static_cast<float>(i)) * INITIAL_RINGING_AMPLITUDE_V * decay;
         }
-        idx += 50;
-        for (size_t i = 0; i < 150; ++i) {
-            voltage_samples[idx + i] = 1500.0F + (static_cast<float>(i) * 2.0F);
+        idx += INITIAL_RINGING_SAMPLES;
+        for (size_t i = 0; i < BURN_SAMPLES; ++i) {
+            voltage_samples[idx + i] = BURN_BASELINE_V + (static_cast<float>(i) * BURN_RAMP_STEP_V);
         }
-        idx += 150;
-        for (size_t i = 0; i < 100; ++i) {
-            float decay = std::exp(-static_cast<float>(i) * 0.05F);
+        idx += BURN_SAMPLES;
+        for (size_t i = 0; i < FINAL_RINGING_SAMPLES; ++i) {
+            float decay = std::exp(-static_cast<float>(i) * FINAL_RINGING_DECAY_PER_SAMPLE);
             voltage_samples[idx + i] =
-                std::sin(static_cast<float>(i) * 0.5F) * 2500.0F * decay;
+                std::sin(static_cast<float>(i) * FINAL_RINGING_PHASE_STEP_RAD) * FINAL_RINGING_AMPLITUDE_V * decay;
         }
     }
 

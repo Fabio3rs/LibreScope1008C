@@ -92,11 +92,17 @@ std::vector<std::string> split_lines_strip_crlf(std::string_view s) {
     return lines;
 }
 
+// Fixture offsets pin the on-disk layout independently of the reader's structs.
+constexpr int LEGACY_FILE_HEADER_BYTES = 64;
+constexpr int BLOCK_HEADER_BYTES = 36;
+constexpr int BLOCK_PAYLOAD_LENGTH_OFFSET_BYTES = 24;
+
 void refresh_block_crc(std::vector<uint8_t>& data, std::size_t offset) {
-    const uint32_t size = read_u32_le(data, offset + 24);
-    const uint32_t c1 = hantek::recording::Crc32::calculate({data.data() + offset, 32});
-    const uint32_t crc = hantek::recording::Crc32::calculate({data.data() + offset + 36, size}, ~c1);
-    write_u32_le(data, offset + 32, crc);
+    constexpr int BLOCK_CRC_OFFSET_BYTES = 32;
+    const uint32_t size = read_u32_le(data, offset + BLOCK_PAYLOAD_LENGTH_OFFSET_BYTES);
+    const uint32_t c1 = hantek::recording::Crc32::calculate({data.data() + offset, BLOCK_CRC_OFFSET_BYTES});
+    const uint32_t crc = hantek::recording::Crc32::calculate({data.data() + offset + BLOCK_HEADER_BYTES, size}, ~c1);
+    write_u32_le(data, offset + BLOCK_CRC_OFFSET_BYTES, crc);
 }
 
 std::vector<std::string> dir_filenames(const std::filesystem::path& dir) {
@@ -158,7 +164,8 @@ TEST(AcqdArgumentsTest, SingleShotFlushIntervalAndInvert) {
         EXPECT_FALSE(std::filesystem::exists(single));
     }
 
-    std::array<std::array<float, 16>, 2> waveforms{};
+    constexpr int INVERSION_CAPTURE_SAMPLES = 16;
+    std::array<std::array<float, INVERSION_CAPTURE_SAMPLES>, 2> waveforms{};
     for (int idx = 0; idx < 2; ++idx) {
         const auto capture = dir / (idx == 0 ? "normal-volts.lsrec" : "inverted-volts.lsrec");
         std::vector<std::string> args = {"--device", "sim", "--channels", "1", "--samples", "16",
@@ -171,11 +178,12 @@ TEST(AcqdArgumentsTest, SingleShotFlushIntervalAndInvert) {
         ASSERT_TRUE(res.ok()) << res.stderr_bytes;
         const auto bytes = read_bytes(capture);
         ASSERT_GE(bytes.size(), 64U + 36U + 16U * sizeof(float));
-        std::memcpy(waveforms[idx].data(), bytes.data() + 64 + 36, 16 * sizeof(float));
+        std::memcpy(waveforms[idx].data(), bytes.data() + LEGACY_FILE_HEADER_BYTES + BLOCK_HEADER_BYTES,
+                    INVERSION_CAPTURE_SAMPLES * sizeof(float));
         std::filesystem::remove(capture);
     }
     bool any_nonzero = false;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < INVERSION_CAPTURE_SAMPLES; ++i) {
         if (waveforms[0][i] != 0.0F) {
             any_nonzero = true;
         }
@@ -542,8 +550,9 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
         .working_dir = dir,
     });
     ASSERT_TRUE(p1.has_value() && p2.has_value());
-    auto r1 = p1->wait(std::chrono::seconds(5));
-    auto r2 = p2->wait(std::chrono::seconds(5));
+    constexpr auto CONTESTED_CAPTURE_TIMEOUT = std::chrono::seconds(5);
+    auto r1 = p1->wait(CONTESTED_CAPTURE_TIMEOUT);
+    auto r2 = p2->wait(CONTESTED_CAPTURE_TIMEOUT);
     std::vector<int> codes = {r1.exit_code, r2.exit_code};
     std::vector<int> sorted = codes;
     std::ranges::sort(sorted);
@@ -553,7 +562,7 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     EXPECT_TRUE(run_acqd(dir, {"--verify-file", contested.string(), "--expect-blocks", "1"}).ok());
 
     const auto damaged = dir / "truncated.lsrec";
-    write_bytes(damaged, std::vector<uint8_t>(original.begin(), original.begin() + 64));
+    write_bytes(damaged, std::vector<uint8_t>(original.begin(), original.begin() + LEGACY_FILE_HEADER_BYTES));
     auto inspected = run_acqd(dir, {"--inspect-file", damaged.string()});
     ASSERT_TRUE(inspected.ok());
     auto meta = parse_json(inspected.stdout_bytes);
@@ -563,17 +572,22 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     EXPECT_TRUE(meta["channel_ranges"].is_null());
     EXPECT_EQ(meta["first_sequence"].string_value(), "0");
 
-    auto raw_header = std::vector<uint8_t>(original.begin(), original.begin() + 64);
-    raw_header[33] = 1;
+    constexpr int FILE_SAMPLE_FORMAT_OFFSET_BYTES = 33;
+    constexpr int FILE_EXTENSION_FLAGS_OFFSET_BYTES = 35;
+    constexpr int FILE_CHANNEL_RANGES_OFFSET_BYTES = 52;
+    constexpr int FILE_HEADER_CRC_OFFSET_BYTES = 60;
+    auto raw_header = std::vector<uint8_t>(original.begin(), original.begin() + LEGACY_FILE_HEADER_BYTES);
+    raw_header[FILE_SAMPLE_FORMAT_OFFSET_BYTES] = 1;
     const auto raw_path = dir / "raw-header.lsrec";
     for (const auto& [has_ranges, conv] : std::vector<std::pair<bool, std::string>>{
              {false, "legacy_nominal_20v"}, {true, "nominal_channel_ranges"}}) {
         if (has_ranges) {
-            raw_header[35] |= 4;
-            std::fill(raw_header.begin() + 52, raw_header.begin() + 60, uint8_t{3});
+            raw_header[FILE_EXTENSION_FLAGS_OFFSET_BYTES] |= 4;
+            std::fill(raw_header.begin() + FILE_CHANNEL_RANGES_OFFSET_BYTES,
+                      raw_header.begin() + FILE_HEADER_CRC_OFFSET_BYTES, uint8_t{3});
         }
-        const uint32_t hcrc = hantek::recording::Crc32::calculate({raw_header.data(), 60});
-        write_u32_le(raw_header, 60, hcrc);
+        const uint32_t hcrc = hantek::recording::Crc32::calculate({raw_header.data(), FILE_HEADER_CRC_OFFSET_BYTES});
+        write_u32_le(raw_header, FILE_HEADER_CRC_OFFSET_BYTES, hcrc);
         write_bytes(raw_path, raw_header);
         auto raw_info = parse_json(run_acqd(dir, {"--inspect-file", raw_path.string()}).stdout_bytes);
         EXPECT_EQ(raw_info["storage"].string_value(), "raw");
@@ -586,9 +600,9 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     ASSERT_TRUE(res.ok()) << res.stderr_bytes;
     const auto multi = read_bytes(multi_path);
     std::vector<std::size_t> offsets;
-    for (std::size_t pos = 64; pos < multi.size();) {
+    for (std::size_t pos = LEGACY_FILE_HEADER_BYTES; pos < multi.size();) {
         offsets.push_back(pos);
-        pos += 36 + read_u32_le(multi, pos + 24);
+        pos += BLOCK_HEADER_BYTES + read_u32_le(multi, pos + BLOCK_PAYLOAD_LENGTH_OFFSET_BYTES);
     }
     ASSERT_GE(offsets.size(), 3U);
 
@@ -614,14 +628,15 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
 
     auto stamps = multi;
     const uint64_t base_ns = 1'760'000'000'000'000'001ULL;
+    constexpr int BLOCK_TIMESTAMP_OFFSET_BYTES = 12;
     for (std::size_t i = 0; i < offsets.size(); ++i) {
-        write_u64_le(stamps, offsets[i] + 12, base_ns + i);
+        write_u64_le(stamps, offsets[i] + BLOCK_TIMESTAMP_OFFSET_BYTES, base_ns + i);
         refresh_block_crc(stamps, offsets[i]);
     }
     auto bad = stamps;
-    bad[offsets[0] + 36] ^= 1;
-    bad[offsets[1] + 36] ^= 1;
-    bad[offsets.back() + 36] ^= 1;
+    bad[offsets[0] + BLOCK_HEADER_BYTES] ^= 1;
+    bad[offsets[1] + BLOCK_HEADER_BYTES] ^= 1;
+    bad[offsets.back() + BLOCK_HEADER_BYTES] ^= 1;
     auto ev = scan(bad);
     ASSERT_EQ(ev.size(), 3U);
     EXPECT_EQ(ev[0]["expected_sequence"].string_value(), "0");
@@ -631,8 +646,9 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     EXPECT_EQ(ev[2]["gap_regions"].string_value(), "2");
 
     auto flagged = multi;
-    flagged[offsets[0] + 29] |= 0x0a;
-    flagged[offsets[1] + 29] |= 0x06;
+    constexpr int BLOCK_FLAGS_OFFSET_BYTES = 29;
+    flagged[offsets[0] + BLOCK_FLAGS_OFFSET_BYTES] |= 0x0a;
+    flagged[offsets[1] + BLOCK_FLAGS_OFFSET_BYTES] |= 0x06;
     refresh_block_crc(flagged, offsets[0]);
     refresh_block_crc(flagged, offsets[1]);
     write_bytes(damaged, flagged);

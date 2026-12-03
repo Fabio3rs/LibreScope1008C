@@ -10,8 +10,9 @@ using hantek::generator::DigitalPatternModel;
 using hantek::generator::PatternEditor;
 
 TEST(PatternEditorTest, EditsAndValidation) {
+    constexpr int PATTERN_POINTS = 8;
     PatternEditor editor;
-    EXPECT_TRUE(editor.set_point_count(8));
+    EXPECT_TRUE(editor.set_point_count(PATTERN_POINTS));
     EXPECT_FALSE(editor.set_point_count(0));
     EXPECT_FALSE(editor.set_point_count(1441));
     EXPECT_EQ(editor.read([](const auto &p) { return p.point_count(); }), 8U);
@@ -23,7 +24,7 @@ TEST(PatternEditorTest, EditsAndValidation) {
     EXPECT_EQ(editor.snapshot().get_point_mask(2), 0U);
     EXPECT_TRUE(editor.set_range(1, 4, 0, true));
     EXPECT_FALSE(editor.set_range(4, 1, 0, true));
-    EXPECT_FALSE(editor.set_range(0, 8, 0, true));
+    EXPECT_FALSE(editor.set_range(0, PATTERN_POINTS, 0, true));
     for (int point = 1; point <= 4; ++point) {
         EXPECT_NE(editor.snapshot().get_point_mask(point) & 1U, 0U);
     }
@@ -31,7 +32,7 @@ TEST(PatternEditorTest, EditsAndValidation) {
     EXPECT_EQ(editor.snapshot().get_point_mask(1) & 1U, 0U);
     EXPECT_NE(editor.snapshot().get_point_mask(0) & 1U, 0U);
     editor.clear();
-    for (int point = 0; point < 8; ++point) {
+    for (int point = 0; point < PATTERN_POINTS; ++point) {
         EXPECT_EQ(editor.snapshot().get_point_mask(point), 0U);
     }
 }
@@ -57,6 +58,8 @@ TEST(PatternEditorTest, PresetsAndUpload) {
 }
 
 TEST(PatternEditorTest, ConcurrentReaders) {
+    constexpr int SNAPSHOT_POINT_STRIDE = 97;
+    constexpr int UPDATE_ROUNDS = 200;
     PatternEditor editor;
     ASSERT_TRUE(editor.set_point_count(1440));
     std::atomic_bool stop{false};
@@ -67,7 +70,7 @@ TEST(PatternEditorTest, ConcurrentReaders) {
             while (!stop) {
                 const auto copy = editor.snapshot();
                 const auto first = copy.get_point_mask(0);
-                for (std::size_t p = 1; p < copy.point_count(); p += 97) {
+                for (std::size_t p = 1; p < copy.point_count(); p += SNAPSHOT_POINT_STRIDE) {
                     if (copy.get_point_mask(p) != first) {
                         ++bad;
                     }
@@ -75,7 +78,7 @@ TEST(PatternEditorTest, ConcurrentReaders) {
             }
         });
     }
-    for (int round = 0; round < 200; ++round) {
+    for (int round = 0; round < UPDATE_ROUNDS; ++round) {
         editor.update([&](DigitalPatternModel& p) {
             for (std::size_t point = 0; point < p.point_count(); ++point) {
                 p.set_point_mask(point, static_cast<std::uint8_t>(round));

@@ -12,6 +12,8 @@ constexpr int RAW16_BIT_PLANES = 16;
 constexpr int FLOAT32_BIT_PLANES = 32;
 constexpr int SAMPLES_PER_PLANE_BYTE = 8;
 constexpr int PLANE_BYTE_ROUNDING_SAMPLES = SAMPLES_PER_PLANE_BYTE - 1;
+constexpr int PACK12_SAMPLES_PER_PAIR = 2;
+constexpr int PACK12_BYTES_PER_PAIR = 3;
 
 constexpr uint16_t zigzag_encode_i32_to_u16(int32_t d) noexcept {
     return static_cast<uint16_t>(d >= 0 ? (d * 2) : ((-d) * 2 - 1));
@@ -24,7 +26,7 @@ constexpr int32_t zigzag_decode_u16_to_i32(uint16_t z) noexcept {
 
 void pack12_samples(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
     const size_t n = in.size();
-    const size_t out_bytes = (n * 3 + 1) / 2;
+    const size_t out_bytes = (n * PACK12_BYTES_PER_PAIR + 1) / PACK12_SAMPLES_PER_PAIR;
     out.resize(out_bytes);
     size_t i = 0;
     size_t o = 0;
@@ -35,8 +37,8 @@ void pack12_samples(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
         out[o + 1] =
             static_cast<uint8_t>(((a >> 8) & 0x0FU) | ((b & 0x0FU) << 4));
         out[o + 2] = static_cast<uint8_t>((b >> 4) & 0xFFU);
-        i += 2;
-        o += 3;
+        i += PACK12_SAMPLES_PER_PAIR;
+        o += PACK12_BYTES_PER_PAIR;
     }
     if (i < n) {
         const uint16_t a = in[i] & 0x0FFFU;
@@ -46,7 +48,7 @@ void pack12_samples(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
 }
 
 bool unpack12_samples(std::span<const uint8_t> in, size_t n, std::vector<uint16_t>& out) {
-    const size_t expected = (n * 3 + 1) / 2;
+    const size_t expected = (n * PACK12_BYTES_PER_PAIR + 1) / PACK12_SAMPLES_PER_PAIR;
     if (in.size() != expected) {
         return false;
     }
@@ -59,8 +61,8 @@ bool unpack12_samples(std::span<const uint8_t> in, size_t n, std::vector<uint16_
         const uint8_t b2 = in[i + 2];
         out[o] = static_cast<uint16_t>(b0 | ((b1 & 0x0FU) << 8));
         out[o + 1] = static_cast<uint16_t>((b1 >> 4) | (static_cast<uint16_t>(b2) << 4));
-        i += 3;
-        o += 2;
+        i += PACK12_BYTES_PER_PAIR;
+        o += PACK12_SAMPLES_PER_PAIR;
     }
     if (o < n) {
         const uint8_t b0 = in[i];
@@ -104,8 +106,8 @@ void bit_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
     out.assign(RAW16_BIT_PLANES * plane_bytes, 0);
     for (size_t i = 0; i < n; ++i) {
         const uint16_t v = in[i];
-        const size_t byte_idx = i >> 3;
-        const uint8_t bit_mask = static_cast<uint8_t>(1U << (i & 7U));
+        const size_t byte_idx = i / SAMPLES_PER_PLANE_BYTE;
+        const uint8_t bit_mask = static_cast<uint8_t>(1U << (i % SAMPLES_PER_PLANE_BYTE));
         for (size_t b = 0; b < RAW16_BIT_PLANES; ++b) {
             if (v & (uint16_t{1} << b)) {
                 out[b * plane_bytes + byte_idx] |= bit_mask;
@@ -124,7 +126,7 @@ bool bit_unshuffle_u16(std::span<const uint8_t> in, size_t n, std::vector<uint16
         const uint8_t* plane = in.data() + b * plane_bytes;
         const uint16_t val_bit = static_cast<uint16_t>(1U << b);
         for (size_t i = 0; i < n; ++i) {
-            if (plane[i >> 3] & (1U << (i & 7U))) {
+            if (plane[i / SAMPLES_PER_PLANE_BYTE] & (1U << (i % SAMPLES_PER_PLANE_BYTE))) {
                 out[i] |= val_bit;
             }
         }
@@ -172,8 +174,8 @@ void bit_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
     out.assign(FLOAT32_BIT_PLANES * plane_bytes, 0);
     for (size_t i = 0; i < n; ++i) {
         const uint32_t v = in[i];
-        const size_t byte_idx = i >> 3;
-        const uint8_t bit_mask = static_cast<uint8_t>(1U << (i & 7U));
+        const size_t byte_idx = i / SAMPLES_PER_PLANE_BYTE;
+        const uint8_t bit_mask = static_cast<uint8_t>(1U << (i % SAMPLES_PER_PLANE_BYTE));
         for (size_t b = 0; b < FLOAT32_BIT_PLANES; ++b) {
             if (v & (uint32_t{1} << b)) {
                 out[b * plane_bytes + byte_idx] |= bit_mask;
@@ -192,7 +194,7 @@ bool bit_unshuffle_u32(std::span<const uint8_t> in, size_t n, std::vector<uint32
         const uint8_t* plane = in.data() + b * plane_bytes;
         const uint32_t val_bit = uint32_t{1} << b;
         for (size_t i = 0; i < n; ++i) {
-            if (plane[i >> 3] & (1U << (i & 7U))) {
+            if (plane[i / SAMPLES_PER_PLANE_BYTE] & (1U << (i % SAMPLES_PER_PLANE_BYTE))) {
                 out[i] |= val_bit;
             }
         }

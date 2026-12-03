@@ -37,6 +37,7 @@ std::wstring utf8_to_wide(std::string_view s) {
 #endif
 
 void run_stall_scenario(bool resume) {
+    constexpr int DRAIN_READ_BUFFER_BYTES = 65536;
     test::TempDirectory tmp(resume ? "rec_stall_resume" : "rec_stall");
     const auto capture = tmp.path() / "stall.lsrec";
 
@@ -63,18 +64,19 @@ void run_stall_scenario(bool resume) {
                 return;
             }
 #ifdef _WIN32
+            constexpr int PIPE_BUFFER_BYTES = 65536;
             const std::wstring pipe_w = utf8_to_wide(sink);
             HANDLE pipe = CreateNamedPipeW(
                 pipe_w.c_str(),
                 PIPE_ACCESS_INBOUND,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-                1, 65536, 65536, 0, nullptr);
+                1, PIPE_BUFFER_BYTES, PIPE_BUFFER_BYTES, 0, nullptr);
             if (pipe == INVALID_HANDLE_VALUE) {
                 reader_error = "CreateNamedPipeW failed";
                 return;
             }
             if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
-                std::array<char, 65536> buf{};
+                std::array<char, DRAIN_READ_BUFFER_BYTES> buf{};
                 DWORD got = 0;
                 if (ReadFile(pipe, buf.data(), 1, &got, nullptr) && got > 0) {
                     out.write(buf.data(), got);
@@ -92,7 +94,7 @@ void run_stall_scenario(bool resume) {
                 reader_error = "open(fifo) failed";
                 return;
             }
-            std::array<char, 65536> buf{};
+            std::array<char, DRAIN_READ_BUFFER_BYTES> buf{};
             ssize_t n = ::read(fd, buf.data(), 1);
             if (n > 0) {
                 out.write(buf.data(), n);

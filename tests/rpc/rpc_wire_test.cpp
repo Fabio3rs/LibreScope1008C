@@ -1,5 +1,6 @@
 // Binary RPC core: codec round trips, golden vectors, framing and dispatch.
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <random>
@@ -117,6 +118,9 @@ TEST(RpcWireTest, GoldenVector) {
 }
 
 TEST(RpcWireTest, MalformedPayloads) {
+    constexpr int NOISE_SEED = 1234;
+    constexpr int NOISE_CASE_COUNT = 20000;
+    constexpr int NOISE_SIZE_LIMIT_BYTES = 96;
     const auto bytes = encode(make_sample());
     for (std::size_t cut = 0; cut < bytes.size(); ++cut) {
         EXPECT_THROW((void)decode<Sample>(std::span(bytes).first(cut)), WireError);
@@ -130,9 +134,9 @@ TEST(RpcWireTest, MalformedPayloads) {
     EXPECT_THROW((void)decode<std::vector<Inner>>(Bytes{0xFF, 0xFF, 0xFF, 0xFF}), WireError);
     EXPECT_THROW((void)decode<std::string>(Bytes{0x05, 0, 0, 0, 'a'}), WireError);
 
-    std::mt19937 random(1234);
-    for (int i = 0; i < 20000; ++i) {
-        Bytes noise(random() % 96);
+    std::mt19937 random(NOISE_SEED);
+    for (int i = 0; i < NOISE_CASE_COUNT; ++i) {
+        Bytes noise(random() % NOISE_SIZE_LIMIT_BYTES);
         for (auto &b : noise) {
             b = static_cast<std::uint8_t>(random());
         }
@@ -188,6 +192,12 @@ TEST(RpcWireTest, FramingPartialAndBatched) {
 }
 
 TEST(RpcWireTest, FramingRejectsInvalidStreams) {
+    // Independent offsets for the documented version 1 wire header.
+    constexpr int VERSION_OFFSET_BYTES = 4;
+    constexpr int KIND_OFFSET_BYTES = 5;
+    constexpr int PAYLOAD_LENGTH_OFFSET_BYTES = 16;
+    constexpr int PAYLOAD_LENGTH_FIELD_BYTES = 4;
+    constexpr int MAX_PAYLOAD_BELOW_FRAME_BYTES = 2;
     const auto failed_after = [](Bytes bytes, std::size_t max_payload = max_payload_size) {
         FrameAssembler assembler(max_payload);
         assembler.feed(bytes);
@@ -197,14 +207,14 @@ TEST(RpcWireTest, FramingRejectsInvalidStreams) {
     Bytes frame;
     append_message(frame, MessageKind::Event, Tick::id, 0, std::uint32_t{1});
     auto bad_magic = frame; bad_magic[0] = 'X';
-    auto bad_version = frame; bad_version[4] = 9;
-    auto bad_kind = frame; bad_kind[5] = 7;
+    auto bad_version = frame; bad_version[VERSION_OFFSET_BYTES] = 9;
+    auto bad_kind = frame; bad_kind[KIND_OFFSET_BYTES] = 7;
     EXPECT_TRUE(failed_after(bad_magic));
     EXPECT_TRUE(failed_after(bad_version));
     EXPECT_TRUE(failed_after(bad_kind));
-    EXPECT_TRUE(failed_after(frame, 2));
+    EXPECT_TRUE(failed_after(frame, MAX_PAYLOAD_BELOW_FRAME_BYTES));
     auto oversized = frame;
-    oversized[16] = 0xFF; oversized[17] = 0xFF; oversized[18] = 0xFF; oversized[19] = 0xFF;
+    std::fill_n(oversized.begin() + PAYLOAD_LENGTH_OFFSET_BYTES, PAYLOAD_LENGTH_FIELD_BYTES, 0xFF);
     EXPECT_TRUE(failed_after(oversized));
 
     FrameAssembler partial;

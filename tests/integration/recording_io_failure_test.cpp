@@ -27,10 +27,11 @@ namespace {
 
 hantek::test::ProcessResult run_acqd_io(const std::string& output_target,
                                         std::function<void()> pre_exec = {}) {
+    constexpr auto WRITE_FAILURE_TIMEOUT = std::chrono::seconds(10);
     return hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_ACQD_PATH, "--device", "sim", "--output", output_target,
                  "--duration", "2", "--verify", "--overwrite"},
-        .timeout = std::chrono::seconds(10),
+        .timeout = WRITE_FAILURE_TIMEOUT,
         .posix_pre_exec = std::move(pre_exec),
     });
 }
@@ -48,6 +49,8 @@ TEST(RecordingIoFailureTest, WriteFailureExitsNonZeroAndNeverVerifies) {
     hantek::test::ProcessResult result;
 
 #ifdef _WIN32
+    constexpr int PIPE_BUFFER_BYTES = 4096;
+    constexpr int LSREC_MAGIC_BYTES = 8;
     const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::string pipe_name = R"(\\.\pipe\lsrec-io-fail-)" + std::to_string(now);
     const std::wstring pipe_w = utf8_to_wide(pipe_name);
@@ -55,13 +58,13 @@ TEST(RecordingIoFailureTest, WriteFailureExitsNonZeroAndNeverVerifies) {
         pipe_w.c_str(),
         PIPE_ACCESS_INBOUND,
         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-        1, 4096, 4096, 0, nullptr);
+        1, PIPE_BUFFER_BYTES, PIPE_BUFFER_BYTES, 0, nullptr);
     ASSERT_NE(pipe, INVALID_HANDLE_VALUE);
 
     std::string header_prefix;
     std::jthread reader([&]() {
         if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
-            char buf[8]{};
+            char buf[LSREC_MAGIC_BYTES]{};
             DWORD got = 0;
             if (ReadFile(pipe, buf, sizeof(buf), &got, nullptr) && got > 0) {
                 header_prefix.assign(buf, got);
@@ -85,8 +88,9 @@ TEST(RecordingIoFailureTest, WriteFailureExitsNonZeroAndNeverVerifies) {
     test::TempDirectory tmp("rec_io_fail");
     const auto output = tmp.path() / "limited.lsrec";
     result = run_acqd_io(output.string(), []() {
+        constexpr int HEADER_ONLY_FILE_LIMIT_BYTES = 64;
         ::signal(SIGXFSZ, SIG_IGN);
-        struct rlimit rl{64, 64};
+        struct rlimit rl{HEADER_ONLY_FILE_LIMIT_BYTES, HEADER_ONLY_FILE_LIMIT_BYTES};
         ::setrlimit(RLIMIT_FSIZE, &rl);
     });
     ASSERT_TRUE(std::filesystem::exists(output));
@@ -111,6 +115,7 @@ TEST(RecordingIoFailureTest, WriteFailureExitsNonZeroAndNeverVerifies) {
 
 #if defined(__linux__)
 TEST(RecordingIoFailureTest, PartialBlockLimitRecoveryPreservesPrefix) {
+    constexpr auto RECOVERY_COMMAND_TIMEOUT = std::chrono::seconds(5);
     test::TempDirectory tmp("rec_io_partial");
     const auto source = tmp.path() / "partial.lsrec";
     const auto recovered = tmp.path() / "recovered.lsrec";
@@ -118,10 +123,11 @@ TEST(RecordingIoFailureTest, PartialBlockLimitRecoveryPreservesPrefix) {
     const auto failure = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_ACQD_PATH, "--device", "sim", "--channels", "2",
                  "--samples", "12000", "--output", source.string(), "--verify"},
-        .timeout = std::chrono::seconds(5),
+        .timeout = RECOVERY_COMMAND_TIMEOUT,
         .posix_pre_exec = []() {
+            constexpr int PARTIAL_BLOCK_FILE_LIMIT_BYTES = 40000;
             ::signal(SIGXFSZ, SIG_IGN);
-            struct rlimit rl{40000, 40000};
+            struct rlimit rl{PARTIAL_BLOCK_FILE_LIMIT_BYTES, PARTIAL_BLOCK_FILE_LIMIT_BYTES};
             ::setrlimit(RLIMIT_FSIZE, &rl);
         },
     });
@@ -134,7 +140,7 @@ TEST(RecordingIoFailureTest, PartialBlockLimitRecoveryPreservesPrefix) {
 
     auto audit_before = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_ACQD_PATH, "--audit", source.string()},
-        .timeout = std::chrono::seconds(5),
+        .timeout = RECOVERY_COMMAND_TIMEOUT,
     });
     std::string err;
     auto before_json = json11::Json::parse(audit_before.stdout_bytes, err);
@@ -144,13 +150,13 @@ TEST(RecordingIoFailureTest, PartialBlockLimitRecoveryPreservesPrefix) {
 
     auto rec = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_RECOVERY_PATH, source.string(), recovered.string()},
-        .timeout = std::chrono::seconds(5),
+        .timeout = RECOVERY_COMMAND_TIMEOUT,
     });
     ASSERT_TRUE(rec.ok()) << rec.stderr_bytes;
 
     auto audit_after = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_ACQD_PATH, "--audit", recovered.string()},
-        .timeout = std::chrono::seconds(5),
+        .timeout = RECOVERY_COMMAND_TIMEOUT,
     });
     auto after_json = json11::Json::parse(audit_after.stdout_bytes, err);
     ASSERT_TRUE(err.empty());

@@ -40,6 +40,9 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH
     constexpr double FIXTURE_BATCH_STEP_S = 0.01;
     constexpr unsigned long long FIXTURE_BATCH_STEP_NS = 10'000'000ULL;
     constexpr unsigned long long FIRST_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
+    constexpr double WAVE_PHASE_STEP_RAD = 0.05;
+    constexpr int ADC_SEQUENCE_STEP_COUNTS = 100;
+    constexpr int ADC_CODE_COUNT = 4096;
     core::SampleBatch b;
     b.sequence_id = seq;
     b.timestamp_seconds = static_cast<double>(seq) * FIXTURE_BATCH_STEP_S;
@@ -52,8 +55,8 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH
             b.channels[ch].resize(points);
             b.raw_channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
-                b.channels[ch][i] = static_cast<float>(std::sin(i * 0.05 + seq));
-                b.raw_channels[ch][i] = static_cast<core::RawSample>((seq * 100 + i) % 4096);
+                b.channels[ch][i] = static_cast<float>(std::sin(i * WAVE_PHASE_STEP_RAD + seq));
+                b.raw_channels[ch][i] = static_cast<core::RawSample>((seq * ADC_SEQUENCE_STEP_COUNTS + i) % ADC_CODE_COUNT);
             }
         }
     }
@@ -96,10 +99,11 @@ TEST(CaptureRotationTest, RotationBySize) {
 }
 
 TEST(CaptureRotationTest, RotationPreservesRawTransforms) {
+    constexpr int PROBE_ATTENUATION = 10;
     test::TempDirectory temp;
     const auto base = temp.path() / "v4-rotated.lsrec";
     CaptureTransformExtension transforms{};
-    transforms.channels[0].probe_attenuation = 10;
+    transforms.channels[0].probe_attenuation = PROBE_ATTENUATION;
     transforms.channels[0].inverted = 1;
     RotationPolicy policy;
     policy.max_segment_bytes = 1;
@@ -302,6 +306,7 @@ TEST(CaptureRotationTest, LowDiskSpaceCleanStop) {
     constexpr int INITIAL_FREE_BYTES = 200 * 1024 * 1024;
     constexpr int MIN_FREE_BYTES = 100 * 1024 * 1024;
     constexpr int LOW_FREE_BYTES = 50 * 1024 * 1024;
+    constexpr int FIXTURE_BLOCK_POINTS = 100;
     test::TempDirectory temp;
     const std::filesystem::path base = temp.path() / "test_disk_low.lsrec";
 
@@ -315,10 +320,10 @@ TEST(CaptureRotationTest, LowDiskSpaceCleanStop) {
     });
 
     ASSERT_TRUE(writer.open(base, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
-    ASSERT_TRUE(writer.write_batch(make_batch(0, 100, 0x01)).has_value());
+    ASSERT_TRUE(writer.write_batch(make_batch(0, FIXTURE_BLOCK_POINTS, 0x01)).has_value());
 
     simulated_free_bytes = LOW_FREE_BYTES;
-    auto w_res = writer.write_batch(make_batch(1, 100, 0x01));
+    auto w_res = writer.write_batch(make_batch(1, FIXTURE_BLOCK_POINTS, 0x01));
     ASSERT_FALSE(w_res.has_value());
     EXPECT_EQ(w_res.error(), core::DeviceError::DiskSpaceLow);
     EXPECT_FALSE(writer.is_open());
@@ -384,6 +389,7 @@ TEST(CaptureRotationTest, AdjacentSegmentsDataContinuity) {
 }
 
 TEST(CaptureRotationTest, SessionManifestCheckpointsDoNotCollide) {
+    constexpr int SAMPLE_RATE_HZ = 50'000;
     test::TempDirectory temp;
     const auto &directory = temp.path();
     RotationPolicy policy;
@@ -391,7 +397,7 @@ TEST(CaptureRotationTest, SessionManifestCheckpointsDoNotCollide) {
     policy.min_disk_free_bytes = 0;
     RotatingCaptureWriter a, b;
     auto begin = [&](RotatingCaptureWriter& writer, const char* name) {
-        return writer.open(directory / name, 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
+        return writer.open(directory / name, SAMPLE_RATE_HZ, 1, SampleStorageFormat::Float32_Volts, SAMPLE_RATE_HZ,
                            0, CaptureCreation::Exclusive, std::nullopt, policy);
     };
     auto manifest = [](const RotatingCaptureWriter& writer) {
@@ -468,6 +474,7 @@ TEST(CaptureRotationTest, ManifestReplacementFailureKeepsCheckpoint) {
 #endif
 
 TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
+    constexpr int SAMPLE_RATE_HZ = 50'000;
     constexpr int MIN_FREE_BYTES = 100;
     constexpr unsigned INITIAL_FREE_BYTES = 200U;
     constexpr unsigned LOW_FREE_BYTES = 50U;
@@ -482,7 +489,7 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     writer.set_disk_space_provider(
         [&](const auto &) { return ++checks < FIRST_LOW_SPACE_CHECK ? INITIAL_FREE_BYTES : LOW_FREE_BYTES; });
     const auto open = [&](const char* name) {
-        return writer.open(directory / name, 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
+        return writer.open(directory / name, SAMPLE_RATE_HZ, 1, SampleStorageFormat::Float32_Volts, SAMPLE_RATE_HZ,
                            0, CaptureCreation::Exclusive, std::nullopt, policy);
     };
     ASSERT_TRUE(open("reserve.lsrec").has_value());

@@ -79,7 +79,8 @@ TEST(ProbeAndCalibrationProfilesTest, DirectPhysicalTransformPipeline) {
     auto prof_clamp = CalibrationProfile::make_nominal(4, VoltageRange::Range_400mV, ProbeType::CurrentClamp_CC65_100mA);
     EXPECT_NEAR(prof_clamp.raw_to_physical(2048 + 250), 5.0F, 1e-3F);
 
-    prof_clamp.user_zero_offset = -0.30F;
+    constexpr float CLAMP_ZERO_OFFSET_A = -0.30F;
+    prof_clamp.user_zero_offset = CLAMP_ZERO_OFFSET_A;
     EXPECT_NEAR(prof_clamp.raw_to_physical(2048 + 250), 4.70F, 1e-3F);
     EXPECT_NEAR(prof_clamp.raw_to_physical(2048), -0.30F, 1e-3F);
 
@@ -88,46 +89,51 @@ TEST(ProbeAndCalibrationProfilesTest, DirectPhysicalTransformPipeline) {
 }
 
 TEST(ProbeAndCalibrationProfilesTest, InverseTransformAndTriggerMapping) {
+    constexpr float TRIGGER_LEVEL_1X_V = 5.0F;
+    constexpr float TRIGGER_LEVEL_20X_V = 60.0F;
+    constexpr float CLAMP_TRIGGER_LEVEL_A = 12.0F;
+    constexpr float ABOVE_ADC_RANGE_TRIGGER_V = 35.0F;
+    constexpr float BELOW_ADC_RANGE_TRIGGER_V = -50.0F;
     auto prof_1x = CalibrationProfile::make_nominal(0, VoltageRange::Range_20V, ProbeType::Voltage1X);
-    auto trig_res1 = prof_1x.transform_trigger(5.0F, TriggerSlope::Rising);
+    auto trig_res1 = prof_1x.transform_trigger(TRIGGER_LEVEL_1X_V, TriggerSlope::Rising);
     EXPECT_EQ(trig_res1.adc_code, 2548);
     EXPECT_EQ(trig_res1.effective_slope, TriggerSlope::Rising);
     EXPECT_FALSE(trig_res1.clamped);
     EXPECT_NEAR(trig_res1.effective_physical_level, 5.0F, 0.01F);
 
     auto prof_inv = CalibrationProfile::make_nominal(0, VoltageRange::Range_20V, ProbeType::Voltage1X, true);
-    auto trig_res2 = prof_inv.transform_trigger(5.0F, TriggerSlope::Rising);
+    auto trig_res2 = prof_inv.transform_trigger(TRIGGER_LEVEL_1X_V, TriggerSlope::Rising);
     EXPECT_EQ(trig_res2.adc_code, 1548);
     EXPECT_EQ(trig_res2.effective_slope, TriggerSlope::Falling);
     EXPECT_FALSE(trig_res2.clamped);
     EXPECT_NEAR(trig_res2.effective_physical_level, 5.0F, 0.01F);
 
     auto prof_20x = CalibrationProfile::make_nominal(1, VoltageRange::Range_20V, ProbeType::Voltage20X);
-    auto trig_res3 = prof_20x.transform_trigger(60.0F, TriggerSlope::Rising);
+    auto trig_res3 = prof_20x.transform_trigger(TRIGGER_LEVEL_20X_V, TriggerSlope::Rising);
     EXPECT_EQ(trig_res3.adc_code, 2348);
     EXPECT_EQ(trig_res3.effective_slope, TriggerSlope::Rising);
     EXPECT_FALSE(trig_res3.clamped);
     EXPECT_NEAR(trig_res3.effective_physical_level, 60.0F, 0.1F);
 
     auto prof_clamp = CalibrationProfile::make_nominal(2, VoltageRange::Range_400mV, ProbeType::CurrentClamp_CC65_100mA);
-    auto trig_res4 = prof_clamp.transform_trigger(12.0F, TriggerSlope::Rising);
+    auto trig_res4 = prof_clamp.transform_trigger(CLAMP_TRIGGER_LEVEL_A, TriggerSlope::Rising);
     EXPECT_EQ(trig_res4.adc_code, 2648);
     EXPECT_FALSE(trig_res4.clamped);
     EXPECT_NEAR(trig_res4.effective_physical_level, 12.0F, 0.05F);
 
-    auto trig_clamp_hi = prof_1x.transform_trigger(35.0F, TriggerSlope::Rising);
+    auto trig_clamp_hi = prof_1x.transform_trigger(ABOVE_ADC_RANGE_TRIGGER_V, TriggerSlope::Rising);
     EXPECT_TRUE(trig_clamp_hi.clamped);
     EXPECT_EQ(trig_clamp_hi.adc_code, 4095);
     EXPECT_NEAR(trig_clamp_hi.effective_physical_level, 20.47F, 0.02F);
 
     auto trig_clamp_lo =
-        prof_1x.transform_trigger(-50.0F, TriggerSlope::Falling);
+        prof_1x.transform_trigger(BELOW_ADC_RANGE_TRIGGER_V, TriggerSlope::Falling);
     EXPECT_TRUE(trig_clamp_lo.clamped);
     EXPECT_EQ(trig_clamp_lo.adc_code, 0);
     EXPECT_NEAR(trig_clamp_lo.effective_physical_level, -20.48F, 0.02F);
 
     auto tf = prof_1x.to_transform();
-    auto code_opt = hantek::protocol::trigger_level_code(tf, 5.0F);
+    auto code_opt = hantek::protocol::trigger_level_code(tf, TRIGGER_LEVEL_1X_V);
     ASSERT_TRUE(code_opt.has_value());
     EXPECT_EQ(*code_opt, 2548);
     EXPECT_EQ(hantek::protocol::effective_trigger_slope(tf, TriggerSlope::Rising), TriggerSlope::Rising);
@@ -137,9 +143,11 @@ TEST(ProbeAndCalibrationProfilesTest, InverseTransformAndTriggerMapping) {
 }
 
 TEST(ProbeAndCalibrationProfilesTest, FactoryEepromVsNominalProfiles) {
+    constexpr int CH1_20V_ZERO_WORD_INDEX = 24;
+    constexpr int CH1_20V_SCALE_DIVISOR_WORD_INDEX = 56;
     hantek::protocol::ParsedCalibration cal{};
-    cal.zero_table.words[24] = 1980;
-    cal.zero_table.words[56] = 505;
+    cal.zero_table.words[CH1_20V_ZERO_WORD_INDEX] = 1980;
+    cal.zero_table.words[CH1_20V_SCALE_DIVISOR_WORD_INDEX] = 505;
 
     auto fact_prof = CalibrationProfile::make_factory(cal, 0, VoltageRange::Range_20V, ProbeType::Voltage1X);
     EXPECT_EQ(fact_prof.source, CalibrationSource::FactoryEeprom);
@@ -155,10 +163,13 @@ TEST(ProbeAndCalibrationProfilesTest, FactoryEepromVsNominalProfiles) {
 }
 
 TEST(ProbeAndCalibrationProfilesTest, ProfileSerializationAndSessionReproduction) {
+    constexpr float ADC_ZERO_COUNTS = 2012.0F;
+    constexpr float USER_GAIN_CORRECTION = 1.025F;
+    constexpr float USER_ZERO_OFFSET_A = -0.45F;
     auto original_prof = CalibrationProfile::make_user_custom(
         "automotive_starter_current_v2", 1, VoltageRange::Range_400mV,
-        get_standard_probe(ProbeType::CurrentClamp_CC650_100mA), 2012.0F,
-        1.025F, -0.45F, false);
+        get_standard_probe(ProbeType::CurrentClamp_CC650_100mA), ADC_ZERO_COUNTS,
+        USER_GAIN_CORRECTION, USER_ZERO_OFFSET_A, false);
 
     auto json_val = original_prof.to_json();
     std::string json_dump = json_val.dump();
@@ -189,9 +200,10 @@ TEST(ProbeAndCalibrationProfilesTest, ProfileSerializationAndSessionReproduction
 }
 
 TEST(ProbeAndCalibrationProfilesTest, NonDestructiveReprocessing) {
+    constexpr double SAMPLE_RATE_HZ = 200000.0;
     SampleBatch original_batch{};
     original_batch.sequence_id = 42;
-    original_batch.sample_rate_hz = 200000.0;
+    original_batch.sample_rate_hz = SAMPLE_RATE_HZ;
     original_batch.raw_channels[0] = {2048, 2248, 2548, 3048, 1548};
     auto prof_1x = CalibrationProfile::make_nominal(0, VoltageRange::Range_20V, ProbeType::Voltage1X);
     original_batch.transforms[0] = prof_1x.to_transform();

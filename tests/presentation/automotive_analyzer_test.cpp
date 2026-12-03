@@ -17,38 +17,49 @@ using namespace hantek::automotive;
 
 namespace {
 static constexpr double PI = 3.14159265358979323846;
+constexpr double SECONDS_PER_MINUTE = 60.0;
+constexpr double CKP_REVOLUTIONS = 2.0;
+constexpr double CKP_60_2_TOOTH_POSITIONS = 60.0;
+constexpr double CKP_60_2_PRESENT_TEETH = 58.0;
+constexpr float INDUCTIVE_TOOTH_PEAK_V = 10.0F;
 
 void test_ignition_secondary_synthetic() {
     std::cout << "[TEST] test_ignition_secondary_synthetic..." << std::endl;
 
-    const double sample_rate = 100000.0; // 100 kSa/s (dt = 10 us)
-    const size_t n = 2000; // 20 ms
-    std::vector<float> samples(n, 0.0F);
+    constexpr double SAMPLE_RATE_HZ = 100000.0;
+    constexpr size_t WINDOW_SAMPLES = 2000;
+    constexpr int DWELL_START_INDEX = 200;
+    constexpr int FIRE_SAMPLE_INDEX = 500;
+    constexpr float DWELL_LENGTH_SAMPLES = 300.0F;
+    constexpr int BURN_END_INDEX = 650;
+    constexpr int RING_END_INDEX = 750;
+    constexpr double RING_PERIOD_SAMPLES = 25.0;
+    std::vector<float> samples(WINDOW_SAMPLES, 0.0F);
 
     // Gerar disparo sintético em t = 5 ms (índice 500)
     // 1. Dwell de carga: 2 ms a 5 ms (índices 200 a 500)
-    for (size_t i = 200; i < 500; ++i) {
-        samples[i] = -0.5F - 0.5F * static_cast<float>(i - 200) / 300.0F;
+    for (size_t i = DWELL_START_INDEX; i < FIRE_SAMPLE_INDEX; ++i) {
+        samples[i] = -0.5F - 0.5F * static_cast<float>(i - DWELL_START_INDEX) / DWELL_LENGTH_SAMPLES;
     }
 
     // 2. Pico de disparo (15.0 kV) em idx 500
-    samples[500] = 15.0F;
+    samples[FIRE_SAMPLE_INDEX] = 15.0F;
 
     // 3. Patamar de queima (burn line): 1.5 ms (150 amostras, 1.8 kV)
-    for (size_t i = 501; i < 650; ++i) {
+    for (size_t i = FIRE_SAMPLE_INDEX + 1; i < BURN_END_INDEX; ++i) {
         samples[i] = 1.8F + 0.1F * std::sin(static_cast<float>(i) * 0.2F);
     }
 
     // 4. Oscilações amortecidas da bobina: 4 períodos
-    for (size_t i = 650; i < 750; ++i) {
-        const auto offset = static_cast<double>(i - 650);
-        const auto phase = 2.0 * PI * offset / 25.0;
+    for (size_t i = BURN_END_INDEX; i < RING_END_INDEX; ++i) {
+        const auto offset = static_cast<double>(i - BURN_END_INDEX);
+        const auto phase = 2.0 * PI * offset / RING_PERIOD_SAMPLES;
         samples[i] = static_cast<float>(2.0 * std::exp(-0.012 * offset) * std::sin(phase));
     }
 
     // Caso A: Polaridade Positiva
     auto diag_pos = AutomotiveAnalyzer::analyze_ignition(
-        samples, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Positive);
+        samples, SAMPLE_RATE_HZ, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Positive);
     assert(diag_pos.valid);
     assert(diag_pos.polarity == IgnitionPolarity::Positive);
     assert(diag_pos.fire_peak_voltage >= 14.0 && diag_pos.fire_peak_voltage <= 16.5);
@@ -64,7 +75,7 @@ void test_ignition_secondary_synthetic() {
     }
 
     auto diag_neg_auto = AutomotiveAnalyzer::analyze_ignition(
-        samples_neg, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);
+        samples_neg, SAMPLE_RATE_HZ, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);
     assert(diag_neg_auto.valid);
     assert(diag_neg_auto.polarity == IgnitionPolarity::Negative);
     assert(diag_neg_auto.fire_peak_voltage >= 14.0 && diag_neg_auto.fire_peak_voltage <= 16.5);
@@ -102,24 +113,24 @@ void test_crankshaft_pattern_detection() {
 
     const double sample_rate = 50000.0; // 50 kSa/s
     const double target_rpm = 1200.0;
-    const double rps = target_rpm / 60.0; // 20 rev/sec -> 50 ms por volta
+    const double rps = target_rpm / SECONDS_PER_MINUTE; // 20 rev/sec -> 50 ms por volta
     const double rev_samples = sample_rate / rps; // 2500 amostras por volta
 
     // Caso 1: Roda 60-2 Indutiva (58 dentes reais, 2 dentes ausentes)
-    const size_t total_samples = static_cast<size_t>(rev_samples * 2.0); // 2 voltas
+    const size_t total_samples = static_cast<size_t>(rev_samples * CKP_REVOLUTIONS);
     std::vector<float> ckp_60_2(total_samples, 0.0F);
-    const double tooth_period_samples = rev_samples / 60.0;
+    const double tooth_period_samples = rev_samples / CKP_60_2_TOOTH_POSITIONS;
 
     for (size_t i = 0; i < total_samples; ++i) {
         double pos_in_rev = std::fmod(static_cast<double>(i), rev_samples);
         double tooth_index = pos_in_rev / tooth_period_samples;
-        if (tooth_index >= 58.0) {
+        if (tooth_index >= CKP_60_2_PRESENT_TEETH) {
             // Falha de 2 dentes
             ckp_60_2[i] = 0.0F;
         } else {
             // Onda senoidal de dente indutivo (~ ±10V)
             double phase = 2.0 * PI * (tooth_index - std::floor(tooth_index));
-            ckp_60_2[i] = 10.0F * std::sin(phase);
+            ckp_60_2[i] = INDUCTIVE_TOOTH_PEAK_V * std::sin(phase);
         }
     }
 
@@ -133,16 +144,18 @@ void test_crankshaft_pattern_detection() {
 
     // Caso 2: Roda 36-1 Hall (35 dentes reais, 1 dente ausente, nível 0 a 5V)
     const double target_rpm_hall = 1800.0;
-    const double rps_hall = target_rpm_hall / 60.0;
+    constexpr double CKP_36_1_TOOTH_POSITIONS = 36.0;
+    constexpr double CKP_36_1_PRESENT_TEETH = 35.0;
+    const double rps_hall = target_rpm_hall / SECONDS_PER_MINUTE;
     const double rev_samples_hall = sample_rate / rps_hall;
-    const size_t total_samples_hall = static_cast<size_t>(rev_samples_hall * 2.0);
+    const size_t total_samples_hall = static_cast<size_t>(rev_samples_hall * CKP_REVOLUTIONS);
     std::vector<float> ckp_36_1(total_samples_hall, 0.0F);
-    const double tooth_samples_36 = rev_samples_hall / 36.0;
+    const double tooth_samples_36 = rev_samples_hall / CKP_36_1_TOOTH_POSITIONS;
 
     for (size_t i = 0; i < total_samples_hall; ++i) {
         double pos_in_rev = std::fmod(static_cast<double>(i), rev_samples_hall);
         double tooth_index = pos_in_rev / tooth_samples_36;
-        if (tooth_index >= 35.0) {
+        if (tooth_index >= CKP_36_1_PRESENT_TEETH) {
             ckp_36_1[i] = 0.0F; // Falha
         } else {
             double frac = tooth_index - std::floor(tooth_index);
@@ -165,21 +178,21 @@ void test_ckp_cmp_correlation() {
 
     const double sample_rate = 50000.0;
     const double target_rpm = 1200.0;
-    const double rps = target_rpm / 60.0;
+    const double rps = target_rpm / SECONDS_PER_MINUTE;
     const double rev_samples = sample_rate / rps; // 2500 amostras por volta
-    const size_t total_samples = static_cast<size_t>(rev_samples * 2.0);
+    const size_t total_samples = static_cast<size_t>(rev_samples * CKP_REVOLUTIONS);
 
     std::vector<float> ckp(total_samples, 0.0F);
     std::vector<float> cmp(total_samples, 0.0F);
-    const double tooth_period_samples = rev_samples / 60.0;
+    const double tooth_period_samples = rev_samples / CKP_60_2_TOOTH_POSITIONS;
 
     // Gerar CKP 60-2
     for (size_t i = 0; i < total_samples; ++i) {
         double pos = std::fmod(static_cast<double>(i), rev_samples);
         double tooth = pos / tooth_period_samples;
-        if (tooth < 58.0) {
+        if (tooth < CKP_60_2_PRESENT_TEETH) {
             double phase = 2.0 * PI * (tooth - std::floor(tooth));
-            ckp[i] = 10.0F * std::sin(phase);
+            ckp[i] = INDUCTIVE_TOOTH_PEAK_V * std::sin(phase);
         }
     }
 
@@ -204,25 +217,29 @@ void test_ckp_cmp_correlation() {
 void test_injector_synthetic() {
     std::cout << "[TEST] test_injector_synthetic..." << std::endl;
 
-    const double sample_rate = 50000.0; // 50 kSa/s (dt = 20 us)
-    const size_t n = 2000;
-    std::vector<float> v_inj(n, 13.8F); // 13.8V bateria
-    std::vector<float> i_inj(n, 0.0F);
+    constexpr double SAMPLE_RATE_HZ = 50000.0;
+    constexpr size_t WINDOW_SAMPLES = 2000;
+    constexpr float SUPPLY_V = 13.8F;
+    constexpr int INJECTION_START_INDEX = 250;
+    constexpr int CUTOFF_SAMPLE_INDEX = 400;
+    constexpr float INJECTION_LENGTH_SAMPLES = 150.0F;
+    std::vector<float> v_inj(WINDOW_SAMPLES, SUPPLY_V);
+    std::vector<float> i_inj(WINDOW_SAMPLES, 0.0F);
 
     // Injeção de 3.0 ms começando em t = 5 ms (idx 250)
     // 3.0 ms = 150 amostras (idx 250 a 400)
-    for (size_t i = 250; i < 400; ++i) {
+    for (size_t i = INJECTION_START_INDEX; i < CUTOFF_SAMPLE_INDEX; ++i) {
         v_inj[i] = 0.8F; // Transistor saturação terra
         i_inj[i] =
-            1.2F * static_cast<float>(i - 250) / 150.0F; // Rampa de corrente
+            1.2F * static_cast<float>(i - INJECTION_START_INDEX) / INJECTION_LENGTH_SAMPLES; // Rampa de corrente
     }
 
     // Pico indutivo de corte (flyback spike): 70.0V
-    v_inj[400] = 70.0F;
-    v_inj[401] = 45.0F;
-    v_inj[402] = 20.0F;
+    v_inj[CUTOFF_SAMPLE_INDEX] = 70.0F;
+    v_inj[CUTOFF_SAMPLE_INDEX + 1] = 45.0F;
+    v_inj[CUTOFF_SAMPLE_INDEX + 2] = 20.0F;
 
-    auto diag = AutomotiveAnalyzer::analyze_injector(v_inj, sample_rate, i_inj);
+    auto diag = AutomotiveAnalyzer::analyze_injector(v_inj, SAMPLE_RATE_HZ, i_inj);
     assert(diag.valid);
     assert(std::abs(diag.injection_time_ms - 3.0) < 0.2);
     assert(diag.flyback_voltage_v >= 65.0);

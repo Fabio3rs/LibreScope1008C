@@ -19,17 +19,23 @@ namespace {
 void test_capture_reference_from_channel() {
     std::cout << "[TEST] test_capture_reference_from_channel..." << std::endl;
 
+    constexpr double CAPTURE_RATE_HZ = 100'000.0;
+    constexpr int CAPTURE_SAMPLES = 2000;
+    constexpr double TONE_FREQUENCY_HZ = 1000.0;
+    constexpr double TONE_AMPLITUDE_V = 2.0;
+    constexpr auto CAPTURE_HOST_TIMESTAMP_NS = 9'007'199'254'740'993ULL;
+    constexpr int CAPTURE_GAP_DURATION_NS = 123'456;
     core::SampleBatch batch;
-    batch.sample_rate_hz = 100'000.0;
+    batch.sample_rate_hz = CAPTURE_RATE_HZ;
     batch.source = core::SignalSource::RecordingReplay;
-    batch.host_timestamp_ns = 9'007'199'254'740'993ULL;
+    batch.host_timestamp_ns = CAPTURE_HOST_TIMESTAMP_NS;
     batch.has_discontinuity = true;
-    batch.channels[0].resize(2000);
+    batch.channels[0].resize(CAPTURE_SAMPLES);
 
     // 1 kHz senoide, 4V peak-to-peak (amplitude 2V)
-    for (size_t i = 0; i < 2000; ++i) {
+    for (size_t i = 0; i < CAPTURE_SAMPLES; ++i) {
         double t = static_cast<double>(i) / batch.sample_rate_hz;
-        batch.channels[0][i] = static_cast<float>(2.0 * std::sin(2.0 * M_PI * 1000.0 * t));
+        batch.channels[0][i] = static_cast<float>(TONE_AMPLITUDE_V * std::sin(2.0 * M_PI * TONE_FREQUENCY_HZ * t));
     }
 
     core::ChannelTransform transform;
@@ -49,7 +55,7 @@ void test_capture_reference_from_channel() {
     }
 
     batch.has_discontinuity = false;
-    batch.gap_duration_ns = 123'456;
+    batch.gap_duration_ns = CAPTURE_GAP_DURATION_NS;
     const auto timed_gap = dsp::ReferenceManager::capture_from_channel(0, batch, transform);
     assert(timed_gap.timing && timed_gap.timing->gap_before);
     assert(timed_gap.timing->gap_duration_ns == batch.gap_duration_ns);
@@ -80,6 +86,11 @@ void test_capture_reference_from_channel() {
 void test_rfc_file_round_trip() {
     std::cout << "[TEST] test_rfc_file_round_trip..." << std::endl;
 
+    constexpr double REFERENCE_RATE_HZ = 100'000.0;
+    constexpr int RAMP_SAMPLES = 1000;
+    constexpr float RAMP_START_V = -5.0F;
+    constexpr float RAMP_SPAN_V = 10.0F;
+    constexpr int GAP_SAMPLE_INDEX = 17;
     const std::string tmp_file = "test_roundtrip.rfc";
     std::filesystem::remove(tmp_file);
 
@@ -88,12 +99,12 @@ void test_rfc_file_round_trip() {
     original.unit = core::PhysicalUnit::Volts;
     original.nominal_range = core::VoltageRange::Range_20V;
     original.probe_attenuation = 10.0F;
-    original.sample_rate_hz = 100'000.0;
-    original.samples.resize(1000);
+    original.sample_rate_hz = REFERENCE_RATE_HZ;
+    original.samples.resize(RAMP_SAMPLES);
 
-    for (size_t i = 0; i < 1000; ++i) {
+    for (size_t i = 0; i < RAMP_SAMPLES; ++i) {
         // Sinal de 5V DC com rampa
-        original.samples[i] = -5.0F + static_cast<float>(i) * (10.0F / 1000.0F);
+        original.samples[i] = RAMP_START_V + static_cast<float>(i) * (RAMP_SPAN_V / static_cast<float>(RAMP_SAMPLES));
     }
 
     auto save_res = dsp::ReferenceManager::save_rfc_file(original, tmp_file);
@@ -104,7 +115,7 @@ void test_rfc_file_round_trip() {
     assert(file_size == 8 + 1000 * 2);
     (void)file_size;
     auto gapped = original;
-    gapped.samples[17] = std::numeric_limits<float>::quiet_NaN();
+    gapped.samples[GAP_SAMPLE_INDEX] = std::numeric_limits<float>::quiet_NaN();
     if (dsp::ReferenceManager::save_rfc_file(gapped, tmp_file) ||
         std::filesystem::file_size(tmp_file) != file_size) {
         throw std::runtime_error("RFC accepted a gap or overwrote the existing reference");
@@ -116,7 +127,7 @@ void test_rfc_file_round_trip() {
             "RFC accepted an unrepresentable current reference");
     }
 
-    auto load_res = dsp::ReferenceManager::load_rfc_file(tmp_file, core::VoltageRange::Range_20V, 100'000.0);
+    auto load_res = dsp::ReferenceManager::load_rfc_file(tmp_file, core::VoltageRange::Range_20V, REFERENCE_RATE_HZ);
     assert(load_res.has_value());
 
     const auto& loaded = *load_res;
@@ -191,23 +202,26 @@ void test_cursor_tracking_on_reference() {
     std::cout << "[TEST] test_cursor_tracking_on_reference..." << std::endl;
 
     // Criar uma curva REF senoidal
-    std::vector<float> samples(1000);
-    const double rate = 100'000.0;
-    for (size_t i = 0; i < 1000; ++i) {
-        double t = static_cast<double>(i) / rate;
-        samples[i] = static_cast<float>(5.0 * std::sin(2.0 * M_PI * 1000.0 * t));
+    constexpr int REFERENCE_SAMPLES = 1000;
+    constexpr double REFERENCE_RATE_HZ = 100'000.0;
+    constexpr double TONE_FREQUENCY_HZ = 1000.0;
+    constexpr double TONE_AMPLITUDE_V = 5.0;
+    std::vector<float> samples(REFERENCE_SAMPLES);
+    for (size_t i = 0; i < REFERENCE_SAMPLES; ++i) {
+        double t = static_cast<double>(i) / REFERENCE_RATE_HZ;
+        samples[i] = static_cast<float>(TONE_AMPLITUDE_V * std::sin(2.0 * M_PI * TONE_FREQUENCY_HZ * t));
     }
 
     // Cursores operando sobre fonte 9 (REF)
     auto readout = dsp::CursorSystem::update(
         dsp::CursorMode::Tracking,
-        9, // REF
+        presentation::CursorEngine::REFERENCE_SOURCE_INDEX,
         core::PhysicalUnit::Volts,
         0.00025, // t1 = 250 µs (pico do seno de 1kHz -> sin(pi/2) = 1.0 -> 5V)
         0.00075, // t2 = 750 µs (vale do seno de 1kHz -> sin(3pi/2) = -1.0 -> -5V)
         0.0, 0.0,
         samples,
-        rate);
+        REFERENCE_RATE_HZ);
 
     assert(readout.mode == dsp::CursorMode::Tracking);
     assert(readout.source_channel == 9);
@@ -227,6 +241,9 @@ void test_cursor_tracking_on_reference() {
 void test_oscilloscope_controller_reference_lifecycle() {
     std::cout << "[TEST] test_oscilloscope_controller_reference_lifecycle..." << std::endl;
 
+    constexpr int CAPTURE_SAMPLES = 1000;
+    constexpr double CAPTURE_RATE_HZ = 100'000.0;
+    constexpr float CAPTURE_V = 3.3F;
     int argc = 1;
     char* argv[] = { (char*)"test_ref" };
     (void)0;
@@ -244,10 +261,10 @@ void test_oscilloscope_controller_reference_lifecycle() {
 
     // Lote de teste simulado em CH0
     core::SampleBatch batch;
-    batch.sample_rate_hz = 100'000.0;
-    batch.channels[0].resize(1000);
-    for (size_t i = 0; i < 1000; ++i) {
-        batch.channels[0][i] = 3.3F;
+    batch.sample_rate_hz = CAPTURE_RATE_HZ;
+    batch.channels[0].resize(CAPTURE_SAMPLES);
+    for (size_t i = 0; i < CAPTURE_SAMPLES; ++i) {
+        batch.channels[0][i] = CAPTURE_V;
     }
     controller.update_channel_measurements(batch);
 
@@ -303,11 +320,11 @@ void test_oscilloscope_controller_reference_lifecycle() {
 
     // Conferir se cursores podem apontar para fonte 9
     controller.cursors().set_mode(4); // Tracking
-    controller.cursors().set_source_index(9); // REF
+    controller.cursors().set_source_index(presentation::CursorEngine::REFERENCE_SOURCE_INDEX);
     controller.cursors().setPosition(1, 0.005, 0.0);
     assert(controller.reference().sample_rate() == 0.0);
     assert(controller.cursors().volt1_readout() == "---");
-    assert(controller.reference().loadRfc(rfc_url.toString(QUrl::FullyEncoded), 100'000.0));
+    assert(controller.reference().loadRfc(rfc_url.toString(QUrl::FullyEncoded), CAPTURE_RATE_HZ));
     assert(controller.reference().sample_rate() == 100'000.0);
     assert(controller.cursors().volt1_readout().contains("3.3"));
 

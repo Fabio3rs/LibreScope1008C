@@ -66,13 +66,14 @@ json11::Json parse_json(const std::string& s) {
 }
 
 std::chrono::seconds recovery_timeout() {
+    constexpr int DEFAULT_RECOVERY_TIMEOUT_S = 12;
     if (const char* env = std::getenv("LIBRESCOPE_RECOVERY_TEST_TIMEOUT")) {
         const int v = std::atoi(env);
         if (v > 0) {
             return std::chrono::seconds(v);
         }
     }
-    return std::chrono::seconds(12);
+    return std::chrono::seconds(DEFAULT_RECOVERY_TIMEOUT_S);
 }
 
 TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
@@ -82,28 +83,35 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
     const auto destination = dir / std::filesystem::path(u8"sa\u00edda-\u5f62.lsrec");
 
     {
+        constexpr unsigned long long CAPTURE_START_NS = 1'000'000'000ULL;
+        constexpr unsigned long long BLOCK_TIMESTAMP_STEP_NS = 700'000'000ULL;
+        constexpr double CAPTURE_SAMPLE_RATE_HZ = 100'000.0;
+        constexpr int FILE_HEADER_CRC_PREFIX_BYTES = 60;
+        constexpr unsigned int BLOCK_PAYLOAD_KIB = 256U;
+        constexpr unsigned int BYTES_PER_KIB = 1024U;
+        constexpr int BLOCK_COUNT = 256;
         std::ofstream os(source, std::ios::binary | std::ios::trunc);
         hantek::recording::CaptureFileHeader hdr{};
         hdr.magic = {'L', 'S', 'R', 'E', 'C', '0', '3', '\0'};
         hdr.version = 3;
         hdr.header_size = sizeof(hdr);
-        hdr.start_timestamp_ns = 1'000'000'000ULL;
-        hdr.sample_rate_hz = 100'000.0;
+        hdr.start_timestamp_ns = CAPTURE_START_NS;
+        hdr.sample_rate_hz = CAPTURE_SAMPLE_RATE_HZ;
         hdr.active_channels_mask = 1;
         hdr.sample_format = 0;
         hdr.channel_count = 1;
         hdr.reserved_flags = 3;
-        hdr.channel_rate_hz = 100'000.0;
+        hdr.channel_rate_hz = CAPTURE_SAMPLE_RATE_HZ;
         hdr.header_crc32 = hantek::recording::Crc32::calculate(
-            {reinterpret_cast<const uint8_t*>(&hdr), 60});
+            {reinterpret_cast<const uint8_t*>(&hdr), FILE_HEADER_CRC_PREFIX_BYTES});
         os.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
 
-        std::vector<uint8_t> payload(256U * 1024U, 0);
-        for (uint64_t seq = 0; seq < 256; ++seq) {
+        std::vector<uint8_t> payload(BLOCK_PAYLOAD_KIB * BYTES_PER_KIB, 0);
+        for (uint64_t seq = 0; seq < BLOCK_COUNT; ++seq) {
             hantek::recording::BlockHeader blk{};
             blk.sync_marker = hantek::recording::BLOCK_SYNC_MARKER;
             blk.seq_id = seq;
-            blk.timestamp_ns = 1'000'000'000ULL + seq * 700'000'000ULL;
+            blk.timestamp_ns = CAPTURE_START_NS + seq * BLOCK_TIMESTAMP_STEP_NS;
             blk.points_per_channel = static_cast<uint32_t>(payload.size() / 4);
             blk.payload_bytes = static_cast<uint32_t>(payload.size());
             blk.channel_mask = 1;
@@ -124,6 +132,8 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
     ASSERT_TRUE(child.has_value()) << child.error();
 
     std::filesystem::path staged;
+    constexpr int LEGACY_FILE_HEADER_BYTES = 64;
+    constexpr int STAGING_POLL_INTERVAL_MS = 5;
     bool killed_during_staging = false;
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (child->is_running() && std::chrono::steady_clock::now() < deadline) {
@@ -132,7 +142,7 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
                 const auto candidate = entry.path() / "payload";
                 std::error_code ec;
                 const auto sz = std::filesystem::file_size(candidate, ec);
-                if (!ec && sz > 64) {
+                if (!ec && sz > LEGACY_FILE_HEADER_BYTES) {
                     staged = candidate;
                     break;
                 }
@@ -141,7 +151,7 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
         if (!staged.empty()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::this_thread::sleep_for(std::chrono::milliseconds(STAGING_POLL_INTERVAL_MS));
     }
     if (child->is_running()) {
         child->kill();
@@ -184,6 +194,8 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
 }
 
 TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
+    constexpr int MANIFEST_COMMAND_TIMEOUT_S = 10;
+    constexpr int TRUNCATED_SEGMENT_TAIL_BYTES = 64;
     test::TempDirectory tmp("rec_int_manifest");
     const auto& dir = tmp.path();
     const auto timeout = recovery_timeout();
@@ -192,7 +204,7 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
     ASSERT_TRUE(hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_ACQD_PATH, "--device", "sim", "--channels", "8", "--samples", "8001",
                  "--rotate-bytes", "1", "--output", base.string()},
-        .timeout = std::chrono::seconds(10),
+        .timeout = std::chrono::seconds(MANIFEST_COMMAND_TIMEOUT_S),
     }).ok());
 
     const auto manifest = dir / std::filesystem::path(u8"rota\u00e7\u00e3o-\u6ce2\u5f62.lsrec.manifest.json");
@@ -213,12 +225,12 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
     const auto first_orig = read_bytes(first);
     std::filesystem::rename(second, dir / "unrelated_part0002.lsrec");
     auto third_bytes = read_bytes(third);
-    third_bytes.resize(third_bytes.size() - 64);
+    third_bytes.resize(third_bytes.size() - TRUNCATED_SEGMENT_TAIL_BYTES);
     write_bytes(third, third_bytes);
 
     auto rebuild_res = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_RECOVERY_PATH, "--rebuild-manifest", base.string()},
-        .timeout = std::chrono::seconds(10),
+        .timeout = std::chrono::seconds(MANIFEST_COMMAND_TIMEOUT_S),
     });
     ASSERT_TRUE(rebuild_res.ok()) << rebuild_res.stderr_bytes;
     auto rebuilt = parse_json(rebuild_res.stdout_bytes);
@@ -241,7 +253,7 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
         .args = {LIBRESCOPE_TEST_EXPORT_PATH, reconstructed.filename().string(), "--start", "3998",
                  "--count", "3", "--channels", "1,8", "--time-ref", "sample", "-o", exported.filename().string()},
         .working_dir = dir,
-        .timeout = std::chrono::seconds(10),
+        .timeout = std::chrono::seconds(MANIFEST_COMMAND_TIMEOUT_S),
     }).ok());
     const auto exp_lines = split_lines(read_str(exported));
     auto it = std::ranges::find(exp_lines, "SampleIndex,CH1_V,CH8_V,Gap");
@@ -265,12 +277,12 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
     const auto changed = relocated / third.filename();
     const auto original_third = read_bytes(changed);
     auto truncated_third = original_third;
-    truncated_third.resize(truncated_third.size() - 64);
+    truncated_third.resize(truncated_third.size() - TRUNCATED_SEGMENT_TAIL_BYTES);
     write_bytes(changed, truncated_third);
     const auto rejected = relocated / "rejeitado.csv";
     auto rej_res = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_EXPORT_PATH, (relocated / manifest.filename()).string(), "-o", rejected.string()},
-        .timeout = std::chrono::seconds(10),
+        .timeout = std::chrono::seconds(MANIFEST_COMMAND_TIMEOUT_S),
     });
     EXPECT_EQ(rej_res.exit_code, 2);
     EXPECT_FALSE(std::filesystem::exists(rejected));

@@ -378,6 +378,10 @@ TEST(RecordingQueueControlTest, EmergencyAbortDeterministicTime) {
 }
 
 TEST(RecordingQueueControlTest, MemoryAndInFlightAccounting) {
+    constexpr int BACKLOG_BLOCKS = 4;
+    constexpr int ACTIVE_CHANNELS = 8;
+    constexpr size_t SAMPLES_PER_CHANNEL = 1000;
+    constexpr int ALL_CHANNELS_MASK = 0xFF;
     std::atomic<bool> hold{true};
 
     RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
@@ -388,9 +392,8 @@ TEST(RecordingQueueControlTest, MemoryAndInFlightAccounting) {
     }, {});
 
     const auto empty = queue.statistics();
-    constexpr size_t pts = 1000;
-    for (size_t i = 0; i < 4; ++i) {
-        queue.submit(make_batch(i, pts, 0xFF));
+    for (size_t i = 0; i < BACKLOG_BLOCKS; ++i) {
+        queue.submit(make_batch(i, SAMPLES_PER_CHANNEL, ALL_CHANNELS_MASK));
     }
 
     const auto full = queue.statistics();
@@ -398,7 +401,8 @@ TEST(RecordingQueueControlTest, MemoryAndInFlightAccounting) {
     hold.store(false);
     queue.finish();
 
-    constexpr size_t payload = 4 * 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
+    constexpr size_t payload = BACKLOG_BLOCKS * ACTIVE_CHANNELS * SAMPLES_PER_CHANNEL *
+        (sizeof(core::VoltageSample) + sizeof(core::RawSample));
     EXPECT_EQ(empty.in_flight_bytes, 0U);
     EXPECT_EQ(empty.peak_in_flight_bytes, 0U);
     EXPECT_EQ(full.occupied_slots, 4U);
@@ -413,13 +417,19 @@ TEST(RecordingQueueControlTest, MemoryAndInFlightAccounting) {
 }
 
 TEST(RecordingQueueControlTest, LargeCapacityRetainsOnlyPeakBacklog) {
+    constexpr int ACTIVE_CHANNELS = 8;
+    constexpr int ALL_CHANNELS_MASK = 0xFF;
+    constexpr int CAPACITY_PASSES = 3;
+    constexpr size_t SAMPLES_PER_CHANNEL = 1000;
+    constexpr auto SINGLE_BLOCK_DRAIN_TIMEOUT = std::chrono::seconds{2};
+    constexpr int RETAINED_BACKLOG_ALLOWANCE_BLOCKS = 2;
+    constexpr int EXTRA_RETAINED_BYTES_ALLOWANCE = 4096;
     RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> { return {}; },
                          {}, QueueOverflowPolicy::StopOnOverflow, RecordingQueue::max_capacity_limit);
-    constexpr size_t pts = 1000;
     const auto empty = queue.statistics().retained_bytes;
-    for (size_t i = 0; i < 3 * RecordingQueue::max_capacity_limit; ++i) {
-        ASSERT_TRUE(queue.submit(make_batch(i, pts, 0xFF)));
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    for (size_t i = 0; i < CAPACITY_PASSES * RecordingQueue::max_capacity_limit; ++i) {
+        ASSERT_TRUE(queue.submit(make_batch(i, SAMPLES_PER_CHANNEL, ALL_CHANNELS_MASK)));
+        const auto deadline = std::chrono::steady_clock::now() + SINGLE_BLOCK_DRAIN_TIMEOUT;
         while (queue.statistics().occupied_slots != 0 &&
                std::chrono::steady_clock::now() < deadline) {
             std::this_thread::yield();
@@ -428,9 +438,11 @@ TEST(RecordingQueueControlTest, LargeCapacityRetainsOnlyPeakBacklog) {
     }
     const auto stats = queue.statistics();
     queue.finish();
-    constexpr size_t block = 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
+    constexpr size_t block = ACTIVE_CHANNELS * SAMPLES_PER_CHANNEL *
+        (sizeof(core::VoltageSample) + sizeof(core::RawSample));
     EXPECT_LE(stats.peak_size, 2U);
-    EXPECT_LE(stats.retained_bytes - empty, 2 * block + 4096);
+    EXPECT_LE(stats.retained_bytes - empty,
+              RETAINED_BACKLOG_ALLOWANCE_BLOCKS * block + EXTRA_RETAINED_BYTES_ALLOWANCE);
 }
 
 TEST(RecordingQueueControlTest, Raw16PreservationInQueue) {
@@ -461,13 +473,17 @@ TEST(RecordingQueueControlTest, Raw16PreservationInQueue) {
 }
 
 TEST(RecordingQueueControlTest, PreviewDecouplingUnderHeavyLoad) {
+    constexpr int PREVIEW_WIDTH_POINTS = 512;
+    constexpr int PRODUCED_BLOCKS = 30;
+    constexpr int SAMPLES_PER_CHANNEL = 500;
+    constexpr auto PRODUCER_INTERVAL = std::chrono::milliseconds{2};
     service::Preview preview;
     preview.reset();
 
     std::jthread slow_ui([&](std::stop_token stop) {
         constexpr auto SLOW_PREVIEW_REFRESH_DELAY = std::chrono::milliseconds(5);
         while (!stop.stop_requested()) {
-            auto [rev, snapshot] = preview.read(512, "");
+            auto [rev, snapshot] = preview.read(PREVIEW_WIDTH_POINTS, "");
             std::this_thread::sleep_for(SLOW_PREVIEW_REFRESH_DELAY);
         }
     });
@@ -478,11 +494,11 @@ TEST(RecordingQueueControlTest, PreviewDecouplingUnderHeavyLoad) {
         return {};
     }, {});
 
-    for (uint64_t i = 0; i < 30; ++i) {
-        auto batch = make_batch(i, 500, 0x03);
+    for (uint64_t i = 0; i < PRODUCED_BLOCKS; ++i) {
+        auto batch = make_batch(i, SAMPLES_PER_CHANNEL, 0x03);
         preview.publish(batch);
         EXPECT_TRUE(queue.submit(batch));
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(PRODUCER_INTERVAL);
     }
 
     slow_ui.request_stop();
@@ -676,6 +692,8 @@ bool wait_empty(RecordingQueue& queue, std::chrono::milliseconds limit = std::ch
 // up, lose accepted blocks or hide the drops: every cycle drops, marks one gap
 // on the next accepted block and returns retained memory to the same level.
 TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
+    constexpr int SAMPLES_PER_CHANNEL = 4000;
+    constexpr int REFUSALS_PER_CYCLE = 10;
     Valve valve;
     RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
                          QueueOverflowPolicy::DropAndRecordGap, RecordingQueue::max_capacity_limit);
@@ -688,8 +706,8 @@ TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
     for (int c = 0; c < cycles; ++c) {
         valve.set(false);
         size_t refused_this_cycle = 0;
-        while (refused_this_cycle < 10) {
-            if (queue.submit(make_batch(seq++, 4000))) {
+        while (refused_this_cycle < REFUSALS_PER_CYCLE) {
+            if (queue.submit(make_batch(seq++, SAMPLES_PER_CHANNEL))) {
                 ++accepted;
             } else {
                 ++refused;
@@ -702,7 +720,7 @@ TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
         valve.set(true);
         // The backlog still holds the budget until the writer drains it.
         ASSERT_TRUE(wait_empty(queue));
-        ASSERT_TRUE(queue.submit(make_batch(seq++, 4000))); // carries the gap mark
+        ASSERT_TRUE(queue.submit(make_batch(seq++, SAMPLES_PER_CHANNEL))); // carries the gap mark
         ++accepted;
         ASSERT_TRUE(wait_empty(queue));
         retained_after.push_back(queue.allocated_memory_bytes());

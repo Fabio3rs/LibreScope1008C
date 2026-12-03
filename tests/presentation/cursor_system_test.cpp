@@ -54,9 +54,11 @@ void run_test(const char* name, Func f) {
 
 // 1. Modo Vertical (Tempo, Δt e 1/Δt)
 void test_cursor_vertical_mode() {
+    constexpr double CURSOR_1_TIME_S = 0.002;
+    constexpr double CURSOR_2_TIME_S = 0.007;
     auto res = CursorSystem::update(
         CursorMode::Vertical, 0, PhysicalUnit::Volts,
-        0.002, 0.007, 0.0, 0.0);
+        CURSOR_1_TIME_S, CURSOR_2_TIME_S, 0.0, 0.0);
 
     TEST_ASSERT(res.t1_valid);
     TEST_ASSERT(res.t2_valid);
@@ -81,16 +83,19 @@ void test_cursor_vertical_mode() {
 
 // 2. Modo Horizontal (Tensão e ΔV)
 void test_cursor_horizontal_mode() {
+    constexpr double CURSOR_1_LEVEL_V = -1.5;
+    constexpr double CURSOR_2_LEVEL_V = 3.5;
+    constexpr double VOLTAGE_TOLERANCE_V = 1e-5;
     auto res = CursorSystem::update(
         CursorMode::Horizontal, 0, PhysicalUnit::Volts,
-        0.0, 0.0, -1.5, 3.5);
+        0.0, 0.0, CURSOR_1_LEVEL_V, CURSOR_2_LEVEL_V);
 
     TEST_ASSERT(res.v1_valid);
     TEST_ASSERT(res.v2_valid);
     TEST_ASSERT(res.dv_valid);
-    TEST_ASSERT_NEAR(res.v1, -1.5, 1e-5);
-    TEST_ASSERT_NEAR(res.v2, 3.5, 1e-5);
-    TEST_ASSERT_NEAR(res.dv, 5.0, 1e-5);
+    TEST_ASSERT_NEAR(res.v1, -1.5, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(res.v2, 3.5, VOLTAGE_TOLERANCE_V);
+    TEST_ASSERT_NEAR(res.dv, 5.0, VOLTAGE_TOLERANCE_V);
 
     TEST_ASSERT(res.str_v1 == "-1.500 V");
     TEST_ASSERT(res.str_v2 == "3.500 V");
@@ -107,11 +112,15 @@ void test_cursor_horizontal_mode() {
     TEST_ASSERT(res.str_inv_dt == "---");
 }
 
-// 3. Modo Cruzado (Tempo e Tensão simultâneos)
+// 3. Modo Cruzado (Tempo e corrente simultâneos)
 void test_cursor_crosshair_mode() {
+    constexpr double CURSOR_1_TIME_S = 0.001;
+    constexpr double CURSOR_2_TIME_S = 0.003;
+    constexpr double CURSOR_1_LEVEL_A = 2.0;
+    constexpr double CURSOR_2_LEVEL_A = 6.0;
     auto res = CursorSystem::update(
         CursorMode::Crosshair, 0, PhysicalUnit::Amperes,
-        0.001, 0.003, 2.0, 6.0);
+        CURSOR_1_TIME_S, CURSOR_2_TIME_S, CURSOR_1_LEVEL_A, CURSOR_2_LEVEL_A);
 
     TEST_ASSERT(res.t1_valid && res.t2_valid && res.dt_valid && res.inv_dt_valid);
     TEST_ASSERT(res.v1_valid && res.v2_valid && res.dv_valid);
@@ -139,6 +148,7 @@ void test_cursor_tracking_mode_subsample_interpolation() {
     constexpr double POSITIVE_PEAK_TIME_S = 0.0025;
     constexpr double NEGATIVE_PEAK_TIME_S = 0.0075;
     constexpr double SUBSAMPLE_TIME_S = 0.00125;
+    constexpr double TRACKING_TOLERANCE_V = 0.05;
     std::vector<float> samples(n);
 
     // Senoide de 10 V de pico a 100 Hz (T = 10 ms)
@@ -157,8 +167,8 @@ void test_cursor_tracking_mode_subsample_interpolation() {
     TEST_ASSERT(res.t1_valid && res.t2_valid && res.dt_valid);
     TEST_ASSERT(res.v1_valid && res.v2_valid && res.dv_valid);
 
-    TEST_ASSERT_NEAR(res.v1, 10.0, 0.05);
-    TEST_ASSERT_NEAR(res.v2, -10.0, 0.05);
+    TEST_ASSERT_NEAR(res.v1, 10.0, TRACKING_TOLERANCE_V);
+    TEST_ASSERT_NEAR(res.v2, -10.0, TRACKING_TOLERANCE_V);
     TEST_ASSERT_NEAR(res.dv, -20.0, 0.1);
     TEST_ASSERT_NEAR(res.dt_s, 0.005, 1e-6);
     TEST_ASSERT_NEAR(res.inv_dt_hz, 200.0, 1e-4);
@@ -166,14 +176,15 @@ void test_cursor_tracking_mode_subsample_interpolation() {
     // Teste com ponto subamostral arbitrário (t = 1.25 ms -> sin(45°) * 10 = 7.071 V)
     auto [val_sub, valid_sub] = CursorSystem::sample_at_time(samples, rate, SUBSAMPLE_TIME_S);
     TEST_ASSERT(valid_sub);
-    TEST_ASSERT_NEAR(val_sub, 10.0 * std::sin(std::numbers::pi / 4.0), 0.05);
+    TEST_ASSERT_NEAR(val_sub, 10.0 * std::sin(std::numbers::pi / 4.0), TRACKING_TOLERANCE_V);
 }
 
 // 5. Proteção contra divisão por zero em Δt = 0
 void test_cursor_delta_time_zero_protection() {
+    constexpr double SHARED_CURSOR_TIME_S = 0.005;
     auto res = CursorSystem::update(
         CursorMode::Vertical, 0, PhysicalUnit::Volts,
-        0.005, 0.005, 0.0, 0.0);
+        SHARED_CURSOR_TIME_S, SHARED_CURSOR_TIME_S, 0.0, 0.0);
 
     TEST_ASSERT(res.dt_valid);
     TEST_ASSERT_NEAR(res.dt_s, 0.0, 1e-9);
@@ -185,6 +196,9 @@ void test_cursor_delta_time_zero_protection() {
 void test_cursor_tracking_gap_and_out_of_bounds() {
     constexpr double rate = 1'000.0;
     constexpr double GAP_TIME_S = 0.002;
+    constexpr double BEFORE_BUFFER_TIME_S = -0.001;
+    constexpr double AFTER_BUFFER_TIME_S = 0.010;
+    constexpr double VALID_SAMPLE_TIME_S = 0.001;
     std::vector<float> samples = {
         1.0F, 2.0F, std::numeric_limits<float>::quiet_NaN(), 4.0F, 5.0F};
     const double nan = std::numeric_limits<double>::quiet_NaN();
@@ -195,11 +209,11 @@ void test_cursor_tracking_gap_and_out_of_bounds() {
     TEST_ASSERT(!CursorSystem::sample_at_time(samples, rate, 0.0, nan).second);
 
     // Posição fora do buffer à esquerda (t < 0)
-    auto [v_neg, ok_neg] = CursorSystem::sample_at_time(samples, rate, -0.001);
+    auto [v_neg, ok_neg] = CursorSystem::sample_at_time(samples, rate, BEFORE_BUFFER_TIME_S);
     TEST_ASSERT(!ok_neg);
 
     // Posição fora do buffer à direita (t > 4 ms)
-    auto [v_pos, ok_pos] = CursorSystem::sample_at_time(samples, rate, 0.010);
+    auto [v_pos, ok_pos] = CursorSystem::sample_at_time(samples, rate, AFTER_BUFFER_TIME_S);
     TEST_ASSERT(!ok_pos);
 
     // Posição exatamente em cima da amostra com NaN (gap aos 2 ms)
@@ -208,7 +222,7 @@ void test_cursor_tracking_gap_and_out_of_bounds() {
 
     auto res = CursorSystem::update(
         CursorMode::Tracking, 0, PhysicalUnit::Volts,
-        0.001, GAP_TIME_S, 0.0, 0.0,
+        VALID_SAMPLE_TIME_S, GAP_TIME_S, 0.0, 0.0,
         samples, rate, 0.0);
 
     TEST_ASSERT(res.v1_valid);
@@ -227,6 +241,7 @@ void test_oscilloscope_controller_cursor_integration() {
     constexpr double INITIAL_CURSOR_2_S = 0.008;
     constexpr double CURSOR_1_DRAG_STEP_S = 0.001;
     constexpr float FIXTURE_DC_V = 5.0F;
+    constexpr double CURSOR_POSITION_TOLERANCE_S = 1e-6;
     presentation::OscilloscopeController controller;
     controller.stop(); // Isola canal simulado de fundo
 
@@ -240,8 +255,8 @@ void test_oscilloscope_controller_cursor_integration() {
 
     TEST_ASSERT(controller.cursors().mode() == 4);
     TEST_ASSERT(controller.cursors().source() == 0);
-    TEST_ASSERT_NEAR(controller.cursors().time1(), 0.002, 1e-6);
-    TEST_ASSERT_NEAR(controller.cursors().time2(), 0.008, 1e-6);
+    TEST_ASSERT_NEAR(controller.cursors().time1(), 0.002, CURSOR_POSITION_TOLERANCE_S);
+    TEST_ASSERT_NEAR(controller.cursors().time2(), 0.008, CURSOR_POSITION_TOLERANCE_S);
 
     // Injeta lote de dados
     SampleBatch batch;
@@ -267,7 +282,7 @@ void test_oscilloscope_controller_cursor_integration() {
 
     // Move cursor 1 com delta incremental (drag / touch)
     controller.cursors().move(1, CURSOR_1_DRAG_STEP_S, 0.0);
-    TEST_ASSERT_NEAR(controller.cursors().time1(), 0.003, 1e-6);
+    TEST_ASSERT_NEAR(controller.cursors().time1(), 0.003, CURSOR_POSITION_TOLERANCE_S);
     TEST_ASSERT(controller.cursors().delta_time() == "5.000 ms");
 
     // Desativa cursores (Off)

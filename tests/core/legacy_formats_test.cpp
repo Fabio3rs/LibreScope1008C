@@ -50,15 +50,19 @@ TEST(LegacyFormatsTest, ReadExistingSquFiles) {
 }
 
 TEST(LegacyFormatsTest, SquRoundTrip) {
+    constexpr int ROUND_TRIP_POINTS = 60;
+    constexpr double ROUND_TRIP_STEP_US = 125.5;
+    constexpr int ALTERNATING_TRACK_ACTIVE_POINTS = 58;
+    constexpr int BLOCK_TRACK_HIGH_POINTS = 30;
     SquPattern original{};
-    original.speed_us = 125.5;
+    original.speed_us = ROUND_TRIP_STEP_US;
     original.num_tracks = 8;
-    original.num_points = 60;
+    original.num_points = ROUND_TRIP_POINTS;
     original.initial_levels = {0, 1, 0x1234, 0x8000, 0xffff, 0, 0, 0};
 
     for (size_t i = 0; i < original.num_points; ++i) {
-        original.set_bit(i, 0, i < 58 && (i % 2 == 0));
-        original.set_bit(i, 1, i < 30);
+        original.set_bit(i, 0, i < ALTERNATING_TRACK_ACTIVE_POINTS && (i % 2 == 0));
+        original.set_bit(i, 1, i < BLOCK_TRACK_HIGH_POINTS);
     }
 
     std::stringstream ss(std::ios::in | std::ios::out | std::ios::binary);
@@ -122,15 +126,20 @@ TEST(LegacyFormatsTest, SquErrorHandling) {
 }
 
 TEST(LegacyFormatsTest, RfcRoundTrip) {
+    constexpr int RFC_FIXTURE_POINTS = 512;
+    constexpr int RFC_FIXTURE_ZERO_COUNTS = 2048;
+    constexpr int TONE_AMPLITUDE_COUNTS = 500;
+    constexpr double TONE_PERIOD_SAMPLES = 64.0;
     RfcWaveform original{};
-    original.num_points = 512;
+    original.num_points = RFC_FIXTURE_POINTS;
     original.volt_div = 3;
-    original.zero_pos = 2048;
+    original.zero_pos = RFC_FIXTURE_ZERO_COUNTS;
     original.samples.resize(original.num_points);
 
     for (size_t i = 0; i < original.num_points; ++i) {
-        double rad = (2.0 * 3.141592653589793 * static_cast<double>(i)) / 64.0;
-        original.samples[i] = static_cast<int16_t>(static_cast<int>(original.zero_pos) + 500 * std::sin(rad));
+        double rad = (2.0 * 3.141592653589793 * static_cast<double>(i)) / TONE_PERIOD_SAMPLES;
+        original.samples[i] =
+            static_cast<int16_t>(static_cast<int>(original.zero_pos) + TONE_AMPLITUDE_COUNTS * std::sin(rad));
     }
 
     std::stringstream ss(std::ios::in | std::ios::out | std::ios::binary);

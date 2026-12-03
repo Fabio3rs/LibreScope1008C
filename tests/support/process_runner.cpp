@@ -28,7 +28,11 @@ namespace hantek::test {
 
 namespace {
 
+constexpr int PIPE_READ_BUFFER_BYTES = 8192;
+
 #ifdef _WIN32
+
+constexpr int POST_TERMINATION_WAIT_MS = 5000;
 
 std::wstring utf8_to_wide(std::string_view utf8) {
     if (utf8.empty()) {
@@ -159,7 +163,7 @@ void drain_pipe(HANDLE pipe, std::string& target) {
     if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE) {
         return;
     }
-    std::array<char, 8192> buf{};
+    std::array<char, PIPE_READ_BUFFER_BYTES> buf{};
     DWORD read_bytes = 0;
     while (ReadFile(pipe, buf.data(), static_cast<DWORD>(buf.size()), &read_bytes, nullptr) && read_bytes > 0) {
         target.append(buf.data(), read_bytes);
@@ -381,7 +385,7 @@ ProcessResult ChildProcess::wait(std::chrono::milliseconds timeout) {
     const DWORD wait_rc = WaitForSingleObject(impl_->process, ms);
     if (wait_rc == WAIT_TIMEOUT) {
         kill();
-        WaitForSingleObject(impl_->process, 5000);
+        WaitForSingleObject(impl_->process, POST_TERMINATION_WAIT_MS);
         impl_->result.timed_out = true;
     }
     DWORD exit_code = 1;
@@ -415,7 +419,7 @@ void ChildProcess::cleanup() noexcept {
     if (!impl_->finished && impl_->process != nullptr) {
         if (WaitForSingleObject(impl_->process, 0) == WAIT_TIMEOUT) {
             TerminateProcess(impl_->process, 1);
-            WaitForSingleObject(impl_->process, 5000);
+            WaitForSingleObject(impl_->process, POST_TERMINATION_WAIT_MS);
         }
     }
     impl_->join_readers();
@@ -439,7 +443,7 @@ struct ChildProcess::Impl {
     ProcessResult result;
 
     void drain_fds(std::chrono::steady_clock::time_point deadline) {
-        std::array<char, 8192> buf{};
+        std::array<char, PIPE_READ_BUFFER_BYTES> buf{};
         while (stdout_fd >= 0 || stderr_fd >= 0) {
             std::array<pollfd, 2> fds{};
             nfds_t nfds = 0;

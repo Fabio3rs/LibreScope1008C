@@ -25,13 +25,15 @@ struct ProcessResult {
 };
 
 struct ProcessOptions {
+    static constexpr int DEFAULT_TIMEOUT_MS = 15000;
+
     std::vector<std::string> args;
     std::optional<std::filesystem::path> working_dir;
     std::vector<std::pair<std::string, std::string>> env;
     std::optional<std::filesystem::path> combined_log_file;
     bool new_process_group = false;
     bool capture_output = true;
-    std::chrono::milliseconds timeout{15000};
+    std::chrono::milliseconds timeout{DEFAULT_TIMEOUT_MS};
     std::function<void()> posix_pre_exec;
 };
 

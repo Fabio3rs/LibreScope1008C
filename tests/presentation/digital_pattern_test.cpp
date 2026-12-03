@@ -59,15 +59,19 @@ void test_model_creation_and_editing() {
         assert(pat.get_point_mask(i) == 0);
     }
 
-    pat.set_track_pulse(3, 10, 5, true);
-    for (size_t i = 0; i < 10; ++i) {
-        assert(!pat.get_bit(i, 3));
+    constexpr int PULSE_TRACK = 3;
+    constexpr int PULSE_START_POINT = 10;
+    constexpr int PULSE_WIDTH_POINTS = 5;
+    constexpr int PULSE_END_POINT = PULSE_START_POINT + PULSE_WIDTH_POINTS;
+    pat.set_track_pulse(PULSE_TRACK, PULSE_START_POINT, PULSE_WIDTH_POINTS, true);
+    for (size_t i = 0; i < PULSE_START_POINT; ++i) {
+        assert(!pat.get_bit(i, PULSE_TRACK));
     }
-    for (size_t i = 10; i < 15; ++i) {
-        assert(pat.get_bit(i, 3));
+    for (size_t i = PULSE_START_POINT; i < PULSE_END_POINT; ++i) {
+        assert(pat.get_bit(i, PULSE_TRACK));
     }
-    for (size_t i = 15; i < pat.point_count(); ++i) {
-        assert(!pat.get_bit(i, 3));
+    for (size_t i = PULSE_END_POINT; i < pat.point_count(); ++i) {
+        assert(!pat.get_bit(i, PULSE_TRACK));
     }
 
     // Redimensionamento de pontos
@@ -123,12 +127,13 @@ void test_timing_and_conversions() {
 void test_squ_serialization_and_roundtrip() {
     std::cout << "[TEST] test_squ_serialization_and_roundtrip..." << std::endl;
 
+    constexpr int BYTE_STATE_COUNT = 256;
     DigitalPatternModel original(100, 75.0, 8);
     original.set_name("Padrão Teste Roundtrip");
 
     // Preencher alguns pontos com assinaturas conhecidas
     for (size_t i = 0; i < original.point_count(); ++i) {
-        original.set_point_mask(i, static_cast<uint8_t>(i % 256));
+        original.set_point_mask(i, static_cast<uint8_t>(i % BYTE_STATE_COUNT));
     }
 
     const std::filesystem::path tmp_path = test::temp_directory() / "test_roundtrip.squ";
@@ -161,7 +166,7 @@ void test_squ_serialization_and_roundtrip() {
     assert(std::abs(reloaded.step_us() - 75.0) < 1e-6);
 
     for (size_t i = 0; i < reloaded.point_count(); ++i) {
-        assert(reloaded.get_point_mask(i) == static_cast<uint8_t>(i % 256));
+        assert(reloaded.get_point_mask(i) == static_cast<uint8_t>(i % BYTE_STATE_COUNT));
     }
 
     // Limpar arquivo de teste
@@ -204,6 +209,7 @@ void test_archived_squ_files_loading(const std::filesystem::path& fixture_dir) {
 void test_ckp_60_2_and_cmp_preset() {
     std::cout << "[TEST] test_ckp_60_2_and_cmp_preset..." << std::endl;
 
+    constexpr int POINTS_PER_REVOLUTION = 360;
     // Gerar 720 pontos cobrindo 720° (2 voltas do virabrequim, 360 pts/volta)
     // Roda 60-2: cada volta tem 60 posições de dente (360 / 60 = 6 pontos por dente)
     // 58 dentes reais (3 pts alto, 3 pts baixo) + 2 dentes de falha (12 pts baixo)
@@ -222,7 +228,7 @@ void test_ckp_60_2_and_cmp_preset() {
     for (size_t i = 0; i < d0_samples.size(); ++i) {
         const size_t previous = (i + d0_samples.size() - 1) % d0_samples.size();
         if (d0_samples[previous] == 0 && d0_samples[i] == 1) {
-            auto& count = i < 360 ? rising_edges_rev1 : rising_edges_rev2;
+            auto& count = i < POINTS_PER_REVOLUTION ? rising_edges_rev1 : rising_edges_rev2;
             ++count;
         }
     }
@@ -232,7 +238,7 @@ void test_ckp_60_2_and_cmp_preset() {
     assert(rising_edges_rev2 == 58);
 
     // Verificar se a falha de dentes nos últimos 12 pontos de cada volta está em nível baixo
-    for (size_t i = 348; i < 360; ++i) {
+    for (size_t i = 348; i < POINTS_PER_REVOLUTION; ++i) {
         assert(d0_samples[i] == 0);
     }
     for (size_t i = 708; i < 720; ++i) {
@@ -255,6 +261,7 @@ void test_ckp_60_2_and_cmp_preset() {
 void test_ckp_36_1_preset() {
     std::cout << "[TEST] test_ckp_36_1_preset..." << std::endl;
 
+    constexpr int POINTS_PER_REVOLUTION = 360;
     auto ckp = DigitalPatternModel::make_ckp_36_1(1500.0, 720, true, 1, 90.0);
     assert(ckp.is_valid());
     assert(ckp.point_count() == 720);
@@ -269,7 +276,7 @@ void test_ckp_36_1_preset() {
     for (size_t i = 0; i < d0.size(); ++i) {
         const size_t previous = (i + d0.size() - 1) % d0.size();
         if (d0[previous] == 0 && d0[i] == 1) {
-            auto& count = i < 360 ? pulses_rev1 : pulses_rev2;
+            auto& count = i < POINTS_PER_REVOLUTION ? pulses_rev1 : pulses_rev2;
             ++count;
         }
     }
@@ -278,7 +285,7 @@ void test_ckp_36_1_preset() {
     assert(pulses_rev2 == 35);
 
     // Falha de 1 dente (10 pontos)
-    for (size_t i = 350; i < 360; ++i) {
+    for (size_t i = 350; i < POINTS_PER_REVOLUTION; ++i) {
         assert(d0[i] == 0);
     }
     for (size_t i = 710; i < 720; ++i) {

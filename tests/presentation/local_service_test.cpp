@@ -88,7 +88,8 @@ struct FakeService {
         received.erase(received.begin());
         return request;
     }
-    bool idle(int ms = 300) {
+    static constexpr int IDLE_OBSERVATION_MS = 300;
+    bool idle(int ms = IDLE_OBSERVATION_MS) {
         constexpr int UNEXPECTED_REQUEST_POLL_INTERVAL_MS = 10;
         QElapsedTimer t;
         t.start();
@@ -251,9 +252,12 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         require(!configure(bad_profile) && status().config.channel_mask == CH2_CH4_CH8_MASK,
                 "probe on an inactive input changed the confirmed configuration");
         const auto configured = [&](api::AcquisitionConfig c) { return configure(c).has_value(); };
-        require(configured(usb(Mode::Scan, 10, 1)) && configured(usb(Mode::Roll, 8, 1)), "valid continuous mode rejected");
-        require(!configured(sim(1, 10, Mode::Scan)) && !configured(usb(Mode::Scan, 8, 1)) &&
-                !configured(usb(Mode::Triggered, 10, 1)) && !configured(usb(Mode::Roll, 3, 1)),
+        constexpr int SCAN_RATE_ID = 10;
+        constexpr int ROLL_RATE_ID = 8;
+        require(configured(usb(Mode::Scan, SCAN_RATE_ID, 1)) &&
+                configured(usb(Mode::Roll, ROLL_RATE_ID, 1)), "valid continuous mode rejected");
+        require(!configured(sim(1, SCAN_RATE_ID, Mode::Scan)) && !configured(usb(Mode::Scan, ROLL_RATE_ID, 1)) &&
+                !configured(usb(Mode::Triggered, SCAN_RATE_ID, 1)) && !configured(usb(Mode::Roll, 3, 1)),
                 "invalid mode/rate accepted");
         require(configured(sim(1)), "failed to restore simulation");
         auto level_request = usb(Mode::Triggered, 1, 10, api::Storage::Raw);
@@ -267,7 +271,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         level_request.trigger->level_volts = std::numeric_limits<double>::quiet_NaN();
         require(!configure(level_request) && status().config.trigger->level_volts == 1.0,
                 "invalid level changed configured state");
-        auto roll_level = usb(Mode::Roll, 8, 10, api::Storage::Raw);
+        auto roll_level = usb(Mode::Roll, ROLL_RATE_ID, 10, api::Storage::Raw);
         roll_level.trigger = api::TriggerSettings{};
         require(!configure(roll_level), "Roll accepted trigger settings");
         require(configured(usb(Mode::Triggered, 1, 1)) && status().config.trigger->level_volts == 0,
@@ -366,13 +370,13 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return gui.trigger_channel() == 3 && !gui.service_settings().contains("trigger_channel") &&
                     gui.service_settings()["pre_trigger_percent"].toInt(-1) == 0; }),
                     "GUI failed to restore first active trigger source");
-            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 10, "scan");
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, SCAN_RATE_ID, "scan");
             require(poll([&] { const auto s = status().config; return gui.trigger_channel() == -1 &&
                     s.mode == Mode::Scan && s.rate == 10 && !s.trigger && s.storage == api::Storage::Raw; }),
                     "GUI could not configure Scan");
-            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 10, "scan", {{"storage", "volts"}});
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, SCAN_RATE_ID, "scan", {{"storage", "volts"}});
             require(poll([&] { return gui.service_settings()["storage"] == "volts"; }), "GUI volts edit failed");
-            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 10, "scan", {{"storage", "raw"}});
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, SCAN_RATE_ID, "scan", {{"storage", "raw"}});
             require(poll([&] { return gui.service_settings()["storage"] == "raw"; }), "GUI raw edit failed");
             gui.configureService("sim", 2, 3);
             require(poll([&] { return status().config.channel_mask == 3; }), "GUI configure failed");
@@ -392,7 +396,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(!gui.isChannelActive(7) && status().config.channel_mask == CH2_CH8_MASK,
                     "hiding a trace changed the recording");
             gui.setChannelActive(7, true);
-            gui.configureServiceMask("sim", CH2_CH8_MASK, 10, "scan");
+            gui.configureServiceMask("sim", CH2_CH8_MASK, SCAN_RATE_ID, "scan");
             gui.start();
             require(poll([&] { return gui.service_status().contains("unsupported"); }),
                     "rejected configuration did not reach the viewer");
@@ -403,7 +407,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             gui.configureServiceMask("sim", 129, 3);
             gui.configureServiceMask("sim", CH2_CH8_MASK, 3);
             gui.spectrum().set_channel(1);
-            gui.spectrum().set_size(4096);
+            constexpr int LIVE_FFT_SAMPLES = 4096;
+            gui.spectrum().set_size(LIVE_FFT_SAMPLES);
             gui.spectrum().set_enabled(true);
             gui.math().set_channel_a(1);
             gui.math().set_use_scalar_b(true);
@@ -589,13 +594,14 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             constexpr double rate = 10'000.0;
             constexpr double delay = 50e-6;
             constexpr double frequency = 500.0;
+            constexpr int DESKEW_WINDOW_SAMPLES = 1000;
             const auto path = dir.filePath("deskew-gap.lsrec");
             hantek::recording::CaptureWriter writer;
             require(writer.open(QFileInfo(path).filesystemFilePath(), rate, 3).has_value(),
                     "opening deskew replay fixture failed");
             hantek::core::SampleBatch batch;
             batch.time_quality = hantek::core::TimeQuality::HardwareClock;
-            for (int i = 0; i < 1000; ++i) {
+            for (int i = 0; i < DESKEW_WINDOW_SAMPLES; ++i) {
                 const double time = i / rate;
                 batch.channels[0].push_back(std::sin(2 * std::numbers::pi * frequency * time));
                 batch.channels[1].push_back(std::sin(2 * std::numbers::pi * frequency * (time + delay)));
@@ -660,8 +666,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return inspect.replay().position_text() == "Bloco 3" && inspect.replay().gap_neighbor_action().isEmpty(); }),
                     "a later intact block retained the previous gap warning");
             QFile terminal(dir.filePath("terminal.lsrec"));
+            constexpr int TERMINAL_GAP_MAGIC_BYTES = 8;
             require(terminal.open(QIODevice::WriteOnly) && terminal.write(bytes.constData(), block2) == block2 &&
-                    terminal.write("LSGAP01\0", 8) == 8, "writing terminal gap fixture failed");
+                    terminal.write("LSGAP01\0", TERMINAL_GAP_MAGIC_BYTES) == 8, "writing terminal gap fixture failed");
             terminal.close();
             require(inspect.replay().loadLsrec(terminal.fileName()) && inspect.replay().gap_neighbor_action().isEmpty(),
                     "loading another file retained a gap from the previous recording");
@@ -680,7 +687,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
 
             const auto emptyPath = dir.filePath("terminal-empty.lsrec");
             hantek::recording::CaptureWriter empty;
-            require(empty.open(QFileInfo(emptyPath).filesystemFilePath(), 50'000, 130).has_value(),
+            constexpr int SESSION_SAMPLE_RATE_HZ = 50'000;
+            require(empty.open(QFileInfo(emptyPath).filesystemFilePath(), SESSION_SAMPLE_RATE_HZ, CH2_CH8_MASK).has_value(),
                     "opening empty terminal segment failed");
             empty.enable_completion_trailer();
             require(empty.close().has_value(), "closing empty terminal segment failed");
@@ -705,13 +713,13 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             const auto resumedPath = dir.filePath("terminal-resumed.lsrec");
             hantek::recording::CaptureWriter resumed;
             const auto initialPath = dir.filePath("initial-channel.lsrec");
-            require(resumed.open(QFileInfo(initialPath).filesystemFilePath(), 50'000, 2).has_value(),
+            require(resumed.open(QFileInfo(initialPath).filesystemFilePath(), SESSION_SAMPLE_RATE_HZ, 2).has_value(),
                     "opening initial channel segment failed");
             hantek::core::SampleBatch initialBatch;
             initialBatch.channels[1] = before;
             require(resumed.write_batch(initialBatch).has_value() && resumed.close().has_value(),
                     "writing initial channel segment failed");
-            require(resumed.open(QFileInfo(resumedPath).filesystemFilePath(), 50'000, 1).has_value(),
+            require(resumed.open(QFileInfo(resumedPath).filesystemFilePath(), SESSION_SAMPLE_RATE_HZ, 1).has_value(),
                     "opening resumed terminal segment failed");
             hantek::core::SampleBatch resumedBatch;
             resumedBatch.sequence_id = 1;
@@ -766,7 +774,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 "rejected Roll Single request changed the confirmed state");
         const auto configuredRoll = configure(tone);
         require(configuredRoll && !configuredRoll->single, "Roll configuration retained the previous Single setting");
-        require(client.call_sync<api::ConfigureHistory>(api::HistoryBudget{1024 * 1024}).has_value(),
+        constexpr int DEEP_ANALYSIS_HISTORY_BYTES = 1024 * 1024;
+        require(client.call_sync<api::ConfigureHistory>(api::HistoryBudget{DEEP_ANALYSIS_HISTORY_BYTES}).has_value(),
                 "could not reserve history for a deep analysis window");
         api::StartRequest arm;
         arm.single = true;
@@ -1214,7 +1223,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         resumed.gaps = {};
         resumed.gaps.expected_sequence = 2;
         resumed.gaps.resumed_sequence = 3;
-        resumed.gaps.host_recovery_ns = 125'000'000;
+        constexpr int USB_RECOVERY_DURATION_NS = 125'000'000;
+        resumed.gaps.host_recovery_ns = USB_RECOVERY_DURATION_NS;
         resumed.gaps.usb_cause = recovering.gaps.usb_cause;
         recovery->status(resumed);
         const auto nan = std::numeric_limits<double>::quiet_NaN();

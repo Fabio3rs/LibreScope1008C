@@ -82,6 +82,11 @@ void test_default_session() {
 void test_roundtrip_serialization() {
     std::cout << "[TEST] test_roundtrip_serialization..." << std::endl;
 
+    constexpr int REFERENCE_GAP_SAMPLE_INDEX = 2;
+    constexpr double REFERENCE_SAMPLE_RATE_HZ = 123456.0;
+    constexpr int LONG_REFERENCE_SAMPLES = 40'000;
+    constexpr int CKP_PATTERN_POINTS = 720;
+    constexpr double GENERATOR_STEP_US = 55.55;
     auto doc = storage::SessionDocument::create_default();
     doc.session_name = "Diagnóstico Injeção e Ignição 4 Cil";
     doc.notes = "Gravação com sensor de rotação CKP e primário de bobina";
@@ -146,8 +151,8 @@ void test_roundtrip_serialization() {
     doc.reference.volt_div = 2.0;
     doc.reference.offset_volts = 0.0;
     doc.reference.samples = {0.0F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 0.0F};
-    doc.reference.samples[2] = std::numeric_limits<float>::quiet_NaN();
-    doc.reference.sample_rate_hz = 123456.0;
+    doc.reference.samples[REFERENCE_GAP_SAMPLE_INDEX] = std::numeric_limits<float>::quiet_NaN();
+    doc.reference.sample_rate_hz = REFERENCE_SAMPLE_RATE_HZ;
     doc.reference.unit = "kV";
     doc.reference.nominal_range = 2;
     doc.reference.probe_attenuation = 20.0;
@@ -156,11 +161,11 @@ void test_roundtrip_serialization() {
     doc.generator.configured = true;
     doc.generator.running = false;
     doc.generator.preset_name = "CKP 60-2 1500 RPM";
-    doc.generator.point_count = 720;
-    doc.generator.step_us = 55.55;
+    doc.generator.point_count = CKP_PATTERN_POINTS;
+    doc.generator.step_us = GENERATOR_STEP_US;
     doc.generator.track_count = 8;
-    doc.generator.pattern_bytes.resize(720, 0x01);
-    doc.generator.initial_levels = {1, 0, 0x1234, 0xffff, 0, 0, 0, 0};
+    doc.generator.pattern_bytes.resize(CKP_PATTERN_POINTS, 0x01);
+    doc.generator.initial_levels = session_test_initial_levels;
 
     // Personalizar Preferências
     doc.preferences.theme = "light";
@@ -238,7 +243,7 @@ void test_roundtrip_serialization() {
         throw std::runtime_error(
             "Reference session lost its sample grid or gap");
     }
-    doc.reference.samples.resize(40'000, 1.0F);
+    doc.reference.samples.resize(LONG_REFERENCE_SAMPLES, 1.0F);
     doc.reference.samples.back() = 5.0F;
     const auto [large, large_result] = storage::SessionDocument::from_json_string(doc.to_json_string(false));
     if (!large || large->reference.samples.size() != 40'000 ||
@@ -459,6 +464,11 @@ void test_file_io_atomic_persistence() {
 void test_controller_session_integration() {
     std::cout << "[TEST] test_controller_session_integration..." << std::endl;
 
+    constexpr int SESSION_READER_START_TIMEOUT_MS = 3000;
+    constexpr int SESSION_READER_FINISH_TIMEOUT_MS = 8000;
+    constexpr double SAVED_GENERATOR_STEP_US = 60.0;
+    constexpr auto REFERENCE_HOST_TIMESTAMP_NS = 9'007'199'254'740'993ULL;
+    constexpr auto REFERENCE_GAP_DURATION_NS = 123'456ULL;
     (void)0;
     presentation::OscilloscopeController ctrl;
     presentation::GeneratorController ctrl_editor(ctrl);
@@ -522,7 +532,7 @@ void test_controller_session_integration() {
     assert(!ctrl.generator_output().last_error().isEmpty() && ctrl_editor.point_count() == beforeImportPoints);
     assert(ctrl_editor.loadSqu(squ_path));
     assert(ctrl.generator_output().last_error().isEmpty());
-    ctrl_editor.setStepUs(60.0);
+    ctrl_editor.setStepUs(SAVED_GENERATOR_STEP_US);
     ctrl.generator_output().set_running(true);
     assert(ctrl.generator_output().running());
 
@@ -610,7 +620,7 @@ void test_controller_session_integration() {
     reference_session.reference.sample_rate_hz = 2000.0;
     reference_session.reference.unit = "bar";
     reference_session.reference.timing = dsp::ReferenceTiming{
-        core::TimeQuality::InterpolatedOrInferred, 9'007'199'254'740'993ULL, true, 123'456ULL
+        core::TimeQuality::InterpolatedOrInferred, REFERENCE_HOST_TIMESTAMP_NS, true, REFERENCE_GAP_DURATION_NS
     };
     reference_session.reference.acquisition =
         dsp::ReferenceAcquisition{1.25F, 2044.0F, 0.01F, -0.5F, true, 800.0};
@@ -628,8 +638,8 @@ void test_controller_session_integration() {
         "--verify-restored-session", session_url,
         QUrl::fromLocalFile(reference_path).toString(QUrl::FullyEncoded)
     });
-    assert(reader.waitForStarted(3000));
-    assert(reader.waitForFinished(8000));
+    assert(reader.waitForStarted(SESSION_READER_START_TIMEOUT_MS));
+    assert(reader.waitForFinished(SESSION_READER_FINISH_TIMEOUT_MS));
     assert(reader.exitStatus() == QProcess::NormalExit);
     assert(reader.exitCode() == 0);
 

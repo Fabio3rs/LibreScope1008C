@@ -54,6 +54,10 @@ void test_preset_resource_path_resolution() {
 }
 
 void test_apply_all_15_presets_to_controller() {
+    constexpr double TRIGGER_TOLERANCE_V = 1e-4;
+    constexpr int CHANNELS_UNDER_TEST = 8;
+    constexpr double SCALE_TOLERANCE_V_PER_DIV = 1e-5;
+    constexpr double OFFSET_TOLERANCE_V = 1e-5;
     std::cout << "[TEST] test_apply_all_15_presets_to_controller..." << std::endl;
 
     int argc = 1;
@@ -87,19 +91,21 @@ void test_apply_all_15_presets_to_controller() {
 
         // Validar trigger
         assert(controller.trigger_channel() == p.trigger.channel);
-        assert(std::abs(controller.trigger_level() - p.trigger.level_volts) < 1e-4);
+        assert(std::abs(controller.trigger_level() - p.trigger.level_volts) < TRIGGER_TOLERANCE_V);
         int expected_slope = (p.trigger.slope == core::TriggerSlope::Rising) ? 0 : 1;
         (void)expected_slope;
         assert(controller.trigger_slope() == expected_slope);
 
         // Validar canais
-        for (size_t i = 0; i < 8; ++i) {
+        for (size_t i = 0; i < CHANNELS_UNDER_TEST; ++i) {
             if (i < p.channel_configs.size()) {
                 const auto& expected_cfg = p.channel_configs[i];
                 (void)expected_cfg;
                 assert(controller.isChannelActive(static_cast<int>(i)) == expected_cfg.enabled);
-                assert(std::abs(controller.getChannelVoltDiv(static_cast<int>(i)) - expected_cfg.volt_div) < 1e-5);
-                assert(std::abs(controller.getChannelOffset(static_cast<int>(i)) - expected_cfg.offset_volts) < 1e-5);
+                assert(std::abs(controller.getChannelVoltDiv(static_cast<int>(i)) - expected_cfg.volt_div) <
+                       SCALE_TOLERANCE_V_PER_DIV);
+                assert(std::abs(controller.getChannelOffset(static_cast<int>(i)) - expected_cfg.offset_volts) <
+                       OFFSET_TOLERANCE_V);
             } else {
                 assert(!controller.isChannelActive(static_cast<int>(i)));
             }
@@ -151,6 +157,9 @@ void test_preset_multi_channel_probe_assignment() {
 }
 
 void test_preset_transactional_rollback() {
+    constexpr int INITIAL_TIMEBASE_INDEX = 8; // 4 kSa/s
+    constexpr double INITIAL_TRIGGER_LEVEL_V = 3.14;
+    constexpr int INITIAL_ACTIVE_CHANNEL_INDEX = 6;
     std::cout << "[TEST] test_preset_transactional_rollback..." << std::endl;
 
     int argc = 1;
@@ -160,11 +169,11 @@ void test_preset_transactional_rollback() {
     presentation::OscilloscopeController controller;
 
     // Configurar estado prévio customizado
-    controller.set_timebase_index(8); // 4 kSa/s
+    controller.set_timebase_index(INITIAL_TIMEBASE_INDEX);
     controller.set_trigger_channel(2);
-    controller.set_trigger_level(3.14);
+    controller.set_trigger_level(INITIAL_TRIGGER_LEVEL_V);
     controller.set_trigger_slope(1); // Falling
-    controller.setChannelActive(6, true);
+    controller.setChannelActive(INITIAL_ACTIVE_CHANNEL_INDEX, true);
 
     // Tentar aplicar preset inválido
     bool ok = controller.applyPreset("PRESET_INEXISTENTE_XYZ_999");

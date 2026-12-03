@@ -1567,16 +1567,22 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (wasRunning) {
             scope_ctrl.stop();
         }
+        constexpr double EXPORT_FIXTURE_RATE_HZ = 1000.0;
+        constexpr double SELECTION_START_S = 0.0015;
+        constexpr double SELECTION_END_S = 0.0035;
+        constexpr double EMPTY_SELECTION_START_S = 0.020;
+        constexpr double EMPTY_SELECTION_END_S = 0.030;
+        constexpr int CSV_FORMAT_INDEX = 4;
         core::SampleBatch exportBatch;
-        exportBatch.sample_rate_hz = 1000.0;
+        exportBatch.sample_rate_hz = EXPORT_FIXTURE_RATE_HZ;
         exportBatch.channels[0] = {1.0F, 2.0F, 3.0F, 4.0F, 5.0F};
         scope_ctrl.update_channel_measurements(exportBatch);
         scope_ctrl.cursors().set_mode(1);
-        scope_ctrl.cursors().set_time1(0.0015);
-        scope_ctrl.cursors().set_time2(0.0035);
+        scope_ctrl.cursors().set_time1(SELECTION_START_S);
+        scope_ctrl.cursors().set_time2(SELECTION_END_S);
 
         const auto targetPath = exportDir.filePath(QStringLiteral("recorte 測試 #%.csv"));
-        if (!format->setProperty("currentIndex", 4) ||
+        if (!format->setProperty("currentIndex", CSV_FORMAT_INDEX) ||
             !selection->property("enabled").toBool() ||
             !selection->setProperty("checked", true) ||
             !destination->setProperty("selectedFile",
@@ -1598,8 +1604,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (!QMetaObject::invokeMethod(reportDialog, "open")) {
             return smoke_failure(__LINE__);
         }
-        scope_ctrl.cursors().set_time1(0.020);
-        scope_ctrl.cursors().set_time2(0.030);
+        scope_ctrl.cursors().set_time1(EMPTY_SELECTION_START_S);
+        scope_ctrl.cursors().set_time2(EMPTY_SELECTION_END_S);
         if (!selection->setProperty("checked", true) ||
             !QMetaObject::invokeMethod(destination, "accepted") ||
             !reportDialog->property("visible").toBool() ||
@@ -2577,17 +2583,20 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
 
     // 1. Verificação de Round-trip X/Tempo e Y/Tensão
+    constexpr double ROUND_TRIP_X_NORM = 0.35;
+    constexpr double ROUND_TRIP_Y_NORM = 0.40;
+    constexpr double ROUND_TRIP_NORM_TOLERANCE = 1e-4;
     QVariant tVal, xVal, vVal, yVal;
-    QMetaObject::invokeMethod(cursors, "xNormToTime", Q_RETURN_ARG(QVariant, tVal), Q_ARG(QVariant, 0.35));
+    QMetaObject::invokeMethod(cursors, "xNormToTime", Q_RETURN_ARG(QVariant, tVal), Q_ARG(QVariant, ROUND_TRIP_X_NORM));
     QMetaObject::invokeMethod(cursors, "timeToXNorm", Q_RETURN_ARG(QVariant, xVal), Q_ARG(QVariant, tVal.toDouble()));
-    if (std::abs(xVal.toDouble() - 0.35) > 1e-4) {
+    if (std::abs(xVal.toDouble() - ROUND_TRIP_X_NORM) > ROUND_TRIP_NORM_TOLERANCE) {
         std::cerr << "FAIL: cursor time-to-x round-trip error (got " << xVal.toDouble() << ")\n";
         return smoke_failure(__LINE__);
     }
 
-    QMetaObject::invokeMethod(cursors, "yNormToVolts", Q_RETURN_ARG(QVariant, vVal), Q_ARG(QVariant, 0.40));
+    QMetaObject::invokeMethod(cursors, "yNormToVolts", Q_RETURN_ARG(QVariant, vVal), Q_ARG(QVariant, ROUND_TRIP_Y_NORM));
     QMetaObject::invokeMethod(cursors, "voltsToYNorm", Q_RETURN_ARG(QVariant, yVal), Q_ARG(QVariant, vVal.toDouble()));
-    if (std::abs(yVal.toDouble() - 0.40) > 1e-4) {
+    if (std::abs(yVal.toDouble() - ROUND_TRIP_Y_NORM) > ROUND_TRIP_NORM_TOLERANCE) {
         std::cerr << "FAIL: cursor volts-to-y round-trip error (got " << yVal.toDouble() << ")\n";
         return smoke_failure(__LINE__);
     }
@@ -2611,15 +2620,16 @@ static int run_quick_smoke(int argc, char* argv[]) {
     app.processEvents();
 
     // 3. Verificação de Tensão e Offset
+    constexpr double CURSOR_VOLTAGE_TOLERANCE_V = 0.01;
     scope_ctrl.setChannelVoltDiv(0, 1.0);
     scope_ctrl.setChannelOffset(0, 0.0);
     cursors->setProperty("activeChannel", 0);
     cursors->setProperty("v1Norm", 0.25); // 0.25 do topo = +2.0V
     cursors->setProperty("v2Norm", 0.75); // 0.75 do topo = -2.0V
     app.processEvents();
-    if (std::abs(cursors->property("v1Volts").toDouble() - 2.0) > 0.01 ||
-        std::abs(cursors->property("v2Volts").toDouble() - (-2.0)) > 0.01 ||
-        std::abs(cursors->property("dvVolts").toDouble() - 4.0) > 0.01) {
+    if (std::abs(cursors->property("v1Volts").toDouble() - 2.0) > CURSOR_VOLTAGE_TOLERANCE_V ||
+        std::abs(cursors->property("v2Volts").toDouble() - (-2.0)) > CURSOR_VOLTAGE_TOLERANCE_V ||
+        std::abs(cursors->property("dvVolts").toDouble() - 4.0) > CURSOR_VOLTAGE_TOLERANCE_V) {
         std::cerr << "FAIL: cursor voltage math at offset 0.0\n";
         return smoke_failure(__LINE__);
     }
@@ -2627,9 +2637,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     // Com offset de +1.5V
     scope_ctrl.setChannelOffset(0, 1.5);
     app.processEvents();
-    if (std::abs(cursors->property("v1Volts").toDouble() - 3.5) > 0.01 ||
-        std::abs(cursors->property("v2Volts").toDouble() - (-0.5)) > 0.01 ||
-        std::abs(cursors->property("dvVolts").toDouble() - 4.0) > 0.01) {
+    if (std::abs(cursors->property("v1Volts").toDouble() - 3.5) > CURSOR_VOLTAGE_TOLERANCE_V ||
+        std::abs(cursors->property("v2Volts").toDouble() - (-0.5)) > CURSOR_VOLTAGE_TOLERANCE_V ||
+        std::abs(cursors->property("dvVolts").toDouble() - 4.0) > CURSOR_VOLTAGE_TOLERANCE_V) {
         std::cerr << "FAIL: cursor voltage math with offset +1.5V\n";
         return smoke_failure(__LINE__);
     }
@@ -2649,19 +2659,22 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     const auto pinchCenter = wave->mapToScene(QPointF(wave->width() * 0.65, wave->height() * 0.55)).toPoint();
     const auto pinchAnchor = wave->mapFromScene(pinchCenter).x() / wave->width();
-    const QPoint initialSpread(24, 0);
+    constexpr int PINCH_START_HALF_SPREAD_PX = 24;
+    constexpr int PINCH_HALF_SPREAD_STEP_PX = 10;
+    constexpr int PINCH_EVENT_INTERVAL_MS = 20;
+    const QPoint initialSpread(PINCH_START_HALF_SPREAD_PX, 0);
     constexpr int pinchSteps = 8;
-    const QPoint pinchStep(10, 0);
+    const QPoint pinchStep(PINCH_HALF_SPREAD_STEP_PX, 0);
     QTest::touchEvent(window, touchscreen)
         .press(0, pinchCenter - initialSpread, window)
         .press(1, pinchCenter + initialSpread, window);
-    QTest::qWait(20);
+    QTest::qWait(PINCH_EVENT_INTERVAL_MS);
     for (int step = 1; step <= pinchSteps; ++step) {
         const auto spread = initialSpread + step * pinchStep;
         QTest::touchEvent(window, touchscreen)
             .move(0, pinchCenter - spread, window)
             .move(1, pinchCenter + spread, window);
-        QTest::qWait(20);
+        QTest::qWait(PINCH_EVENT_INTERVAL_MS);
     }
     const QPoint finalSpread = initialSpread + pinchSteps * pinchStep;
     QTest::touchEvent(window, touchscreen)

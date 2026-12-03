@@ -60,20 +60,25 @@ void test_classification() {
                 LocalHistoryStep::Restart);
 }
 
+constexpr int EVENT_PUMP_SLICE_MS = 10;
+
 static int wait_for_blocks(presentation::OscilloscopeController& controller, int minimum, int timeout_ms) {
     QElapsedTimer clock;
     clock.start();
     while (controller.history_blocks_count() < minimum &&
            clock.elapsed() < timeout_ms) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QCoreApplication::processEvents(QEventLoop::AllEvents, EVENT_PUMP_SLICE_MS);
     }
     return controller.history_blocks_count();
 }
 
 void test_synthetic_history_accumulates() {
+    constexpr int HISTORICAL_BLOCKS_TO_COLLECT = 4;
+    constexpr int HISTORY_FILL_TIMEOUT_MS = 5000;
+    constexpr int STOPPED_HISTORY_OBSERVATION_MS = 200;
     presentation::OscilloscopeController controller;
     controller.start();
-    const int blocks = wait_for_blocks(controller, 4, 5000);
+    const int blocks = wait_for_blocks(controller, HISTORICAL_BLOCKS_TO_COLLECT, HISTORY_FILL_TIMEOUT_MS);
     if (blocks < 4) {
         std::cout << "(blocks=" << blocks << ") ";
     }
@@ -85,8 +90,8 @@ void test_synthetic_history_accumulates() {
     const int after_stop = controller.history_blocks_count();
     QElapsedTimer clock;
     clock.start();
-    while (clock.elapsed() < 200) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    while (clock.elapsed() < STOPPED_HISTORY_OBSERVATION_MS) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, EVENT_PUMP_SLICE_MS);
     }
     TEST_ASSERT(controller.history_blocks_count() == after_stop);
 }

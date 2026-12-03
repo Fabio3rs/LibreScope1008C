@@ -56,9 +56,11 @@ private:
 };
 
 template <class Condition> void wait_until(Condition ready) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    constexpr auto STATE_WAIT_TIMEOUT = std::chrono::seconds{5};
+    constexpr auto STATE_POLL_INTERVAL = std::chrono::milliseconds{5};
+    const auto deadline = std::chrono::steady_clock::now() + STATE_WAIT_TIMEOUT;
     while (!ready() && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::this_thread::sleep_for(STATE_POLL_INTERVAL);
     }
 }
 
@@ -92,8 +94,9 @@ public:
     std::expected<size_t, hantek::core::DeviceError> read_bulk(
         std::span<uint8_t> buffer, uint32_t) override {
         if (command_ == 0xE6) {
-            std::fill_n(buffer.begin(), 10, uint8_t{0});
-            return 10;
+            constexpr int TEMPERATURE_REPLY_BYTES = 10;
+            std::fill_n(buffer.begin(), TEMPERATURE_REPLY_BYTES, uint8_t{0});
+            return TEMPERATURE_REPLY_BYTES;
         }
         if (command_ == 0xA5) {
             buffer[0] = command_;
@@ -101,6 +104,9 @@ public:
             return 2;
         }
         if (command_ == 0xC7 || command_ == 0xC9) {
+            // Each synthetic block contains ten rows in either mode.
+            constexpr int ROLL_BLOCK_BYTES = 60;
+            constexpr int SCAN_BLOCK_BYTES = 40;
             ++polls_;
             if (interrupt_rearm_ && sessions_ == 2) {
                 return std::unexpected(
@@ -111,7 +117,8 @@ public:
                 return std::unexpected(read_error_);
             }
             buffer[0] = 0;
-            buffer[1] = polls_ == 1 || interrupted_poll ? (command_ == 0xC7 ? 60 : 40) : 0;
+            buffer[1] = polls_ == 1 || interrupted_poll
+                ? (command_ == 0xC7 ? ROLL_BLOCK_BYTES : SCAN_BLOCK_BYTES) : 0;
             return 2;
         }
         if (command_ == 0xC8 || command_ == 0xCA) {
@@ -120,7 +127,9 @@ public:
                 return std::unexpected(read_error_);
             }
             std::ranges::fill(buffer, uint8_t{0});
-            const size_t row_bytes = command_ == 0xC8 ? 6 : 4;
+            constexpr int ROLL_ROW_BYTES = 6;
+            constexpr int SCAN_ROW_BYTES = 4;
+            const size_t row_bytes = command_ == 0xC8 ? ROLL_ROW_BYTES : SCAN_ROW_BYTES;
             for (size_t row = 0; row + row_bytes <= buffer.size(); row += row_bytes) {
                 buffer[row] = static_cast<uint8_t>(sessions_);
                 buffer[row + 1] = 0xa8;
@@ -150,6 +159,8 @@ void check_stream_read_interruption(
     hantek::core::DeviceError read_error = hantek::core::DeviceError::Timeout,
     bool interrupt_rearm = false, bool rotate_on_resume = false, uint8_t interrupted_command = 0xC7,
     bool stop_during_reopen = false) {
+    constexpr int EXPECTED_BLOCK_SAMPLES_PER_CHANNEL = 10;
+    constexpr int LAST_SAMPLE_BEFORE_GAP = 9;
     test::TempDirectory temp;
     const auto path = temp.path() / filename;
     const bool scan = interrupted_command == 0xCA;
@@ -232,8 +243,8 @@ void check_stream_read_interruption(
     const auto first = reader.read_next_block();
     ASSERT_TRUE(first.has_value());
     EXPECT_EQ(first->time_quality, hantek::core::TimeQuality::HostMonotonic);
-    EXPECT_EQ(first->raw_channels[0], std::vector<hantek::core::RawSample>(10, 0x801));
-    EXPECT_EQ(first->raw_channels[1], std::vector<hantek::core::RawSample>(10, 0x955));
+    EXPECT_EQ(first->raw_channels[0], std::vector<hantek::core::RawSample>(EXPECTED_BLOCK_SAMPLES_PER_CHANNEL, 0x801));
+    EXPECT_EQ(first->raw_channels[1], std::vector<hantek::core::RawSample>(EXPECTED_BLOCK_SAMPLES_PER_CHANNEL, 0x955));
     hantek::recording::IndexedCaptureReader indexed;
     if (rotate_on_resume) {
         auto manifest = path;
@@ -261,11 +272,12 @@ void check_stream_read_interruption(
         EXPECT_EQ(resumed->time_quality, hantek::core::TimeQuality::HostMonotonic);
         EXPECT_TRUE(resumed->has_gap_before());
         const hantek::core::RawSample resumed_sample = interrupt_rearm ? 0x803 : 0x802;
-        EXPECT_EQ(resumed->raw_channels[0], std::vector<hantek::core::RawSample>(10, resumed_sample));
-        EXPECT_EQ(resumed->raw_channels[1], std::vector<hantek::core::RawSample>(10, 0x955));
+        EXPECT_EQ(resumed->raw_channels[0],
+                  std::vector<hantek::core::RawSample>(EXPECTED_BLOCK_SAMPLES_PER_CHANNEL, resumed_sample));
+        EXPECT_EQ(resumed->raw_channels[1], std::vector<hantek::core::RawSample>(EXPECTED_BLOCK_SAMPLES_PER_CHANNEL, 0x955));
 
         std::vector<hantek::recording::CaptureWindowSpan> spans;
-        ASSERT_TRUE(indexed.read_window(9, 2, 0, &spans).has_value());
+        ASSERT_TRUE(indexed.read_window(LAST_SAMPLE_BEFORE_GAP, 2, 0, &spans).has_value());
         ASSERT_EQ(spans.size(), 2U);
         EXPECT_EQ(spans[0].window_offset, 0U);
         EXPECT_FALSE(spans[0].gap_before);
@@ -274,7 +286,7 @@ void check_stream_read_interruption(
     }
 
     hantek::recording::ExportOptions options;
-    options.start_sample = 9;
+    options.start_sample = LAST_SAMPLE_BEFORE_GAP;
     const uint64_t expected_rows = allow_reopen ? 2 : 1;
     options.sample_count = expected_rows;
     options.chunk_samples = 1;
@@ -327,7 +339,8 @@ public:
     }
 
     [[nodiscard]] Clock::time_point monotonic_now() const noexcept override {
-        return origin_ + polls_.load() * std::chrono::milliseconds(100);
+        constexpr auto SIMULATED_TIME_PER_POLL = std::chrono::milliseconds{100};
+        return origin_ + polls_.load() * SIMULATED_TIME_PER_POLL;
     }
 
 private:
@@ -339,6 +352,8 @@ private:
 };
 
 void check_acquisition_cancellation(bool record) {
+    constexpr auto ARM_WAIT_TIMEOUT = std::chrono::seconds{2};
+    constexpr auto ARM_POLL_INTERVAL = std::chrono::milliseconds{5};
     test::TempDirectory temp;
     hantek::service::Preview preview;
     std::atomic_bool running{true};
@@ -373,9 +388,9 @@ void check_acquisition_cancellation(bool record) {
             std::make_unique<WaitingForTriggerTransport>(polled, forced));
     });
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto deadline = std::chrono::steady_clock::now() + ARM_WAIT_TIMEOUT;
     while (!polled && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::this_thread::sleep_for(ARM_POLL_INTERVAL);
     }
     EXPECT_TRUE(polled);
     EXPECT_TRUE(running);
@@ -632,6 +647,10 @@ TEST(AcquisitionStateMachineTest, SingleTriggerTimeout) {
 }
 
 TEST(AcquisitionStateMachineTest, SingleRecordsOneCapturedUsbWindowHeadlessly) {
+    constexpr int CAPTURED_CHANNEL_COUNT = 8;
+    constexpr int CAPTURED_SAMPLES_PER_BANK_PER_CHANNEL = 250;
+    constexpr int CAPTURED_ROW_BYTES = 16;
+    constexpr int CAPTURED_WORD_BYTES = 2;
     test::TempDirectory temp;
     const auto path = temp.path() / "triggered-single.lsrec";
     std::vector<std::string> args{
@@ -654,12 +673,14 @@ TEST(AcquisitionStateMachineTest, SingleRecordsOneCapturedUsbWindowHeadlessly) {
     ASSERT_TRUE(reader.open(path).has_value());
     const auto block = reader.read_next_block();
     ASSERT_TRUE(block.has_value());
-    for (size_t channel = 0; channel < 8; ++channel) {
+    for (size_t channel = 0; channel < CAPTURED_CHANNEL_COUNT; ++channel) {
         const auto& samples = block->raw_channels[channel];
         ASSERT_EQ(samples.size(), 500U);
         for (size_t point = 0; point < samples.size(); ++point) {
-            const auto& bank = point < 250 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
-            const auto offset = (point % 250) * 16 + channel * 2;
+            const auto& bank = point < CAPTURED_SAMPLES_PER_BANK_PER_CHANNEL
+                ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
+            const auto offset = (point % CAPTURED_SAMPLES_PER_BANK_PER_CHANNEL) * CAPTURED_ROW_BYTES +
+                channel * CAPTURED_WORD_BYTES;
             const auto expected = (bank[offset] | (bank[offset + 1] << 8)) & 0x0FFF;
             EXPECT_EQ(samples[point], expected);
         }

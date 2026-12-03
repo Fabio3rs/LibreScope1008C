@@ -27,13 +27,15 @@ private:
 };
 
 bool use_decimal_comma_locale() {
+    constexpr int LOCALE_PROBE_BUFFER_BYTES = 16;
+    constexpr double LOCALE_PROBE_VALUE = 1.5;
     for (const char* name : {"pt_BR.UTF-8", "pt_BR.utf8", "de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8",
                              "German_Germany.1252", "Portuguese_Brazil.1252", "de-DE", "pt-BR"}) {
         if (!std::setlocale(LC_ALL, name)) {
             continue;
         }
-        char buf[16];
-        std::snprintf(buf, sizeof buf, "%.1f", 1.5);
+        char buf[LOCALE_PROBE_BUFFER_BYTES];
+        std::snprintf(buf, sizeof buf, "%.1f", LOCALE_PROBE_VALUE);
         if (std::string(buf) == "1,5") {
             return true;
         }

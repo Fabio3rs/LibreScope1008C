@@ -132,7 +132,8 @@ void test_fft_window_spectral_leakage_comparison() {
     TEST_ASSERT_NEAR(res_blackman.peak_frequency, 1234.5, res_blackman.frequency_step * 1.5);
 
     // Avalia o piso de ruído / vazamento 15 bins afastado do pico
-    const size_t test_bin = res_hann.peak_bin_index + 15;
+    constexpr int LEAKAGE_BIN_OFFSET = 15;
+    const size_t test_bin = res_hann.peak_bin_index + LEAKAGE_BIN_OFFSET;
     if (test_bin < res_hann.magnitudes.size()) {
         const double leak_rect = res_rect.magnitudes[test_bin];
         const double leak_hann = res_hann.magnitudes[test_bin];
@@ -285,6 +286,9 @@ void test_oscilloscope_controller_async_fft_integration() {
     constexpr int FIXTURE_BLOCK_SAMPLES = 2000;
     constexpr int SCALE_CHANGE_COUNT = 64;
     constexpr int RESULT_TIMEOUT_MS = 1000;
+    constexpr double COHERENT_TONE_BIN = 20.0;
+    constexpr int ENVELOPE_COLUMNS = 16;
+    constexpr int WIDER_ENVELOPE_COLUMNS = 32;
     presentation::OscilloscopeController controller;
     controller.stop(); // Interrompe aquisição simulada de fundo para isolar o lote injetado
 
@@ -302,7 +306,7 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(controller.spectrum().size() == 1024);
 
     // Use a coherent tone so the RMS assertion does not include scalloping loss.
-    constexpr double frequency = 20.0 * FIXTURE_SAMPLE_RATE_HZ / static_cast<double>(FFT_SAMPLES);
+    constexpr double frequency = COHERENT_TONE_BIN * FIXTURE_SAMPLE_RATE_HZ / static_cast<double>(FFT_SAMPLES);
     SampleBatch batch;
     batch.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     batch.time_quality = TimeQuality::HardwareClock;
@@ -347,7 +351,7 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(!freqs.isEmpty());
     TEST_ASSERT(mags.size() == phases.size());
     TEST_ASSERT(mags.size() == freqs.size());
-    const auto envelope = controller.spectrum().envelope(16);
+    const auto envelope = controller.spectrum().envelope(ENVELOPE_COLUMNS);
     TEST_ASSERT(envelope.size() <= 34);
     TEST_ASSERT(envelope.front().toPointF().x() == 0.0);
     TEST_ASSERT(envelope.back().toPointF().x() == 1.0);
@@ -365,9 +369,9 @@ void test_oscilloscope_controller_async_fft_integration() {
         }
     }
     TEST_ASSERT(peak_found);
-    TEST_ASSERT(controller.spectrum().envelope(16) == envelope);
-    TEST_ASSERT(controller.spectrum().envelope(32) != envelope);
-    TEST_ASSERT(controller.spectrum().envelope(16) == envelope);
+    TEST_ASSERT(controller.spectrum().envelope(ENVELOPE_COLUMNS) == envelope);
+    TEST_ASSERT(controller.spectrum().envelope(WIDER_ENVELOPE_COLUMNS) != envelope);
+    TEST_ASSERT(controller.spectrum().envelope(ENVELOPE_COLUMNS) == envelope);
 
     std::vector<double> published;
     QObject::connect(
@@ -390,7 +394,7 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(published.size() == 2);
     TEST_ASSERT_NEAR(published[0], frequency, 1e-6);
     TEST_ASSERT_NEAR(published[1], 2.0 * frequency, 1e-6);
-    TEST_ASSERT(controller.spectrum().envelope(16) != envelope);
+    TEST_ASSERT(controller.spectrum().envelope(ENVELOPE_COLUMNS) != envelope);
 
     controller.spectrum().set_scale(0);
     TEST_ASSERT(!controller.spectrum().valid());
@@ -403,7 +407,7 @@ void test_oscilloscope_controller_async_fft_integration() {
     controller.spectrum().set_enabled(false);
     TEST_ASSERT(!controller.spectrum().valid());
     TEST_ASSERT(controller.spectrum().magnitudes().isEmpty());
-    TEST_ASSERT(controller.spectrum().envelope(16).isEmpty());
+    TEST_ASSERT(controller.spectrum().envelope(ENVELOPE_COLUMNS).isEmpty());
 }
 
 void test_fft_unavailable_status() {
@@ -429,10 +433,12 @@ void test_fft_unavailable_status() {
 // until its completion is delivered by the event loop, so the order of events
 // here is fixed by the test, not by thread timing.
 void test_fft_untransformable_samples_while_pending() {
+    constexpr int TONE_WINDOW_SAMPLES = 1024;
+    constexpr double PHASE_STEP_RAD_PER_SAMPLE = 0.1;
     hantek::presentation::SpectrumEngine engine;
-    std::vector<float> sine(1024);
+    std::vector<float> sine(TONE_WINDOW_SAMPLES);
     for (std::size_t i = 0; i < sine.size(); ++i) {
-        sine[i] = static_cast<float>(std::sin(0.1 * static_cast<double>(i)));
+        sine[i] = static_cast<float>(std::sin(PHASE_STEP_RAD_PER_SAMPLE * static_cast<double>(i)));
     }
     double rate = 10'000.0;
     engine.set_source(
@@ -449,7 +455,8 @@ void test_fft_untransformable_samples_while_pending() {
     // Delivers completions until no calculation is pending (bounded for a hang).
     const auto settle = [&] {
         constexpr int EVENT_PUMP_INTERVAL_MS = 20;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        constexpr auto COMPUTATION_TIMEOUT = std::chrono::seconds{10};
+        const auto deadline = std::chrono::steady_clock::now() + COMPUTATION_TIMEOUT;
         while (engine.pending() &&
                std::chrono::steady_clock::now() < deadline) {
             QCoreApplication::processEvents(QEventLoop::AllEvents, EVENT_PUMP_INTERVAL_MS);
@@ -468,12 +475,16 @@ void test_fft_untransformable_samples_while_pending() {
 }
 
 void test_fft_padding_nyquist_and_gaps() {
-    std::vector<float> samples(256);
+    constexpr int INPUT_WINDOW_SAMPLES = 256;
+    constexpr int NYQUIST_FFT_SAMPLES = 512;
+    constexpr int GAP_SAMPLE_INDEX = 128;
+    constexpr double SAMPLE_RATE_HZ = 2000.0;
+    std::vector<float> samples(INPUT_WINDOW_SAMPLES);
     for (size_t i = 0; i < samples.size(); ++i) {
         samples[i] = (i % 2 == 0) ? 1.0F : -1.0F;
     }
-    const auto nyquist = FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
-        FftScaleType::DecibelsRms, 512);
+    const auto nyquist = FftProcessor::compute(samples, SAMPLE_RATE_HZ, FftWindowType::Rectangular,
+        FftScaleType::DecibelsRms, NYQUIST_FFT_SAMPLES);
     TEST_ASSERT(nyquist.valid && nyquist.magnitudes.size() == 257);
     TEST_ASSERT_NEAR(nyquist.peak_frequency, 1000.0, 1e-9);
     TEST_ASSERT_NEAR(nyquist.magnitudes.back(), 0.0, 1e-9);
@@ -484,10 +495,10 @@ void test_fft_padding_nyquist_and_gaps() {
     std::vector<float> impulse(start + count + 1, 0.0F);
     impulse.front() = impulse.back() = 100.0F;
     impulse[start + impulse_index] = 1.0F;
-    const auto padded = FftProcessor::compute(impulse, 2000.0, FftWindowType::Hanning,
+    const auto padded = FftProcessor::compute(impulse, SAMPLE_RATE_HZ, FftWindowType::Hanning,
         FftScaleType::Linear, transform_size, start, count);
     TEST_ASSERT(padded.valid && padded.magnitudes.size() == transform_size / 2 + 1);
-    const auto magnitude_only = FftProcessor::compute(impulse, 2000.0, FftWindowType::Hanning,
+    const auto magnitude_only = FftProcessor::compute(impulse, SAMPLE_RATE_HZ, FftWindowType::Hanning,
         FftScaleType::Linear, transform_size, start, count, FftOutput::MagnitudeOnly);
     TEST_ASSERT(magnitude_only.valid && magnitude_only.phases.empty() &&
                 magnitude_only.magnitudes == padded.magnitudes &&
@@ -504,14 +515,14 @@ void test_fft_padding_nyquist_and_gaps() {
         TEST_ASSERT_NEAR(std::remainder(padded.phases[bin] - expected_phase, 2 * std::numbers::pi), 0.0, 1e-9);
     }
 
-    samples[128] = std::numeric_limits<float>::quiet_NaN();
-    TEST_ASSERT(!FftProcessor::compute(samples, 2000.0).valid);
-    TEST_ASSERT(FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
+    samples[GAP_SAMPLE_INDEX] = std::numeric_limits<float>::quiet_NaN();
+    TEST_ASSERT(!FftProcessor::compute(samples, SAMPLE_RATE_HZ).valid);
+    TEST_ASSERT(FftProcessor::compute(samples, SAMPLE_RATE_HZ, FftWindowType::Rectangular,
         FftScaleType::Linear, 128, 0, 128).valid);
     TEST_ASSERT(!FftProcessor::compute(samples, std::numeric_limits<double>::infinity()).valid);
-    const std::vector<float> finite_samples(256, 1.0F);
+    const std::vector<float> finite_samples(INPUT_WINDOW_SAMPLES, 1.0F);
     TEST_ASSERT(!FftProcessor::compute(finite_samples, std::numeric_limits<double>::denorm_min()).valid);
-    TEST_ASSERT(!FftProcessor::compute(finite_samples, 2000.0, FftWindowType::Rectangular,
+    TEST_ASSERT(!FftProcessor::compute(finite_samples, SAMPLE_RATE_HZ, FftWindowType::Rectangular,
         FftScaleType::Linear, 1024, finite_samples.size(), 16).valid);
 }
 
@@ -537,10 +548,11 @@ void test_fft_plan_and_window_reconfiguration() {
     constexpr int SHORT_WINDOW_SAMPLES = 512;
     constexpr int PADDED_FFT_SAMPLES = 2048;
     constexpr double FIXTURE_SAMPLE_RATE_HZ = 8192.0;
+    constexpr double TONE_PERIOD_SAMPLES = 64.0;
     std::vector<float> samples(INITIAL_FFT_SAMPLES);
     for (size_t i = 0; i < samples.size(); ++i) {
         samples[i] =
-            static_cast<float>(std::sin(2.0 * std::numbers::pi * i / 64.0));
+            static_cast<float>(std::sin(2.0 * std::numbers::pi * i / TONE_PERIOD_SAMPLES));
     }
     const auto hanning = [&](size_t count) {
         return FftProcessor::compute(samples, FIXTURE_SAMPLE_RATE_HZ, FftWindowType::Hanning,

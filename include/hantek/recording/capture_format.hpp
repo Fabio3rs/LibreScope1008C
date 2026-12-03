@@ -311,7 +311,7 @@ inline constexpr auto make_crc32_slices() noexcept {
     for (size_t slice = 1; slice < slices.size(); ++slice) {
         for (size_t byte = 0; byte < slices[slice].size(); ++byte) {
             const auto previous = slices[slice - 1][byte];
-            slices[slice][byte] = (previous >> 8) ^ slices[0][previous & 0xff];
+            slices[slice][byte] = (previous >> detail::LSREC_BITS_PER_BYTE) ^ slices[0][previous & 0xff];
         }
     }
     return slices;
@@ -336,7 +336,7 @@ public:
         }
         for (uint8_t byte : data) {
             uint8_t table_idx = static_cast<uint8_t>((crc ^ byte) & 0xFF);
-            crc = (crc >> 8) ^ TABLE[0][table_idx];
+            crc = (crc >> detail::LSREC_BITS_PER_BYTE) ^ TABLE[0][table_idx];
         }
         return ~crc;
     }
