@@ -22,16 +22,17 @@ public:
     explicit RecordingSettings(QObject* parent = nullptr) : QObject(parent) {}
 
     [[nodiscard]] ServiceLink::RecordingOptions options() const {
+        constexpr int BYTES_PER_MIB = 1024 * 1024;
         ServiceLink::RecordingOptions options;
         if (segment_mib_ > 0) {
-            options.rotate_bytes = std::uint64_t(segment_mib_) * 1024 * 1024;
+            options.rotate_bytes = std::uint64_t(segment_mib_) * BYTES_PER_MIB;
         }
         if (segment_seconds_ > 0) {
             options.rotate_seconds = std::uint64_t(segment_seconds_);
         }
         if (disk_reserve_mib_ >= 0) {
             options.disk_reserve_bytes =
-                std::uint64_t(disk_reserve_mib_) * 1024 * 1024;
+                std::uint64_t(disk_reserve_mib_) * BYTES_PER_MIB;
         }
         options.sync_on_close = sync_on_close_;
         if (flush_ms_ > 0) {

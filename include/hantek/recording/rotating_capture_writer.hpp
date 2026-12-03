@@ -21,9 +21,12 @@ namespace hantek::recording {
 
 /// Política de particionamento e orçamento de espaço em disco para gravações longas
 struct RotationPolicy {
+    static constexpr int DEFAULT_DISK_RESERVE_BYTES = 100 * 1024 * 1024;
+
+
     std::optional<uint64_t> max_segment_bytes = std::nullopt;            ///< Tamanho máximo de cada segmento em bytes
     std::optional<std::chrono::seconds> max_segment_duration = std::nullopt; ///< Duração máxima de cada segmento em segundos
-    uint64_t min_disk_free_bytes = 100 * 1024 * 1024;                    ///< Limite mínimo de segurança de espaço livre (100 MB)
+    uint64_t min_disk_free_bytes = DEFAULT_DISK_RESERVE_BYTES;                    ///< Limite mínimo de segurança de espaço livre (100 MiB)
     bool enable_completion_trailer = true;                               ///< Emite trailer LSEND01 em todos os segmentos
     bool sync_segments = false;                                          ///< Solicita sincronização do arquivo ao fechar cada segmento
     /// Com sync_segments, a rotação entrega o fsync do segmento fechado e do manifesto a uma
@@ -168,7 +171,7 @@ private:
     CaptureWriter current_writer_;
     std::filesystem::path current_segment_path_;
     size_t current_segment_index_{0};
-    std::array<uint8_t, 16> session_uuid_{};
+    std::array<uint8_t, CAPTURE_SESSION_UUID_BYTES> session_uuid_{};
     std::atomic_uint64_t max_rotation_ns_{0};
     uint64_t current_segment_first_seq_{0};
     uint64_t current_segment_last_seq_{0};

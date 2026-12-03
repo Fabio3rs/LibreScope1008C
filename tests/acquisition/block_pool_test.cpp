@@ -25,7 +25,9 @@ hantek::core::SampleBatch history_block(uint64_t sequence, size_t channels, size
 } // namespace
 
 TEST(BlockPoolTest, SampleBatchPoolBasic) {
-    hantek::core::SampleBatchPool pool(16, 2000);
+    constexpr auto RESERVED_CHANNEL_SAMPLES = 2000U;
+    constexpr int POPULATED_CHANNEL_SAMPLES = 1000;
+    hantek::core::SampleBatchPool pool(16, RESERVED_CHANNEL_SAMPLES);
     EXPECT_EQ(pool.spare_count(), 0U);
     EXPECT_EQ(pool.recycled_hits(), 0U);
     EXPECT_EQ(pool.fresh_allocations(), 0U);
@@ -34,10 +36,10 @@ TEST(BlockPoolTest, SampleBatchPoolBasic) {
     EXPECT_EQ(pool.fresh_allocations(), 1U);
 
     batch1.sequence_id = 42;
-    batch1.channels[0].reserve(2000);
-    batch1.channels[0].assign(1000, 1.23F);
-    batch1.raw_channels[0].reserve(2000);
-    batch1.raw_channels[0].assign(1000, 2048);
+    batch1.channels[0].reserve(RESERVED_CHANNEL_SAMPLES);
+    batch1.channels[0].assign(POPULATED_CHANNEL_SAMPLES, 1.23F);
+    batch1.raw_channels[0].reserve(RESERVED_CHANNEL_SAMPLES);
+    batch1.raw_channels[0].assign(POPULATED_CHANNEL_SAMPLES, 2048);
 
     pool.recycle(std::move(batch1));
     EXPECT_EQ(pool.spare_count(), 1U);
@@ -48,7 +50,7 @@ TEST(BlockPoolTest, SampleBatchPoolBasic) {
     EXPECT_EQ(pool.fresh_allocations(), 1U);
     EXPECT_EQ(batch2.sequence_id, 0U);
     EXPECT_TRUE(batch2.channels[0].empty());
-    EXPECT_GE(batch2.channels[0].capacity(), 2000U);
+    EXPECT_GE(batch2.channels[0].capacity(), RESERVED_CHANNEL_SAMPLES);
 }
 
 TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {

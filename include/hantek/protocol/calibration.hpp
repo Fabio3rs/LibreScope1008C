@@ -15,6 +15,13 @@
 
 namespace hantek::protocol {
 
+namespace detail {
+inline constexpr int CALIBRATION_WORD_BYTES = 2;
+inline constexpr int ZERO_WRITE_PAYLOAD_BYTES = 32;
+inline constexpr size_t AMPLITUDE_FULL_WRITE_PAYLOAD_BYTES = USB_BULK_PACKET_BYTES - 1;
+inline constexpr int AMPLITUDE_TAIL_WRITE_PAYLOAD_BYTES = 58;
+} // namespace detail
+
 /// Tabela de Calibração de Zero / Offset lida da EEPROM do Hantek 1008C
 /// Despejada via opcodes 0xB5 (banco 1, 64 bytes) e 0xB6 (banco 2, 64 bytes).
 /// Formato: 64 palavras de 16 bits little-endian (128 bytes no total).
@@ -28,8 +35,13 @@ namespace hantek::protocol {
 /// - Palavras 48..55 (Grupo 6): Divisor de escala para Range 2, fábrica ~139-148.
 /// - Palavras 56..63 (Grupo 7): Divisor de escala para Range 3, fábrica ~504-507 (nominal 513).
 struct ZeroCalibrationTable {
+    static constexpr int OFFSET_RANGE_GROUPS = 4;
+    static constexpr int SCALE_DIVISORS_OFFSET_WORDS = OFFSET_RANGE_GROUPS * ANALOG_INPUT_CHANNELS;
+    static constexpr int NOMINAL_OFFSET_CODE = 2048;
+    static constexpr int NOMINAL_20V_SCALE_DIVISOR = 513;
+
     // Inicialização nominal padrão caso dispositivo não calibrado
-    std::array<uint16_t, 64> words{
+    std::array<uint16_t, ZERO_CALIBRATION_BYTES / detail::CALIBRATION_WORD_BYTES> words{
         // Grupo 0: GND (2048)
         2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048,
         // Grupo 1: +/- 400 mV (nominal 2048)
@@ -58,33 +70,36 @@ struct ZeroCalibrationTable {
     }
 
     [[nodiscard]] uint16_t zero_offset(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) {
-            return 2048;
+        constexpr int MIN_USABLE_OFFSET_CODE = 1500;
+        constexpr int MAX_USABLE_OFFSET_CODE = 2600;
+        if (channel >= ANALOG_INPUT_CHANNELS) {
+            return NOMINAL_OFFSET_CODE;
         }
         const uint8_t r_idx = range_to_index(range);
-        const uint16_t raw_zero = words[channel + r_idx * 8];
-        // Salvaguarda: se zero estiver corrompido ou fora de limites físicos (1500..2600), usa 2048
-        if (raw_zero < 1500 || raw_zero > 2600) {
-            return 2048;
+        const uint16_t raw_zero = words[channel + r_idx * ANALOG_INPUT_CHANNELS];
+        if (raw_zero < MIN_USABLE_OFFSET_CODE || raw_zero > MAX_USABLE_OFFSET_CODE) {
+            return NOMINAL_OFFSET_CODE;
         }
         return raw_zero;
     }
 
     [[nodiscard]] bool is_valid_zero(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) {
+        constexpr int MIN_VALID_OFFSET_CODE = 1700;
+        constexpr int MAX_VALID_OFFSET_CODE = 2400;
+        if (channel >= ANALOG_INPUT_CHANNELS) {
             return false;
         }
         const uint8_t r_idx = range_to_index(range);
-        const uint16_t raw_zero = words[channel + r_idx * 8];
-        return (raw_zero >= 1700 && raw_zero <= 2400);
+        const uint16_t raw_zero = words[channel + r_idx * ANALOG_INPUT_CHANNELS];
+        return (raw_zero >= MIN_VALID_OFFSET_CODE && raw_zero <= MAX_VALID_OFFSET_CODE);
     }
 
     [[nodiscard]] uint16_t scale_divisor(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) {
-            return 513;
+        if (channel >= ANALOG_INPUT_CHANNELS) {
+            return NOMINAL_20V_SCALE_DIVISOR;
         }
         const uint8_t r_idx = range_to_index(range);
-        return words[32 + channel + r_idx * 8];
+        return words[SCALE_DIVISORS_OFFSET_WORDS + channel + r_idx * ANALOG_INPUT_CHANNELS];
     }
 
     /// Fator de correção de ganho da escala conforme rotina 0x004378D0 em Scope.exe:
@@ -92,27 +107,29 @@ struct ZeroCalibrationTable {
     /// - Range 2 (+/- 2.5V): 205.2f / divisor (1026 / 5)
     /// - Range 1 (+/- 400mV) ou Range 3 (+/- 20V): 513.0f / divisor
     [[nodiscard]] float gain_correction(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) {
+        if (channel >= ANALOG_INPUT_CHANNELS) {
             return 1.0F;
         }
         const uint8_t r_idx = range_to_index(range);
-        const uint16_t div = words[32 + channel + r_idx * 8];
+        const uint16_t div = words[SCALE_DIVISORS_OFFSET_WORDS + channel + r_idx * ANALOG_INPUT_CHANNELS];
         if (div == 0) {
             return 1.0F;
         }
 
-        float num = 513.0F;
+        constexpr float GND_GAIN_NUMERATOR = 1028.0F;
+        constexpr float RANGE_2V5_GAIN_NUMERATOR = 205.2F;
+        constexpr float RANGE_400MV_AND_20V_GAIN_NUMERATOR = 513.0F;
+        float num = RANGE_400MV_AND_20V_GAIN_NUMERATOR;
         if (r_idx == 0) {
-            num = 1028.0F;
+            num = GND_GAIN_NUMERATOR;
         } else if (r_idx == 2) {
-            num = 205.2F;
-        } else {
-            num = 513.0F;
+            num = RANGE_2V5_GAIN_NUMERATOR;
         }
 
         const float gain = num / static_cast<float>(div);
-        // Salvaguarda para ganhos anômalos (deve estar tipicamente em 0.5 .. 2.0 para range 3)
-        if (r_idx == 3 && (gain < 0.8F || gain > 1.25F)) {
+        constexpr float MIN_20V_GAIN = 0.8F;
+        constexpr float MAX_20V_GAIN = 1.25F;
+        if (r_idx == 3 && (gain < MIN_20V_GAIN || gain > MAX_20V_GAIN)) {
             return 1.0F;
         }
         return gain;
@@ -126,14 +143,16 @@ struct ZeroCalibrationTable {
 /// Para group == 0: gain = 1028.0f / delta
 /// Para group != 0: gain = 513.0f / delta
 struct AmplitudeCalibrationTable {
-    std::array<uint16_t, 92> words{};
+    std::array<uint16_t, AMPLITUDE_CALIBRATION_BYTES / detail::CALIBRATION_WORD_BYTES> words{};
 
     [[nodiscard]] float amplitude_gain(uint8_t channel, uint8_t group) const noexcept {
-        if (channel >= 8 || group >= 4) {
+        constexpr int AMPLITUDE_GROUPS = 4;
+        constexpr int HIGH_VALUES_OFFSET_WORDS = AMPLITUDE_GROUPS * ANALOG_INPUT_CHANNELS;
+        if (channel >= ANALOG_INPUT_CHANNELS || group >= AMPLITUDE_GROUPS) {
             return 1.0F;
         }
-        const size_t low_idx = channel + group * 8;
-        const size_t high_idx = low_idx + 32;
+        const size_t low_idx = channel + group * ANALOG_INPUT_CHANNELS;
+        const size_t high_idx = low_idx + HIGH_VALUES_OFFSET_WORDS;
         if (high_idx >= words.size()) {
             return 1.0F;
         }
@@ -165,7 +184,7 @@ struct ParsedCalibration {
         core::VoltageRange range,
         double probe_attenuation = 1.0
     ) const noexcept {
-        if (channel >= 8) {
+        if (channel >= ANALOG_INPUT_CHANNELS) {
             return 0.0;
         }
         const uint16_t offset = zero_table.zero_offset(channel, range);
@@ -177,27 +196,31 @@ struct ParsedCalibration {
 };
 
 /// Decodificador da Tabela de Calibração de Zero (128 bytes)
-[[nodiscard]] inline ZeroCalibrationTable decode_zero_calibration(std::span<const uint8_t, 128> bytes) noexcept {
+[[nodiscard]] inline ZeroCalibrationTable decode_zero_calibration(
+        std::span<const uint8_t, ZERO_CALIBRATION_BYTES> bytes) noexcept {
     ZeroCalibrationTable table;
-    for (size_t i = 0; i < 64; ++i) {
-        table.words[i] = static_cast<uint16_t>(bytes[i * 2] | (static_cast<uint16_t>(bytes[i * 2 + 1]) << 8));
+    for (size_t i = 0; i < table.words.size(); ++i) {
+        const size_t offset = i * detail::CALIBRATION_WORD_BYTES;
+        table.words[i] = static_cast<uint16_t>(bytes[offset] | (static_cast<uint16_t>(bytes[offset + 1]) << 8));
     }
     return table;
 }
 
 /// Decodificador da Tabela de Calibração de Amplitude (184 bytes)
-[[nodiscard]] inline AmplitudeCalibrationTable decode_amplitude_calibration(std::span<const uint8_t, 184> bytes) noexcept {
+[[nodiscard]] inline AmplitudeCalibrationTable decode_amplitude_calibration(
+        std::span<const uint8_t, AMPLITUDE_CALIBRATION_BYTES> bytes) noexcept {
     AmplitudeCalibrationTable table;
-    for (size_t i = 0; i < 92; ++i) {
-        table.words[i] = static_cast<uint16_t>(bytes[i * 2] | (static_cast<uint16_t>(bytes[i * 2 + 1]) << 8));
+    for (size_t i = 0; i < table.words.size(); ++i) {
+        const size_t offset = i * detail::CALIBRATION_WORD_BYTES;
+        table.words[i] = static_cast<uint16_t>(bytes[offset] | (static_cast<uint16_t>(bytes[offset + 1]) << 8));
     }
     return table;
 }
 
 /// Decodificador consolidado de fábrica a partir dos buffers brutos lidos por UsbDevice
 [[nodiscard]] inline ParsedCalibration parse_factory_calibration(
-    std::span<const uint8_t, 128> offset_bytes,
-    std::span<const uint8_t, 184> amplitude_bytes
+    std::span<const uint8_t, ZERO_CALIBRATION_BYTES> offset_bytes,
+    std::span<const uint8_t, AMPLITUDE_CALIBRATION_BYTES> amplitude_bytes
 ) noexcept {
     return ParsedCalibration{
         .zero_table = decode_zero_calibration(offset_bytes),
@@ -208,50 +231,50 @@ struct ParsedCalibration {
 /// Encoders para escrita de calibração na EEPROM (Comandos auditados em HTNTLVDll.dll)
 
 // 0xB1, 0xB2, 0xB3, 0xB4 - Grava blocos de 32 bytes da calibração de zero
-[[nodiscard]] constexpr std::array<uint8_t, 33> encode_write_zero_cal_chunk(
+[[nodiscard]] constexpr std::array<uint8_t, 1 + detail::ZERO_WRITE_PAYLOAD_BYTES> encode_write_zero_cal_chunk(
     uint8_t block_index,
-    std::span<const uint8_t, 32> chunk_data
+    std::span<const uint8_t, detail::ZERO_WRITE_PAYLOAD_BYTES> chunk_data
 ) noexcept {
-    std::array<uint8_t, 33> pkt{};
+    std::array<uint8_t, 1 + detail::ZERO_WRITE_PAYLOAD_BYTES> pkt{};
     const uint8_t opcode = static_cast<uint8_t>(CommandOpcode::WriteCalDataBank1) + (block_index & 0x03);
     pkt[0] = opcode;
-    for (size_t i = 0; i < 32; ++i) {
+    for (size_t i = 0; i < chunk_data.size(); ++i) {
         pkt[1 + i] = chunk_data[i];
     }
     return pkt;
 }
 
 // 0xF1 - Grava bloco 1 de amplitude (63 bytes de dados, pacote de 64 bytes)
-[[nodiscard]] constexpr std::array<uint8_t, 64> encode_write_amp_cal_chunk_1(
-    std::span<const uint8_t, 63> chunk_data
+[[nodiscard]] constexpr std::array<uint8_t, USB_BULK_PACKET_BYTES> encode_write_amp_cal_chunk_1(
+    std::span<const uint8_t, detail::AMPLITUDE_FULL_WRITE_PAYLOAD_BYTES> chunk_data
 ) noexcept {
-    std::array<uint8_t, 64> pkt{};
+    std::array<uint8_t, USB_BULK_PACKET_BYTES> pkt{};
     pkt[0] = static_cast<uint8_t>(CommandOpcode::WriteAmpCalBank1);
-    for (size_t i = 0; i < 63; ++i) {
+    for (size_t i = 0; i < chunk_data.size(); ++i) {
         pkt[1 + i] = chunk_data[i];
     }
     return pkt;
 }
 
 // 0xF2 - Grava bloco 2 de amplitude (63 bytes de dados, pacote de 64 bytes)
-[[nodiscard]] constexpr std::array<uint8_t, 64> encode_write_amp_cal_chunk_2(
-    std::span<const uint8_t, 63> chunk_data
+[[nodiscard]] constexpr std::array<uint8_t, USB_BULK_PACKET_BYTES> encode_write_amp_cal_chunk_2(
+    std::span<const uint8_t, detail::AMPLITUDE_FULL_WRITE_PAYLOAD_BYTES> chunk_data
 ) noexcept {
-    std::array<uint8_t, 64> pkt{};
+    std::array<uint8_t, USB_BULK_PACKET_BYTES> pkt{};
     pkt[0] = static_cast<uint8_t>(CommandOpcode::WriteAmpCalBank2);
-    for (size_t i = 0; i < 63; ++i) {
+    for (size_t i = 0; i < chunk_data.size(); ++i) {
         pkt[1 + i] = chunk_data[i];
     }
     return pkt;
 }
 
 // 0xF9 - Grava bloco 3 de amplitude (58 bytes de dados, pacote de 59 bytes)
-[[nodiscard]] constexpr std::array<uint8_t, 59> encode_write_amp_cal_chunk_3(
-    std::span<const uint8_t, 58> chunk_data
+[[nodiscard]] constexpr std::array<uint8_t, 1 + detail::AMPLITUDE_TAIL_WRITE_PAYLOAD_BYTES> encode_write_amp_cal_chunk_3(
+    std::span<const uint8_t, detail::AMPLITUDE_TAIL_WRITE_PAYLOAD_BYTES> chunk_data
 ) noexcept {
-    std::array<uint8_t, 59> pkt{};
+    std::array<uint8_t, 1 + detail::AMPLITUDE_TAIL_WRITE_PAYLOAD_BYTES> pkt{};
     pkt[0] = static_cast<uint8_t>(CommandOpcode::WriteAmpCalBank3);
-    for (size_t i = 0; i < 58; ++i) {
+    for (size_t i = 0; i < chunk_data.size(); ++i) {
         pkt[1 + i] = chunk_data[i];
     }
     return pkt;

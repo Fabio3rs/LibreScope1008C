@@ -54,8 +54,8 @@ public:
 
     // Diagnósticos e propriedades de hardware auditadas no protocolo USB
     struct FactoryCalibration {
-        std::array<uint8_t, 128> offset_bytes{};
-        std::array<uint8_t, 184> amplitude_bytes{};
+        std::array<uint8_t, protocol::ZERO_CALIBRATION_BYTES> offset_bytes{};
+        std::array<uint8_t, protocol::AMPLITUDE_CALIBRATION_BYTES> amplitude_bytes{};
     };
     std::expected<FactoryCalibration, core::DeviceError> read_factory_calibration();
     std::expected<double, core::DeviceError> read_temperature();
@@ -95,7 +95,7 @@ public:
         if (!failure) {
             return std::nullopt;
         }
-        return FailedUsbExchange{static_cast<uint8_t>(failure), (failure & 0x200) != 0};
+        return FailedUsbExchange{static_cast<uint8_t>(failure), (failure & FAILED_EXCHANGE_IN_FLAG) != 0};
     }
 
     // Valid after stop, including failed sessions. Reset on the next start.
@@ -111,6 +111,9 @@ public:
 
 private:
     using Result = std::expected<void, core::DeviceError>;
+    static constexpr int FAILED_EXCHANGE_OUT_FLAG = 0x100;
+    static constexpr int FAILED_EXCHANGE_IN_FLAG = 0x200;
+    static constexpr int DEFAULT_COMMAND_TIMEOUT_MS = 500;
     Result triggered_acquisition_loop(std::stop_token stop_tok, uint64_t first_sequence);
     Result start_continuous(core::AcquisitionMode mode, std::stop_token stop);
     Result continuous_acquisition_loop(core::AcquisitionMode mode, std::stop_token stop, uint64_t first_sequence);
@@ -122,9 +125,9 @@ private:
 
     // Callers hold io_mutex_ through each command/response group.
     std::expected<size_t, core::DeviceError> exchange(std::span<const uint8_t> command,
-        std::span<uint8_t> reply, size_t minimum_size, uint32_t timeout_ms = 500);
+        std::span<uint8_t> reply, size_t minimum_size, uint32_t timeout_ms = DEFAULT_COMMAND_TIMEOUT_MS);
     Result acknowledge(std::span<const uint8_t> command);
-    Result apply_position(const std::array<uint8_t, 9>& position);
+    Result apply_position(const std::array<uint8_t, protocol::HORIZONTAL_TRIGGER_COMMAND_BYTES>& position);
     void watchdog_loop(std::stop_token stop);
     Result keepalive_if_due();
     std::chrono::steady_clock::time_point next_keepalive_;
@@ -142,7 +145,7 @@ private:
     std::unique_ptr<protocol::ITransport> transport_{nullptr};
     const Samples samples_;
     std::atomic<size_t> unpublished_stream_bytes_{0};
-    std::atomic<uint16_t> failed_exchange_{0}; // Opcode plus 0x100 for OUT or 0x200 for IN.
+    std::atomic<uint16_t> failed_exchange_{0}; // Opcode in the low byte, transfer direction in the high byte.
     std::atomic<size_t> cancelled_window_bytes_{0};
     std::atomic<uint16_t> first_nonzero_scan_count_{0};
     std::atomic<uint16_t> last_oversize_scan_count_{0};
@@ -168,19 +171,19 @@ private:
     // Wire state confirmed in the current USB session, protected by io_mutex_.
     struct HardwareConfiguration {
         std::array<uint8_t, 2> count;
-        std::array<uint8_t, 9> mask;
+        std::array<uint8_t, protocol::CHANNEL_SETTINGS_COMMAND_BYTES> mask;
         std::array<uint8_t, 2> rate;
-        std::array<uint8_t, 9> ranges;
+        std::array<uint8_t, protocol::CHANNEL_SETTINGS_COMMAND_BYTES> ranges;
     };
     std::optional<HardwareConfiguration> applied_;
     std::optional<uint16_t> applied_trigger_level_;
     std::optional<std::array<uint8_t, 3>> applied_trigger_info_;
-    std::optional<std::array<uint8_t, 9>> applied_position_;
+    std::optional<std::array<uint8_t, protocol::HORIZONTAL_TRIGGER_COMMAND_BYTES>> applied_position_;
 
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};
     core::AcquisitionMode configuration_mode_{core::AcquisitionMode::Triggered};
     core::TriggerConfig trigger_config_{};
-    std::array<core::ChannelConfig, 8> channels_config_{};
+    std::array<core::ChannelConfig, protocol::ANALOG_INPUT_CHANNELS> channels_config_{};
 
     mutable std::mutex config_mutex_;
     DataCallback data_callback_{nullptr};

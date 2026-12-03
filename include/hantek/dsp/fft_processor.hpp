@@ -48,8 +48,13 @@ enum class FftOutput { MagnitudeAndPhase, MagnitudeOnly };
  */
 class FftProcessor {
 public:
+    static constexpr int MIN_INPUT_SAMPLES = 16;
+    static constexpr int MIN_CONFIGURED_FFT_SAMPLES = 256;
+    static constexpr int MAX_FFT_SAMPLES = 65536;
+    static constexpr int DEFAULT_FFT_SAMPLES = 1024;
+
     [[nodiscard]] static constexpr bool valid_configured_size(int size) noexcept {
-        return size >= 256 && size <= 65536 && (size & (size - 1)) == 0;
+        return size >= MIN_CONFIGURED_FFT_SAMPLES && size <= MAX_FFT_SAMPLES && (size & (size - 1)) == 0;
     }
 
     /**
@@ -70,7 +75,7 @@ public:
         double sample_rate,
         FftWindowType window = FftWindowType::Hanning,
         FftScaleType scale = FftScaleType::Decibels,
-        size_t target_size = 1024,
+        size_t target_size = DEFAULT_FFT_SAMPLES,
         size_t start_offset = 0,
         size_t count = 0,
         FftOutput output = FftOutput::MagnitudeAndPhase

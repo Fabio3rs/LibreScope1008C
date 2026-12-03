@@ -1,4 +1,5 @@
 #include "ui/waveform_view.hpp"
+#include "hantek/presentation/waveform_grid.hpp"
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPolygonF>
@@ -7,8 +8,20 @@
 
 namespace hantek::ui {
 
+namespace {
+
+constexpr int SIDE_MARKER_HALF_HEIGHT_PX = 5;
+constexpr int SIDE_MARKER_BODY_WIDTH_PX = 8;
+constexpr int SIDE_MARKER_TIP_DEPTH_PX = 12;
+
+} // namespace
+
+using presentation::WAVEFORM_HORIZONTAL_DIVISIONS;
+using presentation::WAVEFORM_VERTICAL_DIVISIONS;
+using presentation::WAVEFORM_CENTER_FRACTION;
+
 QColor WaveformView::get_channel_color(size_t channel_idx) {
-    static const std::array<QColor, 8> colors = {
+    static const std::array<QColor, core::SampleBatch::CHANNEL_SLOTS> colors = {
         QColor(0xFF, 0xE6, 0x00), // CH1: Amarelo
         QColor(0x00, 0xE5, 0xFF), // CH2: Ciano
         QColor(0xFF, 0x00, 0x7F), // CH3: Magenta
@@ -18,16 +31,18 @@ QColor WaveformView::get_channel_color(size_t channel_idx) {
         QColor(0xD5, 0x00, 0xF9), // CH7: Violeta
         QColor(0xEC, 0xEF, 0xF1)  // CH8: Prata / Branco
     };
-    return colors[channel_idx % 8];
+    return colors[channel_idx % colors.size()];
 }
 
 WaveformView::WaveformView(QWidget* parent)
     : QWidget(parent)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
-    setMinimumSize(400, 250);
+    constexpr int MINIMUM_VIEW_WIDTH_PX = 400;
+    constexpr int MINIMUM_VIEW_HEIGHT_PX = 250;
+    setMinimumSize(MINIMUM_VIEW_WIDTH_PX, MINIMUM_VIEW_HEIGHT_PX);
 
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < channels_.size(); ++i) {
         channels_[i].color = get_channel_color(i);
         channels_[i].volt_div = 1.0;
         channels_[i].offset_volts = 0.0;
@@ -36,7 +51,7 @@ WaveformView::WaveformView(QWidget* parent)
 }
 
 void WaveformView::set_channel_data(size_t channel_idx, std::span<const float> samples) {
-    if (channel_idx >= 8) {
+    if (channel_idx >= channels_.size()) {
         return;
     }
     channels_[channel_idx].samples.assign(samples.begin(), samples.end());
@@ -44,7 +59,7 @@ void WaveformView::set_channel_data(size_t channel_idx, std::span<const float> s
 }
 
 void WaveformView::set_channel_visible(size_t channel_idx, bool visible) {
-    if (channel_idx >= 8) {
+    if (channel_idx >= channels_.size()) {
         return;
     }
     channels_[channel_idx].visible = visible;
@@ -52,7 +67,7 @@ void WaveformView::set_channel_visible(size_t channel_idx, bool visible) {
 }
 
 void WaveformView::set_channel_volt_div(size_t channel_idx, double volt_div) {
-    if (channel_idx >= 8 || volt_div <= 0.0) {
+    if (channel_idx >= channels_.size() || volt_div <= 0.0) {
         return;
     }
     channels_[channel_idx].volt_div = volt_div;
@@ -60,7 +75,7 @@ void WaveformView::set_channel_volt_div(size_t channel_idx, double volt_div) {
 }
 
 void WaveformView::set_channel_offset(size_t channel_idx, double offset_volts) {
-    if (channel_idx >= 8) {
+    if (channel_idx >= channels_.size()) {
         return;
     }
     channels_[channel_idx].offset_volts = offset_volts;
@@ -98,16 +113,16 @@ void WaveformView::paintEvent(QPaintEvent* /*event*/) {
 void WaveformView::draw_grid(QPainter& painter) {
     const int w = width();
     const int h = height();
-    const double dx = static_cast<double>(w) / kHorizontalDivs;
-    const double dy = static_cast<double>(h) / kVerticalDivs;
+    const double dx = static_cast<double>(w) / WAVEFORM_HORIZONTAL_DIVISIONS;
+    const double dy = static_cast<double>(h) / WAVEFORM_VERTICAL_DIVISIONS;
 
     // Linhas secundárias da grade
     painter.setPen(QPen(QColor(0x1E, 0x27, 0x33), 1, Qt::DotLine));
-    for (int i = 1; i < kHorizontalDivs; ++i) {
+    for (int i = 1; i < WAVEFORM_HORIZONTAL_DIVISIONS; ++i) {
         int x = static_cast<int>(i * dx);
         painter.drawLine(x, 0, x, h);
     }
-    for (int j = 1; j < kVerticalDivs; ++j) {
+    for (int j = 1; j < WAVEFORM_VERTICAL_DIVISIONS; ++j) {
         int y = static_cast<int>(j * dy);
         painter.drawLine(0, y, w, y);
     }
@@ -121,12 +136,13 @@ void WaveformView::draw_grid(QPainter& painter) {
 
     // Marcações (ticks) nos eixos principais
     painter.setPen(QPen(QColor(0x54, 0x6E, 0x7A), 1));
-    for (int i = 0; i <= kHorizontalDivs * 5; ++i) {
-        int x = static_cast<int>(i * (dx / 5.0));
+    constexpr int TICK_INTERVALS_PER_DIVISION = 5;
+    for (int i = 0; i <= WAVEFORM_HORIZONTAL_DIVISIONS * TICK_INTERVALS_PER_DIVISION; ++i) {
+        int x = static_cast<int>(i * (dx / static_cast<double>(TICK_INTERVALS_PER_DIVISION)));
         painter.drawLine(x, mid_y - 2, x, mid_y + 2);
     }
-    for (int j = 0; j <= kVerticalDivs * 5; ++j) {
-        int y = static_cast<int>(j * (dy / 5.0));
+    for (int j = 0; j <= WAVEFORM_VERTICAL_DIVISIONS * TICK_INTERVALS_PER_DIVISION; ++j) {
+        int y = static_cast<int>(j * (dy / static_cast<double>(TICK_INTERVALS_PER_DIVISION)));
         painter.drawLine(mid_x - 2, y, mid_x + 2, y);
     }
 
@@ -137,10 +153,11 @@ void WaveformView::draw_grid(QPainter& painter) {
 
 void WaveformView::draw_ground_markers(QPainter& painter) {
     const int h = height();
-    const double dy = static_cast<double>(h) / kVerticalDivs;
-    const double center_y = h * 0.5;
+    const double dy = static_cast<double>(h) / WAVEFORM_VERTICAL_DIVISIONS;
+    const double center_y = h * WAVEFORM_CENTER_FRACTION;
+    constexpr int CHANNEL_MARKER_FONT_POINTS = 6;
 
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < channels_.size(); ++ch) {
         if (!channels_[ch].visible) {
             continue;
         }
@@ -151,11 +168,11 @@ void WaveformView::draw_ground_markers(QPainter& painter) {
 
         // Desenha marcador tipo pentágono na borda esquerda
         QPolygonF pentagon;
-        pentagon << QPointF(0, y - 5)
-                 << QPointF(8, y - 5)
-                 << QPointF(12, y)
-                 << QPointF(8, y + 5)
-                 << QPointF(0, y + 5);
+        pentagon << QPointF(0, y - SIDE_MARKER_HALF_HEIGHT_PX)
+                 << QPointF(SIDE_MARKER_BODY_WIDTH_PX, y - SIDE_MARKER_HALF_HEIGHT_PX)
+                 << QPointF(SIDE_MARKER_TIP_DEPTH_PX, y)
+                 << QPointF(SIDE_MARKER_BODY_WIDTH_PX, y + SIDE_MARKER_HALF_HEIGHT_PX)
+                 << QPointF(0, y + SIDE_MARKER_HALF_HEIGHT_PX);
 
         painter.setBrush(channels_[ch].color);
         painter.setPen(Qt::NoPen);
@@ -163,8 +180,10 @@ void WaveformView::draw_ground_markers(QPainter& painter) {
 
         // Identificador numérico do canal
         painter.setPen(QColor(0x00, 0x00, 0x00));
-        painter.setFont(QFont("Arial", 6, QFont::Bold));
-        painter.drawText(QRectF(1, y - 5, 8, 10), Qt::AlignCenter, QString::number(ch + 1));
+        painter.setFont(QFont("Arial", CHANNEL_MARKER_FONT_POINTS, QFont::Bold));
+        painter.drawText(QRectF(1, y - SIDE_MARKER_HALF_HEIGHT_PX,
+                                SIDE_MARKER_BODY_WIDTH_PX, SIDE_MARKER_HALF_HEIGHT_PX * 2),
+                         Qt::AlignCenter, QString::number(ch + 1));
     }
 }
 
@@ -175,10 +194,12 @@ void WaveformView::draw_waveforms(QPainter& painter) {
     }
     const auto pixel_width = static_cast<size_t>(w);
     const int h = height();
-    const double dy_per_div = static_cast<double>(h) / kVerticalDivs;
-    const double center_y = h * 0.5;
+    const double dy_per_div = static_cast<double>(h) / WAVEFORM_VERTICAL_DIVISIONS;
+    const double center_y = h * WAVEFORM_CENTER_FRACTION;
 
-    for (size_t ch = 0; ch < 8; ++ch) {
+    constexpr double TRACE_CLIPPING_MARGIN_PX = 20.0;
+    constexpr double TRACE_WIDTH_PX = 1.5;
+    for (size_t ch = 0; ch < channels_.size(); ++ch) {
         const auto& c = channels_[ch];
         if (!c.visible || c.samples.empty()) {
             continue;
@@ -205,17 +226,17 @@ void WaveformView::draw_waveforms(QPainter& painter) {
             double y = center_y - ((v - offset) / volt_div) * dy_per_div;
 
             // Restringe aos limites visíveis da janela com margem
-            if (y < -20.0) {
-                y = -20.0;
+            if (y < -TRACE_CLIPPING_MARGIN_PX) {
+                y = -TRACE_CLIPPING_MARGIN_PX;
             }
-            if (y > h + 20.0) {
-                y = h + 20.0;
+            if (y > h + TRACE_CLIPPING_MARGIN_PX) {
+                y = h + TRACE_CLIPPING_MARGIN_PX;
             }
 
             poly.append(QPointF(x, y));
         }
 
-        painter.setPen(QPen(c.color, 1.5));
+        painter.setPen(QPen(c.color, TRACE_WIDTH_PX));
         painter.setBrush(Qt::NoBrush);
         painter.drawPolyline(poly);
     }
@@ -224,25 +245,26 @@ void WaveformView::draw_waveforms(QPainter& painter) {
 void WaveformView::draw_trigger_line(QPainter& painter) {
     const int w = width();
     const int h = height();
-    const double dy_per_div = static_cast<double>(h) / kVerticalDivs;
-    const double center_y = h * 0.5;
+    const double dy_per_div = static_cast<double>(h) / WAVEFORM_VERTICAL_DIVISIONS;
+    const double center_y = h * WAVEFORM_CENTER_FRACTION;
 
     // Assume canal 1 como referência padrão para a escala de trigger
     double volt_div = channels_[0].volt_div;
     double y = center_y - (trigger_level_ / volt_div) * dy_per_div;
 
-    painter.setPen(QPen(QColor(0xFF, 0x57, 0x22), 1, Qt::DashLine));
+    constexpr QColor TRIGGER_COLOR{0xFF, 0x57, 0x22};
+    painter.setPen(QPen(TRIGGER_COLOR, 1, Qt::DashLine));
     painter.drawLine(0, static_cast<int>(y), w, static_cast<int>(y));
 
     // Marcador 'T' na lateral direita
-    painter.setBrush(QColor(0xFF, 0x57, 0x22));
+    painter.setBrush(TRIGGER_COLOR);
     painter.setPen(Qt::NoPen);
     QPolygonF t_marker;
-    t_marker << QPointF(w, y - 5)
-             << QPointF(w - 8, y - 5)
-             << QPointF(w - 12, y)
-             << QPointF(w - 8, y + 5)
-             << QPointF(w, y + 5);
+    t_marker << QPointF(w, y - SIDE_MARKER_HALF_HEIGHT_PX)
+             << QPointF(w - SIDE_MARKER_BODY_WIDTH_PX, y - SIDE_MARKER_HALF_HEIGHT_PX)
+             << QPointF(w - SIDE_MARKER_TIP_DEPTH_PX, y)
+             << QPointF(w - SIDE_MARKER_BODY_WIDTH_PX, y + SIDE_MARKER_HALF_HEIGHT_PX)
+             << QPointF(w, y + SIDE_MARKER_HALF_HEIGHT_PX);
     painter.drawPolygon(t_marker);
 }
 

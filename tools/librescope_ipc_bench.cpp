@@ -15,6 +15,7 @@
 #include "hantek/service/ipc_limits.hpp"
 #include "hantek/service/socket_name.hpp"
 #include "bench_ipc_client.hpp"
+#include "benchmark_units.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -60,14 +61,14 @@ ProcessUsage process_usage(qint64 pid) {
     FILETIME created, exited, kernel, user;
     if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
         const auto ticks = [](FILETIME t) {
-            return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
+            return (static_cast<unsigned long long>(t.dwHighDateTime) << bench::FILETIME_HIGH_WORD_BITS) |
+                t.dwLowDateTime;
         };
-        usage.cpu_seconds = static_cast<double>(ticks(kernel) + ticks(user)) / 1e7;
+        usage.cpu_seconds = static_cast<double>(ticks(kernel) + ticks(user)) / bench::FILETIME_TICKS_PER_SECOND;
     }
     PROCESS_MEMORY_COUNTERS memory{};
     if (GetProcessMemoryInfo(process, &memory, sizeof(memory))) {
-        usage.peak_rss_mib =
-            static_cast<double>(memory.PeakWorkingSetSize) / (1024.0 * 1024.0);
+        usage.peak_rss_mib = static_cast<double>(memory.PeakWorkingSetSize) / bench::BYTES_PER_MIB;
     }
     if (pid) {
         CloseHandle(process);
@@ -102,9 +103,12 @@ double percentile(std::vector<double> values, double fraction) {
 }
 
 void print_latency(const char* name, const std::vector<double>& ms) {
+    constexpr double P50_FRACTION = 0.50;
+    constexpr double P95_FRACTION = 0.95;
+    constexpr double P99_FRACTION = 0.99;
     std::printf("%-26s n=%zu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms\n", name,
-                ms.size(), percentile(ms, 0.5), percentile(ms, 0.95),
-                percentile(ms, 0.99),
+                ms.size(), percentile(ms, P50_FRACTION), percentile(ms, P95_FRACTION),
+                percentile(ms, P99_FRACTION),
                 ms.empty() ? 0.0 : *std::ranges::max_element(ms));
 }
 
@@ -118,8 +122,11 @@ int main(int argc, char** argv) {
         return 2;
     }
     bench::Load load;
-    double seconds = 10;
-    int interval_ms = 50;
+    constexpr int DEFAULT_BENCHMARK_DURATION_SECONDS = 10;
+    constexpr int DEFAULT_POLL_INTERVAL_MS = 50;
+    constexpr double MILLISECONDS_PER_SECOND = 1000.0;
+    double seconds = DEFAULT_BENCHMARK_DURATION_SECONDS;
+    int interval_ms = DEFAULT_POLL_INTERVAL_MS;
     int push_hz = 0;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -143,15 +150,16 @@ int main(int argc, char** argv) {
         } else if (arg == "--fft-points") {
             load.analysis_points = static_cast<int>(next());
         } else if (arg == "--push") {
+            constexpr int DEFAULT_PUSH_FREQUENCY_HZ = 20;
             push_hz = (i + 1 < argc && argv[i + 1][0] != '-')
                           ? static_cast<int>(next())
-                          : 20;
+                          : DEFAULT_PUSH_FREQUENCY_HZ;
         } else {
             std::cerr << "unknown argument " << arg << '\n';
             return 2;
         }
     }
-    if (load.channels < 1 || load.channels > 8) {
+    if (load.channels < 1 || load.channels > hantek::service::api::ANALOG_CHANNEL_SLOTS) {
         return 2;
     }
 
@@ -168,14 +176,17 @@ int main(int argc, char** argv) {
     daemon.setProcessChannelMode(QProcess::ForwardedErrorChannel);
     daemon.setStandardOutputFile(QProcess::nullDevice());
     daemon.start(QString::fromLocal8Bit(argv[1]), {"--serve", name, directory.path()});
-    if (!daemon.waitForStarted(5000)) { std::cerr << "daemon start failed\n"; return 1; }
+    constexpr int DAEMON_START_TIMEOUT_MS = 5000;
+    if (!daemon.waitForStarted(DAEMON_START_TIMEOUT_MS)) { std::cerr << "daemon start failed\n"; return 1; }
 
     const auto endpoint = hantek::service::socket_name(name);
     bench::Client stream;
     QElapsedTimer wait;
     wait.start();
-    while (!stream.connect(endpoint) && wait.elapsed() < 5000) {
-        QThread::msleep(20);
+    constexpr int STREAM_CONNECT_TIMEOUT_MS = 5000;
+    constexpr int STREAM_CONNECT_RETRY_INTERVAL_MS = 20;
+    while (!stream.connect(endpoint) && wait.elapsed() < STREAM_CONNECT_TIMEOUT_MS) {
+        QThread::msleep(STREAM_CONNECT_RETRY_INTERVAL_MS);
     }
     if (!stream.connected()) { std::cerr << "connect failed\n"; return 1; }
 
@@ -184,7 +195,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     // Let the acquisition fill the preview and history before measuring.
-    QThread::msleep(500);
+    constexpr int PREVIEW_AND_HISTORY_WARMUP_MS = 500;
+    QThread::msleep(PREVIEW_AND_HISTORY_WARMUP_MS);
 
     std::atomic_bool running{true};
     std::vector<double> control_ms;
@@ -200,7 +212,8 @@ int main(int argc, char** argv) {
                 break;
             }
             control_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            constexpr auto STATUS_PROBE_INTERVAL = std::chrono::milliseconds(100);
+            std::this_thread::sleep_for(STATUS_PROBE_INTERVAL);
         }
         control.close();
     });
@@ -221,12 +234,13 @@ int main(int argc, char** argv) {
             bytes += result.bytes;
             if (result.fresh) { ++new_frames; samples += result.samples; }
         });
-        while (clock.elapsed() < seconds * 1000.0 && stream.connected()) {
-            stream.pump(50);
+        constexpr int PUSH_PUMP_WAIT_MS = 50;
+        while (clock.elapsed() < seconds * MILLISECONDS_PER_SECOND && stream.connected()) {
+            stream.pump(PUSH_PUMP_WAIT_MS);
         }
         interval_ms = 0;
     }
-    while (push_hz == 0 && clock.elapsed() < seconds * 1000.0) {
+    while (push_hz == 0 && clock.elapsed() < seconds * MILLISECONDS_PER_SECOND) {
         bench::FrameResult result;
         const auto begin = std::chrono::steady_clock::now();
         if (!stream.frame(load, result)) { std::cerr << "frame failed: " << stream.last_error() << '\n'; break; }
@@ -240,7 +254,7 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_until(deadline);
         }
     }
-    const double elapsed = clock.elapsed() / 1000.0;
+    const double elapsed = clock.elapsed() / MILLISECONDS_PER_SECOND;
     const auto daemon_after = process_usage(daemon.processId());
     const auto client_after = process_usage(0);
     running = false;
@@ -261,14 +275,15 @@ int main(int argc, char** argv) {
     print_latency("status during stream", control_ms);
     std::printf("frames=%zu fresh=%zu fresh_per_s=%.1f bytes_per_frame=%.0f MiB_per_s=%.3f samples_per_fresh=%.0f\n",
                 frames, new_frames, new_frames / elapsed, frames ? double(bytes) / frames : 0.0,
-                bytes / elapsed / (1024.0 * 1024.0), new_frames ? double(samples) / new_frames : 0.0);
+                bytes / elapsed / bench::BYTES_PER_MIB, new_frames ? double(samples) / new_frames : 0.0);
     std::printf("daemon_cpu_percent=%.1f client_cpu_percent=%.1f daemon_peak_rss_mib=%.1f client_peak_rss_mib=%.1f\n",
                 100.0 * (daemon_after.cpu_seconds - daemon_before.cpu_seconds) / elapsed,
                 100.0 * (client_after.cpu_seconds - client_before.cpu_seconds) / elapsed,
                 daemon_after.peak_rss_mib, client_after.peak_rss_mib);
     stream.close();
     daemon.terminate();
-    if (!daemon.waitForFinished(3000)) {
+    constexpr int DAEMON_EXIT_TIMEOUT_MS = 3000;
+    if (!daemon.waitForFinished(DAEMON_EXIT_TIMEOUT_MS)) {
         daemon.kill();
     }
     return 0;

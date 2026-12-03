@@ -5,7 +5,7 @@
 #include <vector>
 #include <array>
 #include <span>
-#include "hantek/core/types.hpp"
+#include "hantek/core/samples.hpp"
 
 namespace hantek::ui {
 
@@ -63,13 +63,11 @@ private:
         QColor color;
     };
 
-    std::array<ChannelVisual, 8> channels_;
+    std::array<ChannelVisual, core::SampleBatch::CHANNEL_SLOTS> channels_;
     double trigger_level_{0.0};
     bool show_trigger_line_{false};
 
     // 8 divisões verticais, 10 horizontais
-    static constexpr int kVerticalDivs = 8;
-    static constexpr int kHorizontalDivs = 10;
 };
 
 } // namespace hantek::ui

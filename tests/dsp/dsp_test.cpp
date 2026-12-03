@@ -13,13 +13,16 @@ using namespace hantek;
 using namespace hantek::dsp;
 
 TEST(DspTest, DutyCycleMeasurement50Percent) {
+    constexpr int PULSE_CYCLES = 3;
+    constexpr int HIGH_SAMPLES = 50;
+    constexpr int LOW_SAMPLES = 50;
     std::vector<float> samples;
-    samples.reserve(300);
-    for (int cycle = 0; cycle < 3; ++cycle) {
-        for (int i = 0; i < 50; ++i) {
+    samples.reserve(PULSE_CYCLES * (HIGH_SAMPLES + LOW_SAMPLES));
+    for (int cycle = 0; cycle < PULSE_CYCLES; ++cycle) {
+        for (int i = 0; i < HIGH_SAMPLES; ++i) {
             samples.push_back(5.0F);
         }
-        for (int i = 0; i < 50; ++i) {
+        for (int i = 0; i < LOW_SAMPLES; ++i) {
             samples.push_back(0.0F);
         }
     }
@@ -31,12 +34,15 @@ TEST(DspTest, DutyCycleMeasurement50Percent) {
 }
 
 TEST(DspTest, DutyCycleMeasurement60Percent) {
+    constexpr int PULSE_CYCLES = 3;
+    constexpr int HIGH_SAMPLES = 60;
+    constexpr int LOW_SAMPLES = 40;
     std::vector<float> samples;
-    for (int cycle = 0; cycle < 3; ++cycle) {
-        for (int i = 0; i < 60; ++i) {
+    for (int cycle = 0; cycle < PULSE_CYCLES; ++cycle) {
+        for (int i = 0; i < HIGH_SAMPLES; ++i) {
             samples.push_back(5.0F);
         }
-        for (int i = 0; i < 40; ++i) {
+        for (int i = 0; i < LOW_SAMPLES; ++i) {
             samples.push_back(0.0F);
         }
     }
@@ -47,13 +53,16 @@ TEST(DspTest, DutyCycleMeasurement60Percent) {
 }
 
 TEST(DspTest, PulseWidth25Percent) {
+    constexpr int PULSE_CYCLES = 3;
+    constexpr int HIGH_SAMPLES = 25;
+    constexpr int LOW_SAMPLES = 75;
     std::vector<float> samples;
-    samples.reserve(300);
-    for (int cycle = 0; cycle < 3; ++cycle) {
-        for (int i = 0; i < 25; ++i) {
+    samples.reserve(PULSE_CYCLES * (HIGH_SAMPLES + LOW_SAMPLES));
+    for (int cycle = 0; cycle < PULSE_CYCLES; ++cycle) {
+        for (int i = 0; i < HIGH_SAMPLES; ++i) {
             samples.push_back(12.0F);
         }
-        for (int i = 0; i < 75; ++i) {
+        for (int i = 0; i < LOW_SAMPLES; ++i) {
             samples.push_back(0.0F);
         }
     }
@@ -64,11 +73,12 @@ TEST(DspTest, PulseWidth25Percent) {
 }
 
 TEST(DspTest, PulseDoesNotCrossInvalidSamples) {
+    constexpr double SAMPLE_RATE_HZ = 1000.0;
     const auto gap = std::numeric_limits<float>::quiet_NaN();
     std::vector<float> samples{0, 0, 1, 1, gap, 1, 0, 0, 1, 1};
-    EXPECT_FALSE(SignalProcessor::measure_pulse(samples, 1000.0));
+    EXPECT_FALSE(SignalProcessor::measure_pulse(samples, SAMPLE_RATE_HZ));
     samples.insert(samples.end(), {0, 0, 1});
-    const auto measured = SignalProcessor::measure_pulse(samples, 1000.0);
+    const auto measured = SignalProcessor::measure_pulse(samples, SAMPLE_RATE_HZ);
     ASSERT_TRUE(measured.has_value());
     EXPECT_NEAR(measured->period_sec, 0.004, 1e-8);
     EXPECT_NEAR(measured->duty_cycle_percent, 50.0, 1e-6);
@@ -215,17 +225,22 @@ TEST(DspTest, FftNyquistBinScaling) {
 }
 
 TEST(DspTest, BatchFrequencyPartialPeriods) {
+    constexpr int CAPTURE_SAMPLES = 348;
+    constexpr int PERIOD_SAMPLES = 100;
+    constexpr int HIGH_SAMPLES = 50;
+    constexpr float HIGH_V = 1.8F;
+    constexpr float LOW_V = -0.2F;
     core::SampleBatch batch{};
     batch.sample_rate_hz = 100000;
     for (size_t phase : {0, 25, 73}) {
         auto& samples = batch.channels[0];
         samples.clear();
-        for (size_t i = 0; i < 348; ++i) {
-            samples.push_back((i + phase) % 100 < 50 ? 1.8F : -0.2F);
+        for (size_t i = 0; i < CAPTURE_SAMPLES; ++i) {
+            samples.push_back((i + phase) % PERIOD_SAMPLES < HIGH_SAMPLES ? HIGH_V : LOW_V);
         }
         EXPECT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 1000.0, 0.01);
     }
-    batch.channels[0] = {-0.2F, 1.8F, 1.8F, -0.2F};
+    batch.channels[0] = {LOW_V, HIGH_V, HIGH_V, LOW_V};
     EXPECT_EQ(batch.calculate_statistics(0).estimated_freq_hz, 0.0);
     batch.channels[0] = {1, 0, 0, 0, 1, 0, 0};
     EXPECT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 25000.0, 0.01);

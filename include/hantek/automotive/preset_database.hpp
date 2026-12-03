@@ -5,6 +5,7 @@
 #include <vector>
 #include <optional>
 #include <cstdint>
+#include <limits>
 #include "hantek/core/types.hpp"
 #include "hantek/calibration/probe_profile.hpp"
 
@@ -70,7 +71,8 @@ struct AutomotivePreset {
 
     [[nodiscard]] uint8_t channel_mask() const noexcept {
         uint8_t mask = 0;
-        for (size_t i = 0; i < channel_configs.size() && i < 8; ++i) {
+        constexpr int CHANNEL_MASK_BITS = std::numeric_limits<decltype(mask)>::digits;
+        for (size_t i = 0; i < channel_configs.size() && i < CHANNEL_MASK_BITS; ++i) {
             if (channel_configs[i].enabled) {
                 mask |= static_cast<uint8_t>(1 << i);
             }

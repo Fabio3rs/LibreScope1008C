@@ -20,17 +20,19 @@
 
 namespace hantek::presentation {
 
+using ReplayChannelStatistics = std::array<core::ChannelStatistics, core::SampleBatch::CHANNEL_SLOTS>;
+
 // The intact block before a gap, kept so the viewer can step back to it.
 struct ReplayNeighbor {
     core::SampleBatch batch;
-    std::array<core::ChannelStatistics, 8> stats{};
+    ReplayChannelStatistics stats{};
     QString position;
     bool showing_before{};
 };
 
 struct ReplayFrame {
     std::expected<core::SampleBatch, recording::ReadError> batch{std::unexpected(recording::ReadError::EndOfFile)};
-    std::array<core::ChannelStatistics, 8> stats{};
+    ReplayChannelStatistics stats{};
     std::optional<ReplayNeighbor> previous;
     QString gap;
     QString error;
@@ -39,7 +41,7 @@ struct ReplayFrame {
 };
 
 // Marks the batch as replay, converts raw ADC words and computes statistics.
-void prepare_replay_batch(core::SampleBatch& batch, std::array<core::ChannelStatistics, 8>& stats);
+void prepare_replay_batch(core::SampleBatch& batch, ReplayChannelStatistics& stats);
 
 // Reads the frame at `block` of an indexed session, or the next frame of a
 // sequential reader when `index` is null. Blocking; cancelled by `stop`.

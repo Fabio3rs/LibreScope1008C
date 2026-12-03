@@ -1,4 +1,5 @@
 #include "benchmarks/compression/reversible_filters.hpp"
+#include "hantek/core/samples.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -6,6 +7,11 @@
 namespace hantek::experimental {
 
 namespace {
+
+constexpr int RAW16_BIT_PLANES = 16;
+constexpr int FLOAT32_BIT_PLANES = 32;
+constexpr int SAMPLES_PER_PLANE_BYTE = 8;
+constexpr int PLANE_BYTE_ROUNDING_SAMPLES = SAMPLES_PER_PLANE_BYTE - 1;
 
 constexpr uint16_t zigzag_encode_i32_to_u16(int32_t d) noexcept {
     return static_cast<uint16_t>(d >= 0 ? (d * 2) : ((-d) * 2 - 1));
@@ -94,13 +100,13 @@ bool byte_unshuffle_u16(std::span<const uint8_t> in, size_t n, std::vector<uint1
 
 void bit_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
     const size_t n = in.size();
-    const size_t plane_bytes = (n + 7) / 8;
-    out.assign(16 * plane_bytes, 0);
+    const size_t plane_bytes = (n + PLANE_BYTE_ROUNDING_SAMPLES) / SAMPLES_PER_PLANE_BYTE;
+    out.assign(RAW16_BIT_PLANES * plane_bytes, 0);
     for (size_t i = 0; i < n; ++i) {
         const uint16_t v = in[i];
         const size_t byte_idx = i >> 3;
         const uint8_t bit_mask = static_cast<uint8_t>(1U << (i & 7U));
-        for (size_t b = 0; b < 16; ++b) {
+        for (size_t b = 0; b < RAW16_BIT_PLANES; ++b) {
             if (v & (uint16_t{1} << b)) {
                 out[b * plane_bytes + byte_idx] |= bit_mask;
             }
@@ -109,12 +115,12 @@ void bit_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
 }
 
 bool bit_unshuffle_u16(std::span<const uint8_t> in, size_t n, std::vector<uint16_t>& out) {
-    const size_t plane_bytes = (n + 7) / 8;
-    if (in.size() != 16 * plane_bytes) {
+    const size_t plane_bytes = (n + PLANE_BYTE_ROUNDING_SAMPLES) / SAMPLES_PER_PLANE_BYTE;
+    if (in.size() != RAW16_BIT_PLANES * plane_bytes) {
         return false;
     }
     out.assign(n, 0);
-    for (size_t b = 0; b < 16; ++b) {
+    for (size_t b = 0; b < RAW16_BIT_PLANES; ++b) {
         const uint8_t* plane = in.data() + b * plane_bytes;
         const uint16_t val_bit = static_cast<uint16_t>(1U << b);
         for (size_t i = 0; i < n; ++i) {
@@ -162,13 +168,13 @@ bool byte_unshuffle_u32(std::span<const uint8_t> in, size_t n, std::vector<uint3
 
 void bit_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
     const size_t n = in.size();
-    const size_t plane_bytes = (n + 7) / 8;
-    out.assign(32 * plane_bytes, 0);
+    const size_t plane_bytes = (n + PLANE_BYTE_ROUNDING_SAMPLES) / SAMPLES_PER_PLANE_BYTE;
+    out.assign(FLOAT32_BIT_PLANES * plane_bytes, 0);
     for (size_t i = 0; i < n; ++i) {
         const uint32_t v = in[i];
         const size_t byte_idx = i >> 3;
         const uint8_t bit_mask = static_cast<uint8_t>(1U << (i & 7U));
-        for (size_t b = 0; b < 32; ++b) {
+        for (size_t b = 0; b < FLOAT32_BIT_PLANES; ++b) {
             if (v & (uint32_t{1} << b)) {
                 out[b * plane_bytes + byte_idx] |= bit_mask;
             }
@@ -177,12 +183,12 @@ void bit_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
 }
 
 bool bit_unshuffle_u32(std::span<const uint8_t> in, size_t n, std::vector<uint32_t>& out) {
-    const size_t plane_bytes = (n + 7) / 8;
-    if (in.size() != 32 * plane_bytes) {
+    const size_t plane_bytes = (n + PLANE_BYTE_ROUNDING_SAMPLES) / SAMPLES_PER_PLANE_BYTE;
+    if (in.size() != FLOAT32_BIT_PLANES * plane_bytes) {
         return false;
     }
     out.assign(n, 0);
-    for (size_t b = 0; b < 32; ++b) {
+    for (size_t b = 0; b < FLOAT32_BIT_PLANES; ++b) {
         const uint8_t* plane = in.data() + b * plane_bytes;
         const uint32_t val_bit = uint32_t{1} << b;
         for (size_t i = 0; i < n; ++i) {
@@ -315,7 +321,7 @@ size_t raw_filtered_byte_size(RawFilter filter, size_t total_samples) noexcept {
         return (total_samples * 3 + 1) / 2;
     case RawFilter::BitShuffle:
     case RawFilter::Delta1BitShuffle:
-        return 16 * ((total_samples + 7) / 8);
+        return RAW16_BIT_PLANES * ((total_samples + PLANE_BYTE_ROUNDING_SAMPLES) / SAMPLES_PER_PLANE_BYTE);
     default:
         return total_samples * 2;
     }
@@ -325,7 +331,7 @@ size_t float_filtered_byte_size(FloatFilter filter, size_t total_samples) noexce
     switch (filter) {
     case FloatFilter::BitShuffle:
     case FloatFilter::XorBitShuffle:
-        return 32 * ((total_samples + 7) / 8);
+        return FLOAT32_BIT_PLANES * ((total_samples + PLANE_BYTE_ROUNDING_SAMPLES) / SAMPLES_PER_PLANE_BYTE);
     default:
         return total_samples * 4;
     }
@@ -342,8 +348,9 @@ bool encode_raw16_planar(
         return false;
     }
     if (filter == RawFilter::Pack12 || filter == RawFilter::Delta1Mod12Pack12) {
-        if (std::ranges::any_of(planar_samples,
-                                [](uint16_t v) { return v > 4095U; })) {
+        if (std::ranges::any_of(planar_samples, [](uint16_t v) {
+                return v > static_cast<unsigned>(core::MAX_RAW_ADC_CODE);
+            })) {
             return false;
         }
     }

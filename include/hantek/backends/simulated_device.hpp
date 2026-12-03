@@ -21,9 +21,11 @@ enum class SyntheticWaveform {
 };
 
 struct SyntheticChannelParams {
+    static constexpr float DEFAULT_AMPLITUDE_V = 5.0F;
+
     SyntheticWaveform waveform{SyntheticWaveform::Sine};
     float frequency_hz{100.0F};
-    float amplitude_volts{5.0F};
+    float amplitude_volts{DEFAULT_AMPLITUDE_V};
     float offset_volts{0.0F};
     float phase_rad{0.0F};
 };
@@ -66,6 +68,8 @@ public:
     void use_synthetic_mode(bool enable) noexcept { synthetic_mode_ = enable; }
 
 private:
+    static constexpr uint32_t DEFAULT_GENERATOR_PERIOD_US = 50;
+
     void acquisition_loop(std::stop_token stop_tok);
     void emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size, double sample_rate);
     size_t emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size, double sample_rate);
@@ -74,7 +78,7 @@ private:
     std::atomic<bool> acquiring_{false};
     std::atomic<bool> generator_running_{false};
     std::atomic<bool> generator_configured_{false};
-    uint32_t generator_period_us_{50};
+    uint32_t generator_period_us_{DEFAULT_GENERATOR_PERIOD_US};
     std::vector<uint8_t> generator_pattern_{};
     std::atomic<bool> loop_playback_{true};
     std::atomic<bool> synthetic_mode_{true};
@@ -83,8 +87,8 @@ private:
     core::AcquisitionMode mode_{core::AcquisitionMode::Triggered};
     std::atomic<core::SampleRateCode> sample_rate_code_{core::SampleRateCode::Rate_200kSa};
     core::TriggerConfig trigger_config_{};
-    std::array<core::ChannelConfig, 8> channels_config_{};
-    std::array<SyntheticChannelParams, 8> synthetic_params_{};
+    std::array<core::ChannelConfig, core::SampleBatch::CHANNEL_SLOTS> channels_config_{};
+    std::array<SyntheticChannelParams, core::SampleBatch::CHANNEL_SLOTS> synthetic_params_{};
 
     core::AmrDocument replay_doc_{};
     size_t replay_cursor_{0};

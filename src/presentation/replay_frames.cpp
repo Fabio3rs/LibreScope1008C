@@ -12,9 +12,9 @@ QString tr(const char* text) {
 }
 } // namespace
 
-void prepare_replay_batch(core::SampleBatch& batch, std::array<core::ChannelStatistics, 8>& stats) {
+void prepare_replay_batch(core::SampleBatch& batch, ReplayChannelStatistics& stats) {
     batch.source = core::SignalSource::RecordingReplay;
-    for (std::size_t ch = 0; ch < 8; ++ch) {
+    for (std::size_t ch = 0; ch < stats.size(); ++ch) {
         if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty()) {
             core::convert_adc_to_physical(batch.raw_channels[ch],
                                           batch.transforms[ch],

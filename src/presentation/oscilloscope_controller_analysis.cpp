@@ -39,7 +39,7 @@ void OscilloscopeController::setup_spectrum() {
     spectrum_.set_source([this](int channel, std::size_t points)
                              -> std::expected<SpectrumEngine::Input, QString> {
         std::scoped_lock lock(data_mutex_);
-        if (channel < 0 || channel >= 8 ||
+        if (channel < 0 || channel >= ANALOG_CHANNEL_COUNT ||
             !latest_batch_.has_voltage_samples(channel)) {
             return std::unexpected(
                 tr("Canal selecionado sem amostras para FFT."));
@@ -49,7 +49,7 @@ void OscilloscopeController::setup_spectrum() {
                 tr("Taxa de amostragem indisponível para FFT."));
         }
         const auto& samples = latest_batch_.channels[channel];
-        if (samples.size() < 16) {
+        if (samples.size() < dsp::FftProcessor::MIN_INPUT_SAMPLES) {
             return std::unexpected(
                 tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.")
                     .arg(samples.size()));
@@ -86,7 +86,7 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
 // The displayed window of a channel, for MATH and X-Y.
 std::optional<ChannelWindow> OscilloscopeController::channel_window(int channel) const {
     std::scoped_lock lock(data_mutex_);
-    if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= 8 ||
+    if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= ANALOG_CHANNEL_COUNT ||
         !latest_batch_.has_voltage_samples(channel)) {
         return std::nullopt;
     }
@@ -121,7 +121,7 @@ void OscilloscopeController::trigger_xy_calculation() { xy_.compute(); }
 // Cursor readouts are computed by CursorEngine from the selected source.
 void OscilloscopeController::setup_cursors() {
     cursors_.set_input([this](int source) -> std::optional<CursorEngine::Input> {
-        if (source >= 0 && source < 8) {
+        if (source >= 0 && source < CursorEngine::MATH_SOURCE_INDEX) {
             std::scoped_lock lock(data_mutex_);
             if (!latest_batch_.has_voltage_samples(source)) {
                 return std::nullopt;
@@ -130,7 +130,7 @@ void OscilloscopeController::setup_cursors() {
             return CursorEngine::Input{latest_batch_.transforms[source].unit, latest_batch_.channels[source],
                                        latest_batch_.sample_rate_hz, time_available};
         }
-        if (source == 8) {
+        if (source == CursorEngine::MATH_SOURCE_INDEX) {
             return math_.read(
                 [](const auto &r) -> std::optional<CursorEngine::Input> {
                     if (!r.valid) {
@@ -140,7 +140,7 @@ void OscilloscopeController::setup_cursors() {
                                                r.sample_rate_hz, true};
                 });
         }
-        if (source == 9) {
+        if (source == CursorEngine::REFERENCE_SOURCE_INDEX) {
             return reference_.read([](const auto &ref)
                                        -> std::optional<CursorEngine::Input> {
                 if (ref.empty()) {
@@ -157,7 +157,7 @@ void OscilloscopeController::setup_cursors() {
     connect(&preferences_, &InterfacePreferences::themeChanged, this, [this] { emit channelConfigChanged(-1); });
     connect(&preferences_, &InterfacePreferences::languageChanged, this, &OscilloscopeController::measurementsUpdated);
     connect(&reference_, &ReferenceChannel::changed, this, [this] {
-        if (cursors_.mode() > 0 && cursors_.source() == 9) {
+        if (cursors_.mode() > 0 && cursors_.source() == CursorEngine::REFERENCE_SOURCE_INDEX) {
             trigger_cursor_calculation();
         }
     });
@@ -168,7 +168,7 @@ void OscilloscopeController::setup_cursors() {
 void OscilloscopeController::trigger_cursor_calculation() { cursors_.compute(); }
 
 std::expected<dsp::ReferenceTrace, QString> OscilloscopeController::capture_reference(int source_channel) {
-    if (source_channel < 0 || source_channel >= 8) {
+    if (source_channel < 0 || source_channel >= ANALOG_CHANNEL_COUNT) {
         return std::unexpected(QString("Canal de referência inválido."));
     }
     core::SampleBatch batch_copy;

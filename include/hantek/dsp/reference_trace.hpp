@@ -30,6 +30,8 @@ struct ReferenceTiming {
 };
 
 struct ReferenceTrace {
+    static constexpr uint32_t DEFAULT_COLOR_RGBA = 0xFFFFFFFF;
+
     std::string name{"REF"};
     std::string source_description;
     std::vector<float> samples;
@@ -47,7 +49,7 @@ struct ReferenceTrace {
     bool visible{true};
     double display_volt_div{1.0};
     double display_offset_volts{0.0};
-    uint32_t color_rgba{0xFFFFFFFF}; // Branco / Prata padrão
+    uint32_t color_rgba{DEFAULT_COLOR_RGBA}; // Branco opaco
 
     [[nodiscard]] bool empty() const noexcept { return samples.empty(); }
     [[nodiscard]] size_t size() const noexcept { return samples.size(); }

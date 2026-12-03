@@ -15,21 +15,23 @@ enum class VoltageRange : uint8_t {
 };
 
 [[nodiscard]] constexpr double volts_per_lsb(VoltageRange range) noexcept {
+    constexpr double RANGE_20V_VOLTS_PER_LSB = 0.01000;
     switch (range) {
         case VoltageRange::Range_400mV: return 0.0002;
         case VoltageRange::Range_2V5:   return 0.00125;
-        case VoltageRange::Range_20V:   return 0.01000;
+        case VoltageRange::Range_20V:   return RANGE_20V_VOLTS_PER_LSB;
     }
-    return 0.01000;
+    return RANGE_20V_VOLTS_PER_LSB;
 }
 
 [[nodiscard]] constexpr double range_span_volts(VoltageRange range) noexcept {
+    constexpr double RANGE_20V_SPAN_V = 40.95;
     switch (range) {
-        case VoltageRange::Range_400mV: return 0.819; // 4095 * 0.0002
-        case VoltageRange::Range_2V5:   return 5.118; // 4095 * 0.00125
-        case VoltageRange::Range_20V:   return 40.95; // 4095 * 0.01
+        case VoltageRange::Range_400mV: return 0.819;
+        case VoltageRange::Range_2V5:   return 5.118; // Nominal span. The ADC conversion would yield 5.11875 V.
+        case VoltageRange::Range_20V:   return RANGE_20V_SPAN_V;
     }
-    return 40.95;
+    return RANGE_20V_SPAN_V;
 }
 
 [[nodiscard]] constexpr std::string_view to_string(VoltageRange range) noexcept {
@@ -64,6 +66,7 @@ inline constexpr std::array selectable_sample_rates{
 };
 
 [[nodiscard]] constexpr double aggregate_sample_rate_hz(SampleRateCode code) noexcept {
+    constexpr double UNKNOWN_CODE_FALLBACK_RATE_HZ = 100'000.0;
     switch (code) {
         case SampleRateCode::Rate_2_4MSa: return 2'400'000.0;
         case SampleRateCode::Rate_800kSa: return   800'000.0;
@@ -77,7 +80,7 @@ inline constexpr std::array selectable_sample_rates{
         case SampleRateCode::Rate_2kSa:   return     2'000.0;
         case SampleRateCode::Rate_Roll:   return     1'000.0;
     }
-    return 100'000.0;
+    return UNKNOWN_CODE_FALLBACK_RATE_HZ;
 }
 
 // Modos de aquisição do osciloscópio
@@ -103,10 +106,13 @@ enum class TriggerSlope : uint8_t {
 };
 
 struct TriggerConfig {
+    static constexpr int DEFAULT_PRE_TRIGGER_PERCENT = 50;
+    static constexpr int MAX_PRE_TRIGGER_PERCENT = 100;
+
     uint8_t channel{0}; // 0 a 7
     TriggerSlope slope{TriggerSlope::Rising};
     float level_volts{0.0F};
-    uint8_t pre_trigger_percent{50}; // Posição horizontal do trigger (0 a 100%)
+    uint8_t pre_trigger_percent{DEFAULT_PRE_TRIGGER_PERCENT}; // Posição horizontal do trigger (0 a 100%)
     bool auto_trigger{true};         // Se verdadeiro, dispara por timeout
 };
 
@@ -122,8 +128,11 @@ struct ChannelConfig {
 
 // Informações de identificação do hardware
 struct DeviceInfo {
-    uint16_t vid{0x0783};
-    uint16_t pid{0x5725};
+    static constexpr uint16_t HANTEK_1008C_VENDOR_ID = 0x0783;
+    static constexpr uint16_t HANTEK_1008C_PRODUCT_ID = 0x5725;
+
+    uint16_t vid{HANTEK_1008C_VENDOR_ID};
+    uint16_t pid{HANTEK_1008C_PRODUCT_ID};
     std::string manufacturer{"Hantek"};
     std::string product{"1008C"};
     std::string serial_number{};

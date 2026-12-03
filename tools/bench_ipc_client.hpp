@@ -16,7 +16,7 @@ namespace api = hantek::service::api;
 inline constexpr const char* protocol_name = "binary-v1";
 
 struct Load {
-    int channels{8};
+    int channels{api::ANALOG_CHANNEL_SLOTS};
     int rate{3};
     bool analysis{true};
     bool record{false};
@@ -43,8 +43,9 @@ inline api::PreviewRequest shape(const Load& load) {
 class Client {
 public:
     bool connect(const QString& endpoint) {
+        constexpr int CONNECT_TIMEOUT_MS = 200;
         client_.connect_to(endpoint);
-        return client_.wait_connected(200);
+        return client_.wait_connected(CONNECT_TIMEOUT_MS);
     }
     bool connected() const { return client_.is_connected(); }
     void close() { client_.abort(); }
@@ -87,8 +88,10 @@ public:
         });
         QElapsedTimer clock;
         clock.start();
-        while (!done && client_.is_connected() && clock.elapsed() < 5000) {
-            client_.wait_for_frames(5);
+        constexpr int PREVIEW_REPLY_TIMEOUT_MS = 5000;
+        constexpr int PREVIEW_READ_INTERVAL_MS = 5;
+        while (!done && client_.is_connected() && clock.elapsed() < PREVIEW_REPLY_TIMEOUT_MS) {
+            client_.wait_for_frames(PREVIEW_READ_INTERVAL_MS);
         }
         result.bytes = client_.bytes_received() - before;
         return done && !failed;
@@ -107,9 +110,11 @@ public:
             result.decode_ms = std::chrono::duration<double, std::milli>(client_.last_decode()).count();
             double age_ms = 0;
             if (frame.host_arrival_ns) {
+                constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
                 const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count();
-                age_ms = (static_cast<double>(now) - static_cast<double>(*frame.host_arrival_ns)) / 1e6;
+                age_ms = (static_cast<double>(now) - static_cast<double>(*frame.host_arrival_ns)) /
+                    NANOSECONDS_PER_MILLISECOND;
             }
             done(result, age_ms);
         };

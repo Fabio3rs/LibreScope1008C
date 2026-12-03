@@ -7,8 +7,21 @@
 #include <cmath>
 #include <algorithm>
 #include <sstream>
+#include <iterator>
 
 namespace hantek::generator {
+
+namespace {
+
+constexpr int DIGITAL_TRACK_SLOTS = protocol::DigitalPattern::TRACK_SLOTS;
+constexpr double MICROSECONDS_PER_SECOND = 1'000'000.0;
+constexpr double MICROSECONDS_PER_MINUTE = 60.0 * MICROSECONDS_PER_SECOND;
+constexpr int FOUR_STROKE_REVOLUTIONS = 2;
+constexpr double DEGREES_PER_REVOLUTION = 360.0;
+constexpr double CMP_PULSE_WIDTH_DEGREES = 30.0;
+constexpr double CKP_TOOTH_HIGH_DUTY_CYCLE = 0.5;
+
+} // namespace
 
 DigitalPatternModel::DigitalPatternModel()
     : DigitalPatternModel(kDefaultPoints, kDefaultSpeedUs, kDefaultTracks) {}
@@ -24,14 +37,14 @@ double DigitalPatternModel::frequency_hz() const noexcept {
         return 0.0;
     }
     const double period_us = speed_us_ * static_cast<double>(num_points_);
-    return 1'000'000.0 / period_us;
+    return MICROSECONDS_PER_SECOND / period_us;
 }
 
 double DigitalPatternModel::rpm(bool degrees_720) const noexcept {
     if (speed_us_ <= 0.0 || num_points_ == 0) {
         return 0.0;
     }
-    const double mult = degrees_720 ? 120'000'000.0 : 60'000'000.0;
+    const double mult = degrees_720 ? FOUR_STROKE_REVOLUTIONS * MICROSECONDS_PER_MINUTE : MICROSECONDS_PER_MINUTE;
     return mult / (speed_us_ * static_cast<double>(num_points_));
 }
 
@@ -44,7 +57,7 @@ bool DigitalPatternModel::set_point_count(size_t points) {
 }
 
 bool DigitalPatternModel::set_track_count(uint16_t tracks) {
-    if (tracks != 3 && tracks != 5 && tracks != 8) {
+    if (!protocol::supports_generator_track_count(tracks)) {
         return false;
     }
     num_tracks_ = tracks;
@@ -64,7 +77,7 @@ bool DigitalPatternModel::set_frequency_hz(double freq_hz) {
     if (!std::isfinite(freq_hz) || freq_hz <= 0.0 || num_points_ == 0) {
         return false;
     }
-    const double period_us = 1'000'000.0 / freq_hz;
+    const double period_us = MICROSECONDS_PER_SECOND / freq_hz;
     const double step_us = period_us / static_cast<double>(num_points_);
     return set_step_us(step_us);
 }
@@ -73,20 +86,20 @@ bool DigitalPatternModel::set_rpm(double engine_rpm, bool degrees_720) {
     if (!std::isfinite(engine_rpm) || engine_rpm <= 0.0 || num_points_ == 0) {
         return false;
     }
-    const double mult = degrees_720 ? 120'000'000.0 : 60'000'000.0;
+    const double mult = degrees_720 ? FOUR_STROKE_REVOLUTIONS * MICROSECONDS_PER_MINUTE : MICROSECONDS_PER_MINUTE;
     const double step_us = mult / (static_cast<double>(num_points_) * engine_rpm);
     return set_step_us(step_us);
 }
 
 bool DigitalPatternModel::get_bit(size_t point, size_t track) const {
-    if (point >= num_points_ || track >= 8) {
+    if (point >= num_points_ || track >= DIGITAL_TRACK_SLOTS) {
         return false;
     }
     return (words_[point] & (1 << track)) != 0;
 }
 
 bool DigitalPatternModel::set_bit(size_t point, size_t track, bool high) {
-    if (point >= num_points_ || track >= 8) {
+    if (point >= num_points_ || track >= DIGITAL_TRACK_SLOTS) {
         return false;
     }
     if (high) {
@@ -98,7 +111,7 @@ bool DigitalPatternModel::set_bit(size_t point, size_t track, bool high) {
 }
 
 bool DigitalPatternModel::toggle_bit(size_t point, size_t track) {
-    if (point >= num_points_ || track >= 8) {
+    if (point >= num_points_ || track >= DIGITAL_TRACK_SLOTS) {
         return false;
     }
     words_[point] ^= static_cast<uint16_t>(1 << track);
@@ -121,7 +134,7 @@ bool DigitalPatternModel::set_point_mask(size_t point, uint8_t mask) {
 }
 
 void DigitalPatternModel::invert_track(size_t track) {
-    if (track >= 8) {
+    if (track >= DIGITAL_TRACK_SLOTS) {
         return;
     }
     const uint16_t mask = static_cast<uint16_t>(1 << track);
@@ -131,7 +144,7 @@ void DigitalPatternModel::invert_track(size_t track) {
 }
 
 void DigitalPatternModel::set_track_level(size_t track, bool high) {
-    if (track >= 8) {
+    if (track >= DIGITAL_TRACK_SLOTS) {
         return;
     }
     const uint16_t mask = static_cast<uint16_t>(1 << track);
@@ -145,7 +158,7 @@ void DigitalPatternModel::set_track_level(size_t track, bool high) {
 }
 
 void DigitalPatternModel::set_track_pulse(size_t track, size_t start_point, size_t pulse_width, bool high) {
-    if (track >= 8 || start_point >= num_points_) {
+    if (track >= DIGITAL_TRACK_SLOTS || start_point >= num_points_) {
         return;
     }
     const size_t end_point = std::min(static_cast<size_t>(num_points_), start_point + pulse_width);
@@ -160,7 +173,7 @@ void DigitalPatternModel::clear_all() {
 
 std::vector<uint8_t> DigitalPatternModel::get_track_samples(size_t track) const {
     std::vector<uint8_t> result(num_points_, 0);
-    if (track >= 8) {
+    if (track >= DIGITAL_TRACK_SLOTS) {
         return result;
     }
     const uint16_t mask = static_cast<uint16_t>(1 << track);
@@ -173,7 +186,7 @@ std::vector<uint8_t> DigitalPatternModel::get_track_samples(size_t track) const 
 bool DigitalPatternModel::is_valid() const noexcept {
     return num_points_ >= 1 && num_points_ <= kMaxPoints &&
            std::isfinite(speed_us_) && speed_us_ >= kMinSpeedUs && speed_us_ <= kMaxSpeedUs &&
-           (num_tracks_ == 3 || num_tracks_ == 5 || num_tracks_ == 8);
+           protocol::supports_generator_track_count(num_tracks_);
 }
 
 std::string DigitalPatternModel::validation_error() const {
@@ -189,7 +202,7 @@ std::string DigitalPatternModel::validation_error() const {
     if (speed_us_ > kMaxSpeedUs) {
         return "Passo de tempo (step_us) superior ao limite máximo (30 s)";
     }
-    if (num_tracks_ != 3 && num_tracks_ != 5 && num_tracks_ != 8) {
+    if (!protocol::supports_generator_track_count(num_tracks_)) {
         return "Trilhas ativas devem ser 3, 5 ou 8";
     }
     return "";
@@ -200,7 +213,7 @@ DigitalPatternModel DigitalPatternModel::make_default() {
     model.set_name("Padrão Inicial Hantek (40 posições)");
 
     // Padrão de inicialização clássico do Scope.exe (níveis alternados)
-    for (size_t track = 0; track < 8; ++track) {
+    for (size_t track = 0; track < DIGITAL_TRACK_SLOTS; ++track) {
         bool state = (track % 2 == 0);
         for (size_t pt = 0; pt < kDefaultPoints; ++pt) {
             model.set_bit(pt, track, state);
@@ -213,11 +226,13 @@ DigitalPatternModel DigitalPatternModel::make_default() {
 }
 
 DigitalPatternModel DigitalPatternModel::make_square_wave(double freq_hz, size_t points, double duty_cycle) {
-    DigitalPatternModel model(points, kDefaultSpeedUs, 8);
+    DigitalPatternModel model(points, kDefaultSpeedUs, kDefaultTracks);
     model.set_name("Onda Quadrada");
     model.set_frequency_hz(freq_hz);
 
-    duty_cycle = std::clamp(duty_cycle, 0.05, 0.95);
+    constexpr double MIN_SQUARE_DUTY_CYCLE = 0.05;
+    constexpr double MAX_SQUARE_DUTY_CYCLE = 0.95;
+    duty_cycle = std::clamp(duty_cycle, MIN_SQUARE_DUTY_CYCLE, MAX_SQUARE_DUTY_CYCLE);
     const size_t high_pts = static_cast<size_t>(std::round(static_cast<double>(model.point_count()) * duty_cycle));
 
     for (size_t i = 0; i < model.point_count(); ++i) {
@@ -235,23 +250,25 @@ DigitalPatternModel DigitalPatternModel::make_ckp_60_2(
     size_t cmp_track,
     double cmp_phase_deg)
 {
-    DigitalPatternModel model(points, 50.0, 8);
+    DigitalPatternModel model(points, kDefaultSpeedUs, kDefaultTracks);
     model.set_name("Roda Fônica CKP 60-2");
     model.set_rpm(rpm, degrees_720);
 
     const size_t total_pts = model.point_count();
-    const size_t num_revs = degrees_720 ? 2 : 1;
+    const size_t num_revs = degrees_720 ? FOUR_STROKE_REVOLUTIONS : 1;
     const double pts_per_rev = static_cast<double>(total_pts) / static_cast<double>(num_revs);
-    const double pts_per_tooth = pts_per_rev / 60.0;
+    constexpr double TOOTH_POSITIONS = 60.0;
+    constexpr int MISSING_TEETH = 2;
+    const double pts_per_tooth = pts_per_rev / TOOTH_POSITIONS;
 
     for (size_t pt = 0; pt < total_pts; ++pt) {
         const double pos_in_rev = std::fmod(static_cast<double>(pt), pts_per_rev);
         const double tooth_idx = pos_in_rev / pts_per_tooth;
 
-        if (tooth_idx < 58.0) {
+        if (tooth_idx < TOOTH_POSITIONS - MISSING_TEETH) {
             // Dente normal: metade alto, metade baixo
             const double frac = tooth_idx - std::floor(tooth_idx);
-            model.set_bit(pt, 0, frac < 0.5);
+            model.set_bit(pt, 0, frac < CKP_TOOTH_HIGH_DUTY_CYCLE);
         } else {
             // Falha de sincronismo (2 dentes ausentes em nível baixo)
             model.set_bit(pt, 0, false);
@@ -259,10 +276,9 @@ DigitalPatternModel DigitalPatternModel::make_ckp_60_2(
     }
 
     // Sinal de comando CMP em trilha dedicada (se solicitado)
-    if (cmp_track < 8) {
-        const double total_deg = degrees_720 ? 720.0 : 360.0;
+    if (cmp_track < DIGITAL_TRACK_SLOTS) {
+        const double total_deg = degrees_720 ? FOUR_STROKE_REVOLUTIONS * DEGREES_PER_REVOLUTION : DEGREES_PER_REVOLUTION;
         const double deg_per_pt = total_deg / static_cast<double>(total_pts);
-        const double cmp_width_deg = 30.0; // Pulso de 30 graus
 
         for (size_t pt = 0; pt < total_pts; ++pt) {
             double angle = static_cast<double>(pt) * deg_per_pt;
@@ -278,7 +294,7 @@ DigitalPatternModel DigitalPatternModel::make_ckp_60_2(
                 diff -= total_deg;
             }
 
-            if (diff <= cmp_width_deg) {
+            if (diff <= CMP_PULSE_WIDTH_DEGREES) {
                 model.set_bit(pt, cmp_track, true);
             }
         }
@@ -294,33 +310,34 @@ DigitalPatternModel DigitalPatternModel::make_ckp_36_1(
     size_t cmp_track,
     double cmp_phase_deg)
 {
-    DigitalPatternModel model(points, 50.0, 8);
+    DigitalPatternModel model(points, kDefaultSpeedUs, kDefaultTracks);
     model.set_name("Roda Fônica CKP 36-1");
     model.set_rpm(rpm, degrees_720);
 
     const size_t total_pts = model.point_count();
-    const size_t num_revs = degrees_720 ? 2 : 1;
+    const size_t num_revs = degrees_720 ? FOUR_STROKE_REVOLUTIONS : 1;
     const double pts_per_rev = static_cast<double>(total_pts) / static_cast<double>(num_revs);
-    const double pts_per_tooth = pts_per_rev / 36.0;
+    constexpr double TOOTH_POSITIONS = 36.0;
+    constexpr int MISSING_TEETH = 1;
+    const double pts_per_tooth = pts_per_rev / TOOTH_POSITIONS;
 
     for (size_t pt = 0; pt < total_pts; ++pt) {
         const double pos_in_rev = std::fmod(static_cast<double>(pt), pts_per_rev);
         const double tooth_idx = pos_in_rev / pts_per_tooth;
 
-        if (tooth_idx < 35.0) {
+        if (tooth_idx < TOOTH_POSITIONS - MISSING_TEETH) {
             // 35 dentes ativos
             const double frac = tooth_idx - std::floor(tooth_idx);
-            model.set_bit(pt, 0, frac < 0.5);
+            model.set_bit(pt, 0, frac < CKP_TOOTH_HIGH_DUTY_CYCLE);
         } else {
             // 1 dente ausente em nível baixo
             model.set_bit(pt, 0, false);
         }
     }
 
-    if (cmp_track < 8) {
-        const double total_deg = degrees_720 ? 720.0 : 360.0;
+    if (cmp_track < DIGITAL_TRACK_SLOTS) {
+        const double total_deg = degrees_720 ? FOUR_STROKE_REVOLUTIONS * DEGREES_PER_REVOLUTION : DEGREES_PER_REVOLUTION;
         const double deg_per_pt = total_deg / static_cast<double>(total_pts);
-        const double cmp_width_deg = 30.0;
 
         for (size_t pt = 0; pt < total_pts; ++pt) {
             double angle = static_cast<double>(pt) * deg_per_pt;
@@ -336,7 +353,7 @@ DigitalPatternModel DigitalPatternModel::make_ckp_36_1(
                 diff -= total_deg;
             }
 
-            if (diff <= cmp_width_deg) {
+            if (diff <= CMP_PULSE_WIDTH_DEGREES) {
                 model.set_bit(pt, cmp_track, true);
             }
         }
@@ -351,22 +368,20 @@ DigitalPatternModel DigitalPatternModel::make_stepper_motor(
     size_t cycles)
 {
     cycles = std::max(size_t(1), cycles);
-    size_t steps_per_cycle = 4;
-    if (mode == StepperMode::HalfStep) {
-        steps_per_cycle = 8;
-    }
-
-    size_t total_pts = std::min(kMaxPoints, steps_per_cycle * cycles);
-    DigitalPatternModel model(total_pts, 1000.0, 8);
-    model.set_name("Motor de Passo 4 Fases");
-
-    const double step_us = (step_rate_hz > 0.0) ? (1'000'000.0 / step_rate_hz) : 1000.0;
-    model.set_step_us(step_us);
-
     // Tabela de sequências para 4 saídas D0..D3 (Fases A, B, /A, /B)
     static constexpr uint8_t kFullStepSeq[4] = { 0b0011, 0b0110, 0b1100, 0b1001 };
     static constexpr uint8_t kWaveSeq[4]     = { 0b0001, 0b0010, 0b0100, 0b1000 };
     static constexpr uint8_t kHalfStepSeq[8] = { 0b0001, 0b0011, 0b0010, 0b0110, 0b0100, 0b1100, 0b1000, 0b1001 };
+
+    static_assert(std::size(kFullStepSeq) == std::size(kWaveSeq));
+    const size_t steps_per_cycle = mode == StepperMode::HalfStep ? std::size(kHalfStepSeq) : std::size(kFullStepSeq);
+    size_t total_pts = std::min(kMaxPoints, steps_per_cycle * cycles);
+    constexpr double FALLBACK_STEPPER_STEP_US = 1000.0;
+    DigitalPatternModel model(total_pts, FALLBACK_STEPPER_STEP_US, kDefaultTracks);
+    model.set_name("Motor de Passo 4 Fases");
+
+    const double step_us = (step_rate_hz > 0.0) ? (MICROSECONDS_PER_SECOND / step_rate_hz) : FALLBACK_STEPPER_STEP_US;
+    model.set_step_us(step_us);
 
     for (size_t pt = 0; pt < total_pts; ++pt) {
         size_t step_idx = pt % steps_per_cycle;
@@ -467,7 +482,8 @@ std::expected<protocol::DigitalPatternPackets, core::DeviceError> DigitalPattern
     return protocol::encode_digital_pattern(pat);
 }
 
-std::expected<std::array<uint8_t, 6>, core::DeviceError> DigitalPatternModel::encode_time_packet() const {
+std::expected<std::array<uint8_t, protocol::GENERATOR_TIME_COMMAND_BYTES>, core::DeviceError>
+DigitalPatternModel::encode_time_packet() const {
     if (!is_valid()) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }

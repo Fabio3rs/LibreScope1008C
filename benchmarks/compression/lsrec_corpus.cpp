@@ -14,6 +14,12 @@ namespace hantek::experimental {
 namespace {
 
 constexpr double kTwoPi = 6.28318530717958647692;
+constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
+constexpr double NANOSECONDS_PER_SECOND = 1e9;
+constexpr auto CHANNEL_SEED_MULTIPLIER = 0xD6E8FEB86659FD93ULL;
+constexpr auto SAMPLE_SEED_MULTIPLIER = 0xA0761D6478BD642FULL;
+constexpr float SYNTHETIC_ADC_ZERO_CODE = 2048.0F;
+constexpr float SYNTHETIC_VOLTS_PER_LSB = 0.010F;
 
 uint64_t splitmix64(uint64_t x) noexcept {
     x += 0x9e3779b97f4a7c15ULL;
@@ -23,17 +29,22 @@ uint64_t splitmix64(uint64_t x) noexcept {
 }
 
 double uniform01(uint64_t& state) noexcept {
+    constexpr int DISCARDED_LOW_BITS = 11;
+    constexpr double BINARY64_SIGNIFICAND_STATES = 9007199254740992.0; // 2^53
     state = splitmix64(state);
-    return static_cast<double>(state >> 11) * (1.0 / 9007199254740992.0);
+    return static_cast<double>(state >> DISCARDED_LOW_BITS) * (1.0 / BINARY64_SIGNIFICAND_STATES);
 }
 
 double gaussian_approx(uint64_t& state) noexcept {
     // Sum of 6 uniforms centered at 0, variance = 0.5 -> scale by sqrt(2) for N(0,1)
+    constexpr int UNIFORM_DRAWS = 6;
+    constexpr double SUM_MEAN = 0.5 * UNIFORM_DRAWS;
+    constexpr double STANDARD_DEVIATION_SCALE = 1.4142135623730951;
     double sum = 0.0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < UNIFORM_DRAWS; ++i) {
         sum += uniform01(state);
     }
-    return (sum - 3.0) * 1.4142135623730951;
+    return (sum - SUM_MEAN) * STANDARD_DEVIATION_SCALE;
 }
 
 float eval_synthetic_volts(
@@ -41,15 +52,17 @@ float eval_synthetic_volts(
     uint8_t channel_idx,
     uint64_t global_idx,
     uint64_t seed) noexcept {
-    const double t = static_cast<double>(global_idx) / 200'000.0;
-    uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0xD6E8FEB86659FD93ULL) ^
-                   (global_idx * 0xA0761D6478BD642FULL);
+    constexpr double WAVEFORM_REFERENCE_RATE_HZ = 200'000.0;
+    const double t = static_cast<double>(global_idx) / WAVEFORM_REFERENCE_RATE_HZ;
+    uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * CHANNEL_SEED_MULTIPLIER) ^
+                   (global_idx * SAMPLE_SEED_MULTIPLIER);
 
     const auto effective_kind = [&]() -> SyntheticSignalKind {
         if (kind != SyntheticSignalKind::MixedChannels) {
             return kind;
         }
-        switch (channel_idx % 8) {
+        constexpr int MIXED_SIGNAL_COUNT = 8;
+        switch (channel_idx % MIXED_SIGNAL_COUNT) {
         case 0:
             return SyntheticSignalKind::Square;
         case 1:
@@ -70,88 +83,132 @@ float eval_synthetic_volts(
     }();
 
     switch (effective_kind) {
-    case SyntheticSignalKind::Constant:
-        return (channel_idx % 2 == 0) ? 0.0F : 3.30F;
+    case SyntheticSignalKind::Constant: {
+        constexpr float ODD_CHANNEL_LEVEL_V = 3.30F;
+        return (channel_idx % 2 == 0) ? 0.0F : ODD_CHANNEL_LEVEL_V;
+    }
 
     case SyntheticSignalKind::Sine: {
+        constexpr double PEAK_V = 5.0;
         const double freq = 1000.0 * (1.0 + 0.25 * channel_idx);
-        return static_cast<float>(5.0 * std::sin(kTwoPi * freq * t));
+        return static_cast<float>(PEAK_V * std::sin(kTwoPi * freq * t));
     }
 
     case SyntheticSignalKind::Square: {
+        constexpr double NOISE_STDDEV_V = 0.01;
         const double phase = std::fmod(t * 1000.0 + 0.1 * channel_idx, 1.0);
         const float level = (phase < 0.5) ? 2.05F : -0.15F;
-        return level + static_cast<float>(0.01 * gaussian_approx(rng));
+        return level + static_cast<float>(NOISE_STDDEV_V * gaussian_approx(rng));
     }
 
     case SyntheticSignalKind::Ramp: {
+        constexpr double MIN_LEVEL_V = -5.0;
+        constexpr double VOLTAGE_SPAN_V = 10.0;
         const double phase = std::fmod(t * 500.0 + 0.15 * channel_idx, 1.0);
-        return static_cast<float>(-5.0 + 10.0 * phase);
+        return static_cast<float>(MIN_LEVEL_V + VOLTAGE_SPAN_V * phase);
     }
 
     case SyntheticSignalKind::Pwm: {
+        constexpr float HIGH_LEVEL_V = 5.0F;
         const double duty = 0.20 + 0.60 * (0.5 + 0.5 * std::sin(kTwoPi * 20.0 * t));
         const double phase = std::fmod(t * 2500.0, 1.0);
-        return (phase < duty) ? 5.0F : 0.0F;
+        return (phase < duty) ? HIGH_LEVEL_V : 0.0F;
     }
 
     case SyntheticSignalKind::Ignition: {
         // Periodic automotive ignition waveform: baseline 0 V, dwell -1.5 V, KV spike +16 V + damped ringdown
-        const uint64_t period = 2000;
-        const uint64_t pos = (global_idx + channel_idx * 250) % period;
-        if (pos < 400) {
-            return static_cast<float>(0.02 * gaussian_approx(rng));
+        constexpr uint64_t IGNITION_PERIOD_SAMPLES = 2000;
+        constexpr int IGNITION_CHANNEL_DELAY_SAMPLES = 250;
+        constexpr int DWELL_START_SAMPLE = 400;
+        constexpr int SPARK_START_SAMPLE = 900;
+        constexpr int RINGDOWN_START_SAMPLE = 915;
+        constexpr int RINGDOWN_END_SAMPLE = 1200;
+        constexpr double BASELINE_NOISE_STDDEV_V = 0.02;
+        constexpr double DWELL_LEVEL_V = -1.5;
+        constexpr double DWELL_NOISE_STDDEV_V = 0.03;
+        constexpr double SPARK_PEAK_V = 16.0;
+        constexpr double SPARK_PHASE_RADIANS = 3.14159265;
+        constexpr double RINGDOWN_INITIAL_AMPLITUDE_V = 2.5;
+        constexpr double RINGDOWN_DECAY_SAMPLES = 60.0;
+        constexpr double RINGDOWN_RADIANS_PER_SAMPLE = 0.45;
+        constexpr double RINGDOWN_OFFSET_V = 0.5;
+        const uint64_t pos = (global_idx + channel_idx * IGNITION_CHANNEL_DELAY_SAMPLES) %
+                             IGNITION_PERIOD_SAMPLES;
+        if (pos < DWELL_START_SAMPLE) {
+            return static_cast<float>(BASELINE_NOISE_STDDEV_V * gaussian_approx(rng));
         }
-        if (pos < 900) {
-            return static_cast<float>(-1.5 + 0.03 * gaussian_approx(rng));
+        if (pos < SPARK_START_SAMPLE) {
+            return static_cast<float>(DWELL_LEVEL_V + DWELL_NOISE_STDDEV_V * gaussian_approx(rng));
         }
-        if (pos < 915) {
-            const double x = static_cast<double>(pos - 900) / 15.0;
-            return static_cast<float>(16.0 * std::sin(3.14159265 * x));
+        if (pos < RINGDOWN_START_SAMPLE) {
+            const double spark_samples = static_cast<double>(RINGDOWN_START_SAMPLE - SPARK_START_SAMPLE);
+            const double x = static_cast<double>(pos - SPARK_START_SAMPLE) / spark_samples;
+            return static_cast<float>(SPARK_PEAK_V * std::sin(SPARK_PHASE_RADIANS * x));
         }
-        if (pos < 1200) {
-            const double dt = static_cast<double>(pos - 915);
-            return static_cast<float>(2.5 * std::exp(-dt / 60.0) * std::cos(dt * 0.45) + 0.5);
+        if (pos < RINGDOWN_END_SAMPLE) {
+            const double dt = static_cast<double>(pos - RINGDOWN_START_SAMPLE);
+            return static_cast<float>(RINGDOWN_INITIAL_AMPLITUDE_V * std::exp(-dt / RINGDOWN_DECAY_SAMPLES) *
+                                      std::cos(dt * RINGDOWN_RADIANS_PER_SAMPLE) + RINGDOWN_OFFSET_V);
         }
-        return static_cast<float>(0.02 * gaussian_approx(rng));
+        return static_cast<float>(BASELINE_NOISE_STDDEV_V * gaussian_approx(rng));
     }
 
     case SyntheticSignalKind::CkpCmp: {
         if (channel_idx % 2 == 0) {
             // 60-2 CKP reluctance/Hall waveform
-            const uint64_t tooth_len = 30;
-            const uint64_t cycle = 60 * tooth_len;
+            constexpr uint64_t SAMPLES_PER_TOOTH = 30;
+            constexpr int TOOTH_POSITIONS_PER_REV = 60;
+            constexpr int POPULATED_TEETH = 58;
+            constexpr double TOOTH_PEAK_V = 4.5;
+            constexpr uint64_t cycle = TOOTH_POSITIONS_PER_REV * SAMPLES_PER_TOOTH;
             const uint64_t pos = global_idx % cycle;
-            const uint64_t tooth = pos / tooth_len;
-            if (tooth >= 58) {
+            const uint64_t tooth = pos / SAMPLES_PER_TOOTH;
+            if (tooth >= POPULATED_TEETH) {
                 return 0.0F;
             }
-            const double ph = static_cast<double>(pos % tooth_len) / tooth_len;
-            return static_cast<float>(4.5 * std::sin(kTwoPi * ph));
+            const double ph = static_cast<double>(pos % SAMPLES_PER_TOOTH) / SAMPLES_PER_TOOTH;
+            return static_cast<float>(TOOTH_PEAK_V * std::sin(kTwoPi * ph));
         } else {
             // CMP Hall pulse once per 2 revolutions (120 teeth)
-            const uint64_t pos = global_idx % (120 * 30);
-            return (pos >= 300 && pos < 750) ? 5.0F : 0.0F;
+            constexpr int CMP_PERIOD_SAMPLES = 120 * 30;
+            constexpr int CMP_PULSE_START_SAMPLE = 300;
+            constexpr int CMP_PULSE_END_SAMPLE = 750;
+            constexpr float CMP_HIGH_LEVEL_V = 5.0F;
+            const uint64_t pos = global_idx % CMP_PERIOD_SAMPLES;
+            return (pos >= CMP_PULSE_START_SAMPLE && pos < CMP_PULSE_END_SAMPLE) ? CMP_HIGH_LEVEL_V : 0.0F;
         }
     }
 
     case SyntheticSignalKind::Transients: {
-        double v = 1.2 * std::sin(kTwoPi * 350.0 * t);
-        if ((global_idx % 1024) < 6) {
-            v += 12.0 * std::exp(-static_cast<double>(global_idx % 1024) * 0.5);
+        constexpr int TRANSIENT_PERIOD_SAMPLES = 1024;
+        constexpr int TRANSIENT_DURATION_SAMPLES = 6;
+        constexpr double BASELINE_PEAK_V = 1.2;
+        constexpr double BASELINE_HZ = 350.0;
+        constexpr double TRANSIENT_PEAK_V = 12.0;
+        constexpr double TRANSIENT_DECAY_PER_SAMPLE = 0.5;
+        constexpr double NOISE_STDDEV_V = 0.02;
+        double v = BASELINE_PEAK_V * std::sin(kTwoPi * BASELINE_HZ * t);
+        const uint64_t offset = global_idx % TRANSIENT_PERIOD_SAMPLES;
+        if (offset < TRANSIENT_DURATION_SAMPLES) {
+            v += TRANSIENT_PEAK_V * std::exp(-static_cast<double>(offset) * TRANSIENT_DECAY_PER_SAMPLE);
         }
-        return static_cast<float>(v + 0.02 * gaussian_approx(rng));
+        return static_cast<float>(v + NOISE_STDDEV_V * gaussian_approx(rng));
     }
 
-    case SyntheticSignalKind::DcNoise:
-        return static_cast<float>(1.25 + 0.03 * gaussian_approx(rng));
+    case SyntheticSignalKind::DcNoise: {
+        constexpr double DC_LEVEL_V = 1.25;
+        constexpr double NOISE_STDDEV_V = 0.03;
+        return static_cast<float>(DC_LEVEL_V + NOISE_STDDEV_V * gaussian_approx(rng));
+    }
 
-    case SyntheticSignalKind::RandomNoise:
-        return static_cast<float>((uniform01(rng) * 2.0 - 1.0) * 18.0);
+    case SyntheticSignalKind::RandomNoise: {
+        constexpr double PEAK_V = 18.0;
+        return static_cast<float>((uniform01(rng) * 2.0 - 1.0) * PEAK_V);
+    }
 
     case SyntheticSignalKind::UniformAdc12: {
         const uint64_t code = splitmix64(rng) & 0x0FFFU;
-        return (static_cast<float>(code) - 2048.0F) * 0.010F;
+        return (static_cast<float>(code) - SYNTHETIC_ADC_ZERO_CODE) * SYNTHETIC_VOLTS_PER_LSB;
     }
 
     case SyntheticSignalKind::MixedChannels:
@@ -166,17 +223,19 @@ uint16_t eval_synthetic_raw16(
     uint64_t global_idx,
     uint64_t seed) noexcept {
     if (kind == SyntheticSignalKind::UniformAdc12) {
-        uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0xD6E8FEB86659FD93ULL) ^
-                       (global_idx * 0xA0761D6478BD642FULL);
+        uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * CHANNEL_SEED_MULTIPLIER) ^
+                       (global_idx * SAMPLE_SEED_MULTIPLIER);
         return static_cast<uint16_t>(splitmix64(rng) & 0x0FFFU);
     }
     if (kind == SyntheticSignalKind::RandomNoise) {
         uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0x9E3779B97F4A7C15ULL) ^
                        (global_idx * 0xBF58476D1CE4E5B9ULL);
-        return static_cast<uint16_t>(splitmix64(rng) % 4096ULL);
+        constexpr auto ADC_CODE_COUNT = 4096ULL;
+        return static_cast<uint16_t>(splitmix64(rng) % ADC_CODE_COUNT);
     }
     const float volts = eval_synthetic_volts(kind, channel_idx, global_idx, seed);
-    const float code = std::clamp(2048.0F + volts / 0.010F, 0.0F, 4095.0F);
+    const float code = std::clamp(SYNTHETIC_ADC_ZERO_CODE + volts / SYNTHETIC_VOLTS_PER_LSB,
+                                  0.0F, static_cast<float>(core::MAX_RAW_ADC_CODE));
     return static_cast<uint16_t>(std::lround(code));
 }
 
@@ -256,7 +315,8 @@ std::optional<LsrecFileCharacterization> characterize_lsrec_file(const std::file
                 first_ts = bh.timestamp_ns;
             }
             if (prev_ts && bh.timestamp_ns >= *prev_ts) {
-                inter_block_ms_vec.push_back(static_cast<double>(bh.timestamp_ns - *prev_ts) / 1e6);
+                inter_block_ms_vec.push_back(
+                    static_cast<double>(bh.timestamp_ns - *prev_ts) / NANOSECONDS_PER_MILLISECOND);
             }
             prev_ts = bh.timestamp_ns;
             last_ts = bh.timestamp_ns;
@@ -274,7 +334,7 @@ std::optional<LsrecFileCharacterization> characterize_lsrec_file(const std::file
     info.inter_block_ms = compute_distribution(inter_block_ms_vec);
 
     if (first_ts && last_ts && *last_ts > *first_ts) {
-        info.duration_by_timestamps_s = static_cast<double>(*last_ts - *first_ts) / 1e9;
+        info.duration_by_timestamps_s = static_cast<double>(*last_ts - *first_ts) / NANOSECONDS_PER_SECOND;
     }
     if (info.nominal_channel_hz > 0.0) {
         info.duration_by_nominal_rate_s = static_cast<double>(info.total_samples_per_channel) / info.nominal_channel_hz;
@@ -335,7 +395,7 @@ bool generate_synthetic_lsrec(
         transforms.emplace();
     }
     recording::ChannelRanges ranges{};
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < ranges.size(); ++ch) {
         if (spec.channel_mask & (1U << ch)) {
             ranges[ch] = 3; // 20V
         }
@@ -365,24 +425,34 @@ bool generate_synthetic_lsrec(
 
     size_t pts = spec.points_per_channel_override;
     if (pts == 0) {
+        constexpr int ROLL_BASELINE_SAMPLES_PER_CHANNEL = 2;
+        constexpr int TRIGGERED_MEDIUM_SAMPLES_PER_CHANNEL = 500;
+        constexpr int TRIGGERED_FULL_MIN_SAMPLES_PER_CHANNEL = 500;
+        constexpr int TRIGGERED_FULL_TARGET_TOTAL_SAMPLES = 4000;
         switch (spec.cadence) {
-        case SyntheticCadence::RollSmall: pts = 2; break;
-        case SyntheticCadence::TriggeredMedium: pts = 500; break;
-        case SyntheticCadence::TriggeredFull: pts = std::max<size_t>(500, 4000 / ch_count); break;
+        case SyntheticCadence::RollSmall: pts = ROLL_BASELINE_SAMPLES_PER_CHANNEL; break;
+        case SyntheticCadence::TriggeredMedium: pts = TRIGGERED_MEDIUM_SAMPLES_PER_CHANNEL; break;
+        case SyntheticCadence::TriggeredFull:
+            pts = std::max<size_t>(TRIGGERED_FULL_MIN_SAMPLES_PER_CHANNEL,
+                                   TRIGGERED_FULL_TARGET_TOTAL_SAMPLES / ch_count);
+            break;
         }
     }
 
+    constexpr auto SYNTHETIC_FIRST_TIMESTAMP_NS = 1'700'000'000'000'000'000ULL;
+    constexpr int ROLL_EXTRA_SAMPLE_PERIOD_BLOCKS = 3;
     uint64_t sample_offset = 0;
-    uint64_t ts_ns = 1'700'000'000'000'000'000ULL;
+    uint64_t ts_ns = SYNTHETIC_FIRST_TIMESTAMP_NS;
     const uint64_t dt_ns = static_cast<uint64_t>(
-        std::max(1.0, 1e9 * static_cast<double>(pts) / std::max(1.0, spec.channel_rate_hz)));
+        std::max(1.0, NANOSECONDS_PER_SECOND * static_cast<double>(pts) / std::max(1.0, spec.channel_rate_hz)));
 
     std::vector<uint16_t> raw_planar;
     std::vector<float> float_planar;
 
     for (size_t b = 0; b < spec.total_blocks; ++b) {
         const size_t block_pts = (spec.cadence == SyntheticCadence::RollSmall &&
-                                  spec.points_per_channel_override == 0 && (b % 3 == 0))
+                                  spec.points_per_channel_override == 0 &&
+                                  (b % ROLL_EXTRA_SAMPLE_PERIOD_BLOCKS == 0))
             ? (pts + 1)
             : pts;
 
@@ -395,7 +465,7 @@ bool generate_synthetic_lsrec(
         if (spec.format == recording::SampleStorageFormat::RawAdc12_Int16) {
             generate_synthetic_samples_raw16(spec.signal, ch_count, block_pts, sample_offset, spec.seed, raw_planar);
             size_t active_i = 0;
-            for (size_t ch = 0; ch < 8; ++ch) {
+            for (size_t ch = 0; ch < recording::CAPTURE_CHANNEL_SLOTS; ++ch) {
                 if (!(spec.channel_mask & (1U << ch))) {
                     continue;
                 }
@@ -408,7 +478,7 @@ bool generate_synthetic_lsrec(
         } else {
             generate_synthetic_samples_float32(spec.signal, ch_count, block_pts, sample_offset, spec.seed, float_planar);
             size_t active_i = 0;
-            for (size_t ch = 0; ch < 8; ++ch) {
+            for (size_t ch = 0; ch < recording::CAPTURE_CHANNEL_SLOTS; ++ch) {
                 if (!(spec.channel_mask & (1U << ch))) {
                     continue;
                 }
@@ -455,7 +525,7 @@ bool stream_lsrec_raw_blocks(
 
     is.read(reinterpret_cast<char*>(&out_header.fixed), sizeof(out_header.fixed));
     if (!is || out_header.fixed.header_size < sizeof(recording::CaptureFileHeader) ||
-        out_header.fixed.header_size > 4096) {
+        out_header.fixed.header_size > MAX_EMBEDDED_LSREC_HEADER_BYTES) {
         return false;
     }
 

@@ -53,13 +53,13 @@ struct RemoteStatus {
 
 struct RemoteFrame {
     core::SampleBatch batch;                         // analysis window, or metadata with measurements
-    std::array<std::vector<float>, 8> display;       // envelopes to draw
-    std::array<std::vector<double>, 8> positions;    // 0..1 position of each display value (may be empty)
-    std::array<double, 8> source_spans{};            // seconds covered by each preview window
+    std::array<std::vector<float>, service::api::ANALOG_CHANNEL_SLOTS> display;   // envelopes to draw
+    std::array<std::vector<double>, service::api::ANALOG_CHANNEL_SLOTS> positions; // normalized positions, may be empty
+    std::array<double, service::api::ANALOG_CHANNEL_SLOTS> source_spans{};         // seconds per preview window
     double display_sample_rate_hz{0.0};
     bool has_analysis{false};
     // Service-side statistics, present when the frame carries no analysis window.
-    std::optional<std::array<core::ChannelStatistics, 8>> measurements;
+    std::optional<std::array<core::ChannelStatistics, service::api::ANALOG_CHANNEL_SLOTS>> measurements;
 };
 
 [[nodiscard]] RemoteStatus describe_status(const service::api::ServiceStatus& status);

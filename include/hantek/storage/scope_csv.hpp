@@ -54,6 +54,17 @@ inline constexpr std::array scope_seconds_per_division{
     return probe < scope_probe_factors.size() && vertical < scope_vertical_factors.size();
 }
 
+namespace scope_csv_detail {
+
+// Coefficients of the nominal Scope.exe export formula and its inverse.
+inline constexpr double ADC_ZERO_OFFSET_CODES = 2048.0;
+inline constexpr double ADC_SPAN_V = 3.3;
+inline constexpr double ADC_MAX_CODE = 4095.0;
+inline constexpr double ADC_MIDPOINT_V = 1.65;
+inline constexpr double VERTICAL_SCALE_NUMERATOR = 10.0;
+
+} // namespace scope_csv_detail
+
 // Nominal conversion used by Scope.exe 1.0.30 when exporting a signed sample
 // (0x00442E00). The probe factor determines the resulting physical unit.
 [[nodiscard]] inline std::optional<float> scope_export_raw_to_physical(
@@ -61,17 +72,20 @@ inline constexpr std::array scope_seconds_per_division{
     if (!valid_scope_csv_scale(probe, vertical)) {
         return std::nullopt;
     }
-    const double adc_voltage = (static_cast<double>(sample) + 2048.0) * 3.3 / 4095.0;
-    return static_cast<float>((adc_voltage - 1.65) * 10.0 / scope_vertical_factors[vertical] *
-                              scope_probe_factors[probe]);
+    using namespace scope_csv_detail;
+    const double adc_voltage = (static_cast<double>(sample) + ADC_ZERO_OFFSET_CODES) * ADC_SPAN_V / ADC_MAX_CODE;
+    return static_cast<float>((adc_voltage - ADC_MIDPOINT_V) * VERTICAL_SCALE_NUMERATOR /
+                              scope_vertical_factors[vertical] * scope_probe_factors[probe]);
 }
 
 [[nodiscard]] inline bool scope_csv_sample_representable(double sample, unsigned probe, unsigned vertical) noexcept {
     if (!valid_scope_csv_scale(probe, vertical)) {
         return false;
     }
+    using namespace scope_csv_detail;
     const double code = std::trunc((sample / scope_probe_factors[probe] * scope_vertical_factors[vertical] /
-                                    10.0 + 1.65) * 4095.0 / 3.3 - 2048.0);
+                                    VERTICAL_SCALE_NUMERATOR + ADC_MIDPOINT_V) * ADC_MAX_CODE /
+                                    ADC_SPAN_V - ADC_ZERO_OFFSET_CODES);
     return code >= std::numeric_limits<int16_t>::min() && code <= std::numeric_limits<int16_t>::max();
 }
 

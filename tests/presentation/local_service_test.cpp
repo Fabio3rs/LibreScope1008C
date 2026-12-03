@@ -33,6 +33,8 @@ namespace rpc = hantek::rpc;
 
 
 namespace {
+constexpr int DEFAULT_TEST_WAIT_MS = 6000;
+
 void require(bool value, const char* detail) {
     if (!value) {
         throw std::runtime_error(detail);
@@ -40,7 +42,8 @@ void require(bool value, const char* detail) {
 }
 
 template<typename Fn>
-bool poll(Fn check, int ms = 6000) {
+bool poll(Fn check, int ms = DEFAULT_TEST_WAIT_MS) {
+    constexpr int CONDITION_POLL_INTERVAL_MS = 20;
     QElapsedTimer t;
     t.start();
     while (t.elapsed() < ms) {
@@ -48,7 +51,7 @@ bool poll(Fn check, int ms = 6000) {
         if (check()) {
             return true;
         }
-        QThread::msleep(20);
+        QThread::msleep(CONDITION_POLL_INTERVAL_MS);
     }
     return false;
 }
@@ -77,7 +80,7 @@ struct FakeService {
         }
         return !received.empty();
     }
-    std::optional<Request> next(int ms = 6000) {
+    std::optional<Request> next(int ms = DEFAULT_TEST_WAIT_MS) {
         if (!poll([&] { return pump(); }, ms)) {
             return std::nullopt;
         }
@@ -86,6 +89,7 @@ struct FakeService {
         return request;
     }
     bool idle(int ms = 300) {
+        constexpr int UNEXPECTED_REQUEST_POLL_INTERVAL_MS = 10;
         QElapsedTimer t;
         t.start();
         while (t.elapsed() < ms) {
@@ -93,7 +97,7 @@ struct FakeService {
             if (pump()) {
                 return false;
             }
-            QThread::msleep(10);
+            QThread::msleep(UNEXPECTED_REQUEST_POLL_INTERVAL_MS);
         }
         return true;
     }
@@ -157,12 +161,14 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
     daemon.start(QString::fromUtf8(LIBRESCOPE_TEST_ACQD_PATH), {"--serve", name, output});
     hantek::presentation::AcquisitionClient client;
     try {
-        require(daemon.waitForStarted(5000), "daemon startup failed");
+        constexpr int DAEMON_START_TIMEOUT_MS = 5000;
+        constexpr int CLIENT_CONNECT_ATTEMPT_TIMEOUT_MS = 100;
+        require(daemon.waitForStarted(DAEMON_START_TIMEOUT_MS), "daemon startup failed");
         require(poll([&] {
                     if (!client.is_connected()) {
                         client.connect_to(hantek::service::socket_name(name));
                     }
-                    return client.is_connected() || client.wait_connected(100);
+                    return client.is_connected() || client.wait_connected(CLIENT_CONNECT_ATTEMPT_TIMEOUT_MS);
                 }),
                 "daemon unavailable");
         const auto status = [&] {
@@ -209,8 +215,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         };
         using Mode = hantek::core::AcquisitionMode;
 
+        constexpr int UNSUPPORTED_RPC_VERSION = 99;
         api::HelloRequest future;
-        future.min_version = future.max_version = 99;
+        future.min_version = future.max_version = UNSUPPORTED_RPC_VERSION;
         const auto hello = client.call_sync<api::Hello>(future);
         require(!hello && hello.error().code == rpc::ErrorCode::UnsupportedVersion, "unsupported version accepted");
         const auto supported = client.call_sync<api::Hello>(api::HelloRequest{});
@@ -232,14 +239,16 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         const auto idle = status();
         require(idle.state == api::State::Idle, "expected idle");
         require(!idle.gaps.usb_cause, "idle service reported a USB interruption");
-        auto sparse = sim(138);
-        sparse.history_bytes = 256 * 1024;
+        constexpr int CH2_CH4_CH8_MASK = 138;
+        constexpr int RETENTION_BUDGET_BYTES = 256 * 1024;
+        auto sparse = sim(CH2_CH4_CH8_MASK);
+        sparse.history_bytes = RETENTION_BUDGET_BYTES;
         const auto selected = configure(sparse);
         require(selected && std::popcount(selected->config.channel_mask) == 3 &&
-                selected->config.channel_mask == 138, "sparse channel mask lost");
+                selected->config.channel_mask == CH2_CH4_CH8_MASK, "sparse channel mask lost");
         auto bad_profile = sim(1);
         bad_profile.probes[3] = hantek::calibration::ProbeType::Voltage10X;
-        require(!configure(bad_profile) && status().config.channel_mask == 138,
+        require(!configure(bad_profile) && status().config.channel_mask == CH2_CH4_CH8_MASK,
                 "probe on an inactive input changed the confirmed configuration");
         const auto configured = [&](api::AcquisitionConfig c) { return configure(c).has_value(); };
         require(configured(usb(Mode::Scan, 10, 1)) && configured(usb(Mode::Roll, 8, 1)), "valid continuous mode rejected");
@@ -274,11 +283,17 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         };
         QString file;
         hantek::service::api::HistoryPage page;
+        constexpr int CH2_CH8_MASK = 130;
+        constexpr int CH1_CH4_CH8_MASK = 137;
+        constexpr int EXPECTED_PREVIEW_SAMPLES = 512;
+        constexpr int EXPECTED_TRIGGERED_BLOCK_SAMPLES = 4000;
         {
             hantek::presentation::OscilloscopeController gui;
             gui.set_service_endpoint(name);
-            gui.set_trigger_channel(5);
-            gui.set_trigger_level(1.5);
+            constexpr int LOCAL_TRIGGER_CHANNEL_INDEX = 5;
+            constexpr double LOCAL_TRIGGER_LEVEL_V = 1.5;
+            gui.set_trigger_channel(LOCAL_TRIGGER_CHANNEL_INDEX);
+            gui.set_trigger_level(LOCAL_TRIGGER_LEVEL_V);
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
             const auto* refresh = refreshTimer(gui);
@@ -288,15 +303,18 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return gui.history_budget_bytes() == budget; }), "GUI did not confirm remote history budget");
             const auto budgeted = history();
             require(budgeted.configured_budget_bytes == budget, "service did not apply the history budget");
+            constexpr unsigned OVER_LIMIT_HISTORY_BYTES = 513U * 1024 * 1024;
             require(!client.call_sync<api::ConfigureHistory>(
-                        api::HistoryBudget{513U * 1024 * 1024}),
+                        api::HistoryBudget{OVER_LIMIT_HISTORY_BYTES}),
                     "service accepted a history budget above 512 MiB");
             const auto duplicate = client.call_sync<api::ConfigureHistory>(api::HistoryBudget{budget});
             require(duplicate && duplicate->history.generation == budgeted.generation, "unchanged budget reset the history");
-            gui.set_history_budget_bytes(256 * 1024);
-            require(poll([&] { return gui.history_budget_bytes() == 256 * 1024; }), "GUI did not restore history budget");
+            gui.set_history_budget_bytes(RETENTION_BUDGET_BYTES);
+            require(poll([&] { return gui.history_budget_bytes() == RETENTION_BUDGET_BYTES; }), "GUI did not restore history budget");
             // An idle service has nothing new to say: no repeated status events.
-            poll([] { return false; }, 400); // let the budget change settle
+            constexpr int HISTORY_UPDATE_SETTLE_MS = 400;
+            constexpr int IDLE_STATUS_OBSERVATION_MS = 600;
+            poll([] { return false; }, HISTORY_UPDATE_SETTLE_MS); // let the budget change settle
             int idleUpdates = 0;
             int historyUpdates = 0;
             const auto pollConnection = QObject::connect(&gui, &hantek::presentation::OscilloscopeController::serviceChanged,
@@ -304,17 +322,19 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             const auto historyConnection = QObject::connect(&gui, &hantek::presentation::OscilloscopeController::historyTelemetryChanged,
                                                             &gui, [&] { ++historyUpdates; });
             idleUpdates = historyUpdates = 0;
-            poll([] { return false; }, 600);
+            poll([] { return false; }, IDLE_STATUS_OBSERVATION_MS);
             require(idleUpdates == 0 && historyUpdates == 0, "an unchanged idle service resent its status");
             QObject::disconnect(pollConnection);
             QObject::disconnect(historyConnection);
-            auto seeded = usb(Mode::Triggered, 1, 138, api::Storage::Raw);
+            constexpr double REMOTE_TRIGGER_LEVEL_V = -0.25;
+            constexpr int REMOTE_PRE_TRIGGER_PERCENT = 37;
+            auto seeded = usb(Mode::Triggered, 1, CH2_CH4_CH8_MASK, api::Storage::Raw);
             seeded.ranges[1] = hantek::core::VoltageRange::Range_400mV;
             seeded.ranges[7] = hantek::core::VoltageRange::Range_2V5;
-            seeded.trigger = api::TriggerSettings{api::TriggerMode::Normal, api::TriggerEdge::Falling, 8, -0.25, 37};
+            seeded.trigger = api::TriggerSettings{api::TriggerMode::Normal, api::TriggerEdge::Falling, 8, REMOTE_TRIGGER_LEVEL_V, REMOTE_PRE_TRIGGER_PERCENT};
             require(configured(seeded), "failed to seed USB configuration");
-            require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
-                                     && !gui.isChannelActive(0) && gui.trigger_level() == -0.25 &&
+            require(poll([&] { return gui.service_channel_mask() == CH2_CH4_CH8_MASK && gui.isChannelActive(7)
+                                     && !gui.isChannelActive(0) && gui.trigger_level() == REMOTE_TRIGGER_LEVEL_V &&
                                      gui.trigger_channel() == 7 && gui.trigger_slope() == 1; }), "GUI did not follow remote trigger or mask");
             auto options = gui.serviceRateOptions("usb", "triggered");
             require(options.size() == 9 && options.front().toMap()["id"].toInt() == 1 &&
@@ -328,31 +348,31 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                     "draft channel rate ignored physical scan width or Roll metadata");
             require(scan.size() == 1 && scan.front().toMap()["id"].toInt() == 10 &&
                     scan.front().toMap()["hz"].toDouble() == 800, "wrong Scan rate");
-            gui.configureServiceMask("usb", 137, 2);
-            require(poll([&] { const auto s = status().config; return s.channel_mask == 137 && s.rate == 2 &&
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 2);
+            require(poll([&] { const auto s = status().config; return s.channel_mask == CH1_CH4_CH8_MASK && s.rate == 2 &&
                 s.storage == api::Storage::Raw && s.trigger && s.trigger->mode == api::TriggerMode::Normal &&
                 s.ranges[7] == hantek::core::VoltageRange::Range_2V5 &&
-                s.ranges[1] == hantek::core::VoltageRange::Range_20V && s.trigger->pre_trigger_percent == 37 &&
+                s.ranges[1] == hantek::core::VoltageRange::Range_20V && s.trigger->pre_trigger_percent == REMOTE_PRE_TRIGGER_PERCENT &&
                 s.trigger->edge == api::TriggerEdge::Falling && s.trigger->channel == 8 &&
-                s.trigger->level_volts == -0.25; }), "GUI lost trigger or storage selection");
-            gui.configureServiceMask("usb", 137, 2, "triggered",
+                s.trigger->level_volts == REMOTE_TRIGGER_LEVEL_V; }), "GUI lost trigger or storage selection");
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 2, "triggered",
                                      {{"trigger", "auto"}, {"trigger_edge", "rising"}, {"trigger_channel", 4},
                                       {"channel_ranges", QJsonObject{{"1","400mV"},{"8","20V"}}}});
             require(poll([&] { const auto s = gui.service_settings(); return s["trigger"] == "auto" &&
                 s["trigger_edge"] == "rising" && s["trigger_channel"].toInt() == 4 &&
                 s["channel_ranges"].toObject() == QJsonObject{{"1","400mV"}} &&
-                s["pre_trigger_percent"].toInt() == 37; }), "GUI trigger edit did not round trip");
+                s["pre_trigger_percent"].toInt() == REMOTE_PRE_TRIGGER_PERCENT; }), "GUI trigger edit did not round trip");
             gui.configureServiceMask("usb", 136, 2, "triggered", {{"trigger_channel", 0}, {"pre_trigger_percent", 0}});
             require(poll([&] { return gui.trigger_channel() == 3 && !gui.service_settings().contains("trigger_channel") &&
                     gui.service_settings()["pre_trigger_percent"].toInt(-1) == 0; }),
                     "GUI failed to restore first active trigger source");
-            gui.configureServiceMask("usb", 137, 10, "scan");
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 10, "scan");
             require(poll([&] { const auto s = status().config; return gui.trigger_channel() == -1 &&
                     s.mode == Mode::Scan && s.rate == 10 && !s.trigger && s.storage == api::Storage::Raw; }),
                     "GUI could not configure Scan");
-            gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "volts"}});
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 10, "scan", {{"storage", "volts"}});
             require(poll([&] { return gui.service_settings()["storage"] == "volts"; }), "GUI volts edit failed");
-            gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "raw"}});
+            gui.configureServiceMask("usb", CH1_CH4_CH8_MASK, 10, "scan", {{"storage", "raw"}});
             require(poll([&] { return gui.service_settings()["storage"] == "raw"; }), "GUI raw edit failed");
             gui.configureService("sim", 2, 3);
             require(poll([&] { return status().config.channel_mask == 3; }), "GUI configure failed");
@@ -365,14 +385,14 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 gui.service_channel_mask() == 1 && status().config.channel_mask == 1 &&
                 status().config.rate == 3; }), "daemon did not confirm the simulated preset");
             const auto confirmedPreset = gui.current_preset_name();
-            gui.configureServiceMask("sim", 130, 3);
+            gui.configureServiceMask("sim", CH2_CH8_MASK, 3);
             require(poll([&] { return gui.isChannelActive(7) && !gui.isChannelActive(0); }),
                     "CH2/CH8 configuration failed");
             gui.setChannelActive(7, false);
-            require(!gui.isChannelActive(7) && status().config.channel_mask == 130,
+            require(!gui.isChannelActive(7) && status().config.channel_mask == CH2_CH8_MASK,
                     "hiding a trace changed the recording");
             gui.setChannelActive(7, true);
-            gui.configureServiceMask("sim", 130, 10, "scan");
+            gui.configureServiceMask("sim", CH2_CH8_MASK, 10, "scan");
             gui.start();
             require(poll([&] { return gui.service_status().contains("unsupported"); }),
                     "rejected configuration did not reach the viewer");
@@ -381,7 +401,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             // the previously confirmed mask and start must use it.
             gui.configureServiceMask("sim", 137, 3);
             gui.configureServiceMask("sim", 129, 3);
-            gui.configureServiceMask("sim", 130, 3);
+            gui.configureServiceMask("sim", CH2_CH8_MASK, 3);
             gui.spectrum().set_channel(1);
             gui.spectrum().set_size(4096);
             gui.spectrum().set_enabled(true);
@@ -393,20 +413,20 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             gui.xy().set_channel_y(7);
             gui.xy().set_enabled(true);
             gui.start();
-            require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
+            require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == EXPECTED_PREVIEW_SAMPLES; }),
                     "GUI did not receive bounded samples");
             require(!refresh->isActive(), "active capture polled the service instead of receiving frames");
             require(gui.applyPreset("IGN_PRI_VOLT_CURR"), "could not request preset while acquisition is active");
             require(poll([&] { return gui.service_status().contains("acquisition in progress"); }),
                     "daemon rejection did not reach the viewer");
-            require(gui.current_preset_name() == confirmedPreset && gui.service_channel_mask() == 130,
+            require(gui.current_preset_name() == confirmedPreset && gui.service_channel_mask() == CH2_CH8_MASK,
                     "rejected preset changed the confirmed GUI state");
             require(gui.applyProcedure("PROC_IGN_PRI_SEC"), "could not select primary/secondary procedure");
             require(poll([&] { return gui.diagnostic_text().startsWith(QString::fromUtf8("CH2 Ignição:")); }),
                     "automatic ignition diagnosis did not consume the service's CH2 window");
             const auto data = preview({});
-            require(data.status && data.status->config.channel_mask == 130, "recording used an intermediate selection");
-            require(data.channels[1].display.size() == 512, "missing CH2");
+            require(data.status && data.status->config.channel_mask == CH2_CH8_MASK, "recording used an intermediate selection");
+            require(data.channels[1].display.size() == EXPECTED_PREVIEW_SAMPLES, "missing CH2");
             require(data.channels[2].display.empty(), "inactive CH3 has data");
             require(data.sample_rate_hz == 200000, "wrong channel clock");
             require(!data.channels[1].measurement, "plain preview computed unsolicited measurements");
@@ -414,7 +434,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(data.channels[1].positions.empty(), "plain preview sent unsolicited coordinates");
             require(poll([&] {
                 const auto [samples, positions] = gui.get_channel_trace_copy(1);
-                if (samples.size() != 512 ||
+                if (samples.size() != EXPECTED_PREVIEW_SAMPLES ||
                     positions.size() != samples.size()) {
                     return false;
                 }
@@ -436,8 +456,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(positioned.analysis && positioned.channels[1].transform.v_per_lsb > 0,
                     "analysis response omitted the channel transformation");
             const auto points = positioned.channels[1].source_points;
-            require(indexes.size() == 512 && indexes.size() == trace.size() &&
-                    points > 512 && full.size() == points, "invalid positioned preview shape");
+            require(indexes.size() == EXPECTED_PREVIEW_SAMPLES && indexes.size() == trace.size() &&
+                    points > EXPECTED_PREVIEW_SAMPLES && full.size() == points, "invalid positioned preview shape");
             require(poll([&] {
                 const auto expected = double(points - 1) / positioned.sample_rate_hz;
                 return std::abs(gui.getChannelTimeSpan(1) - expected) < 1e-12 &&
@@ -454,8 +474,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             }
             require(poll([&] { return gui.spectrum().valid() &&
                 std::abs(gui.spectrum().peak_frequency() - 100.0) <= gui.spectrum().frequency_step() &&
-                gui.math().valid() && gui.math().samples_copy().size() > 512 &&
-                gui.xy().valid() && gui.xy().points_copy().size() == 4000; }),
+                gui.math().valid() && gui.math().samples_copy().size() > EXPECTED_PREVIEW_SAMPLES &&
+                gui.xy().valid() && gui.xy().points_copy().size() == EXPECTED_TRIGGERED_BLOCK_SAMPLES; }),
                 "Qt analyzed the display envelope instead of the full service window");
             require(poll([&] { const auto f = gui.getMeasurement(1, "freq"); return f == "100.0 Hz" || f == "100,0 Hz"; }),
                     "Qt failed to use the complete CH2 measurement window");
@@ -473,7 +493,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             file = QString::fromStdString(data.status->file);
             gui.set_mode(1);
             require(!gui.spectrum().valid() && !gui.math().valid(), "service analysis leaked into another mode");
-            require(gui.trigger_channel() == 5 && gui.trigger_level() == 1.5,
+            require(gui.trigger_channel() == LOCAL_TRIGGER_CHANNEL_INDEX && gui.trigger_level() == LOCAL_TRIGGER_LEVEL_V,
                     "remote trigger changes leaked into replay");
             gui.set_mode(2);
             require(poll([&] { return gui.service_ready() && gui.is_running(); }),
@@ -489,8 +509,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         // Emulate a slow viewer with one expensive preview request per refresh.
         const auto slowStart = recording().status.blocks;
         constexpr int refreshes = 4;
+        constexpr int SLOW_VIEWER_REFRESH_DELAY_MS = 180;
         for (int refresh = 0; refresh < refreshes; ++refresh) {
-            QThread::msleep(180);
+            QThread::msleep(SLOW_VIEWER_REFRESH_DELAY_MS);
             api::PreviewRequest heavy;
             heavy.positions = heavy.analysis = heavy.measurements = true;
             const auto reply = preview(heavy);
@@ -501,11 +522,11 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 slowEnd.sequence_gaps == 0, "recording did not keep up independently of the slow preview");
         require(poll([&] { return history().evicted > 0; }), "full-rate history did not roll over its budget");
         const auto bounded = history();
-        require(bounded.budget_bytes == 262144 && bounded.peak_bytes <= 262144 && bounded.blocks >= 2,
+        require(bounded.budget_bytes == RETENTION_BUDGET_BYTES && bounded.peak_bytes <= RETENTION_BUDGET_BYTES && bounded.blocks >= 2,
                 "history was not bounded or lost its block boundaries");
         api::HistoryBlockRequest oldBlock{bounded.generation, *bounded.last_sequence, 2, 0};
         const auto oldPage = client.call_sync<api::GetHistoryBlock>(oldBlock);
-        require(oldPage && oldPage->total_points == 4000 && oldPage->analysis.size() == 4000,
+        require(oldPage && oldPage->total_points == EXPECTED_TRIGGERED_BLOCK_SAMPLES && oldPage->analysis.size() == EXPECTED_TRIGGERED_BLOCK_SAMPLES,
                 "full-rate historical window unavailable");
         page = *oldPage;
         oldBlock.generation = 0;
@@ -525,19 +546,20 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 "history masked an expired block");
         for (int index = 1; index <= 2; ++index) {
             const auto& segment = regionReply->spans[index];
-            require(segment.sequence == first + index - 1 && segment.page && segment.page->total_points == 4000 &&
+            require(segment.sequence == first + index - 1 && segment.page && segment.page->total_points == EXPECTED_TRIGGERED_BLOCK_SAMPLES &&
                     segment.boundary_before == (index == 1 ? api::SpanBoundary::UnavailableBefore
                                                            : api::SpanBoundary::TriggeredWindow) &&
-                    segment.page->analysis.size() == 4000,
+                    segment.page->analysis.size() == EXPECTED_TRIGGERED_BLOCK_SAMPLES,
                     "history did not return an independently timed complete block");
         }
         const auto& firstSpan = *regionReply->spans[1].page;
+        constexpr int HISTORY_PAGE_OFFSET_SAMPLES = 17;
         const auto tailPage = client.call_sync<api::GetHistoryBlock>(
-            api::HistoryBlockRequest{retained.generation, firstSpan.sequence, 2, 17});
-        require(tailPage && tailPage->offset == 17 && tailPage->time == firstSpan.time &&
+            api::HistoryBlockRequest{retained.generation, firstSpan.sequence, 2, HISTORY_PAGE_OFFSET_SAMPLES});
+        require(tailPage && tailPage->offset == HISTORY_PAGE_OFFSET_SAMPLES && tailPage->time == firstSpan.time &&
                 tailPage->channel_skew_ns == 0 && tailPage->channel_skew_ns == firstSpan.channel_skew_ns &&
                 !tailPage->utc_anchor_ns && !firstSpan.utc_anchor_ns &&
-                tailPage->analysis == std::vector<float>(firstSpan.analysis.begin() + 17, firstSpan.analysis.end()),
+                tailPage->analysis == std::vector<float>(firstSpan.analysis.begin() + HISTORY_PAGE_OFFSET_SAMPLES, firstSpan.analysis.end()),
                 "history page did not preserve its block timing and sample offset");
         region.channel = 3;
         const auto absent = client.call_sync<api::GetHistoryRange>(region);
@@ -547,7 +569,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         require(!client.call_sync<api::GetHistoryRange>(region), "overflowing history interval was accepted");
         hantek::recording::CaptureReader reader;
         require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");
-        require(reader.header().active_channels_mask == 130, "file header lost the final channel selection");
+        require(reader.header().active_channels_mask == CH2_CH8_MASK, "file header lost the final channel selection");
         require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written &&
                 reader.has_completion_trailer(), "recording failed verification or lacks completion trailer");
         const auto final_recording = recording();
@@ -602,12 +624,17 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 "unknown-clock replay window did not report the gap and invalidate phase");
         }
         {
+            constexpr int FILE_HEADER_BYTES = 64;
+            constexpr int BLOCK_HEADER_BYTES = 36;
+            constexpr int PAYLOAD_SIZE_OFFSET = 24;
             QFile original(file);
             require(original.open(QIODevice::ReadOnly), "opening replay fixture failed");
             auto bytes = original.readAll();
-            const int block2 = 64 + 36 + qFromLittleEndian<quint32>(bytes.constData() + 64 + 24);
-            require(bytes.size() > block2 + 36, "short replay fixture");
-            bytes[block2 + 36] = char(bytes.at(block2 + 36) ^ 1);
+            const int block2 = FILE_HEADER_BYTES + BLOCK_HEADER_BYTES + qFromLittleEndian<quint32>(
+                bytes.constData() + FILE_HEADER_BYTES + PAYLOAD_SIZE_OFFSET);
+            const int block2Payload = block2 + BLOCK_HEADER_BYTES;
+            require(bytes.size() > block2Payload, "short replay fixture");
+            bytes[block2Payload] = char(bytes.at(block2Payload) ^ 1);
             QFile corrupt(dir.filePath("gap.lsrec"));
             require(corrupt.open(QIODevice::WriteOnly) && corrupt.write(bytes) == bytes.size(), "writing replay fixture failed");
             corrupt.close();
@@ -723,8 +750,11 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                        inspect.get_channel_data_copy(1).empty() && !inspect.spectrum().valid();
             }), "replay did not resume with the restored segment");
         }
+        constexpr double ROLL_TONE_HZ = 1000.0;
+        constexpr int EXPECTED_SHORT_ROLL_WINDOW_SAMPLES = 4000;
+        constexpr int EXPECTED_ROLL_BLOCK_SAMPLES = 1000;
         auto tone = sim(1, 3, Mode::Roll);
-        tone.sim_ch1_hz = 1000.0F;
+        tone.sim_ch1_hz = static_cast<float>(ROLL_TONE_HZ);
         auto triggeredSingle = tone;
         triggeredSingle.mode = Mode::Triggered;
         triggeredSingle.single = true;
@@ -753,14 +783,17 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             viewer.math().set_scalar_b(1);
             viewer.math().set_enabled(true);
             viewer.spectrum().set_channel(0);
-            viewer.spectrum().set_size(4096);
-            viewer.spectrum().set_size(4097);
-            require(viewer.spectrum().size() == 4096, "controller accepted an unsupported FFT size");
+            constexpr int INITIAL_FFT_SAMPLES = 4096;
+            constexpr int UNSUPPORTED_FFT_SAMPLES = 4097;
+            viewer.spectrum().set_size(INITIAL_FFT_SAMPLES);
+            viewer.spectrum().set_size(UNSUPPORTED_FFT_SAMPLES);
+            require(viewer.spectrum().size() == INITIAL_FFT_SAMPLES, "controller accepted an unsupported FFT size");
             viewer.spectrum().set_enabled(true);
             require(poll([&] { return viewer.service_ready() && viewer.math().valid() &&
-                    viewer.math().samples_copy().size() == 4000 &&
-                    viewer.get_channel_data_copy(0).size() == 512 &&
-                    viewer.spectrum().valid() && std::abs(viewer.spectrum().peak_frequency() - 1000.0) <= viewer.spectrum().frequency_step(); }),
+                    viewer.math().samples_copy().size() == EXPECTED_SHORT_ROLL_WINDOW_SAMPLES &&
+                    viewer.get_channel_data_copy(0).size() == EXPECTED_PREVIEW_SAMPLES &&
+                    viewer.spectrum().valid() && std::abs(viewer.spectrum().peak_frequency() - ROLL_TONE_HZ) <=
+                        viewer.spectrum().frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");
             require(viewer.history_budget_bytes() == static_cast<qint64>(status().history.configured_budget_bytes) &&
                     viewer.history_used_bytes() > 0 && viewer.history_used_bytes() <= viewer.history_budget_bytes(),
@@ -768,15 +801,17 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             const auto initialStep = viewer.spectrum().frequency_step();
             QElapsedTimer deepAnalysisTimer;
             deepAnalysisTimer.start();
-            viewer.spectrum().set_size(65536);
+            constexpr int DEEP_FFT_SAMPLES = 65536;
+            constexpr int EXPECTED_DEEP_ROLL_SAMPLES = 65000;
+            viewer.spectrum().set_size(DEEP_FFT_SAMPLES);
             require(poll([&] {
                 const auto rate = 2 * viewer.spectrum().nyquist_frequency();
                 const auto step = viewer.spectrum().frequency_step();
-                return viewer.analysis_window_points() == 65000 && viewer.service_ready() &&
-                    viewer.get_channel_data_copy(0).size() == 512 && viewer.spectrum().valid() &&
-                    step < initialStep && std::abs(step * 65536 - rate) < 1e-6 &&
-                    std::abs(viewer.spectrum().window_duration() * rate - 65000) < 1e-6 &&
-                    std::abs(viewer.spectrum().peak_frequency() - 1000.0) <= step;
+                return viewer.analysis_window_points() == EXPECTED_DEEP_ROLL_SAMPLES && viewer.service_ready() &&
+                    viewer.get_channel_data_copy(0).size() == EXPECTED_PREVIEW_SAMPLES && viewer.spectrum().valid() &&
+                    step < initialStep && std::abs(step * DEEP_FFT_SAMPLES - rate) < 1e-6 &&
+                    std::abs(viewer.spectrum().window_duration() * rate - EXPECTED_DEEP_ROLL_SAMPLES) < 1e-6 &&
+                    std::abs(viewer.spectrum().peak_frequency() - ROLL_TONE_HZ) <= step;
             }),
                     "Qt did not compute FFT from the deep Roll window");
             std::cout << "Deep Roll IPC and FFT ready in " << deepAnalysisTimer.elapsed() << " ms\n";
@@ -807,21 +842,24 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 rollRange->spans[1].page->source == hantek::core::SignalSource::Simulated,
                 "simulator Roll history lacked sample-clock continuity");
         api::PreviewRequest rollShape;
+        constexpr int ROLL_ANALYSIS_BLOCKS = 4;
         rollShape.analysis = true;
-        rollShape.analysis_blocks = 4;
+        rollShape.analysis_blocks = ROLL_ANALYSIS_BLOCKS;
         const auto rollAnalysis = preview(rollShape);
         const auto& rollSamples = rollAnalysis.channels[0].analysis;
-        require(rollAnalysis.analysis && rollAnalysis.analysis->blocks == 4 && rollSamples.size() == 4000 &&
-                rollAnalysis.analysis->time < rollAnalysis.time && rollAnalysis.channels[0].display.size() == 512,
+        require(rollAnalysis.analysis && rollAnalysis.analysis->blocks == ROLL_ANALYSIS_BLOCKS &&
+                rollSamples.size() == EXPECTED_SHORT_ROLL_WINDOW_SAMPLES &&
+                rollAnalysis.analysis->time < rollAnalysis.time && rollAnalysis.channels[0].display.size() == EXPECTED_PREVIEW_SAMPLES,
                 "daemon did not separate multi-block analysis from the latest preview");
         const auto lastAnalysisSequence = rollAnalysis.sequence;
         require(lastAnalysisSequence >= 3, "multi-block analysis ended before the fourth block");
+        const auto firstAnalysisSequence = lastAnalysisSequence - (ROLL_ANALYSIS_BLOCKS - 1);
         require(rollAnalysis.analysis->generation == rollHistory.generation &&
-                rollAnalysis.analysis->first_sequence == lastAnalysisSequence - 3 &&
+                rollAnalysis.analysis->first_sequence == firstAnalysisSequence &&
                 rollAnalysis.analysis->configuration_segment == rollRange->spans[1].page->configuration_segment,
                 "daemon did not identify the analysis interval independently of the preview");
         const auto analysisHistory = client.call_sync<api::GetHistoryRange>(
-            api::HistoryRangeRequest{rollHistory.generation, lastAnalysisSequence - 3, 1, 4, std::nullopt});
+            api::HistoryRangeRequest{rollHistory.generation, firstAnalysisSequence, 1, ROLL_ANALYSIS_BLOCKS, std::nullopt});
         require(analysisHistory.has_value(), "analysis history unavailable");
         std::vector<float> expectedAnalysis;
         const auto& analysisSession = rollAnalysis.analysis->session_id;
@@ -831,7 +869,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(span.page && span.page->session_id == analysisSession, "analysis spans crossed a session boundary");
             expectedAnalysis.insert(expectedAnalysis.end(), span.page->analysis.begin(), span.page->analysis.end());
         }
-        require(analysisHistory->spans.size() == 4 && rollSamples == expectedAnalysis,
+        require(analysisHistory->spans.size() == ROLL_ANALYSIS_BLOCKS && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
         const auto& firstAnalysis = *analysisHistory->spans[0].page;
         require(rollAnalysis.analysis->time_quality == firstAnalysis.time_quality &&
@@ -850,11 +888,11 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                             recorded.has_completion_trailer(), "Roll recording did not end cleanly");
                     break;
                 }
-                if (batch->sequence_id < lastAnalysisSequence - 3 ||
+                if (batch->sequence_id < firstAnalysisSequence ||
                     batch->sequence_id > lastAnalysisSequence) {
                     continue;
                 }
-                require(batch->channels[0].size() == 1000, "recorded analysis block has an unexpected size");
+                require(batch->channels[0].size() == EXPECTED_ROLL_BLOCK_SAMPLES, "recorded analysis block has an unexpected size");
                 for (const float sample : batch->channels[0]) {
                     require(compared < rollSamples.size() &&
                             std::bit_cast<std::uint32_t>(rollSamples[compared]) == std::bit_cast<std::uint32_t>(sample),
@@ -871,9 +909,10 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             replay.spectrum().set_size(1024);
             replay.spectrum().set_enabled(true);
             require(replay.replay().loadLsrec(rollFile), "1 kHz LSREC replay did not open");
-            require(poll([&] { return replay.spectrum().valid() && replay.get_channel_data_copy(0).size() == 1000 &&
-                    replay.analysis_window_points() == 1000 &&
-                    std::abs(replay.spectrum().peak_frequency() - 1000.0) <= replay.spectrum().frequency_step(); }),
+            require(poll([&] { return replay.spectrum().valid() &&
+                    replay.get_channel_data_copy(0).size() == EXPECTED_ROLL_BLOCK_SAMPLES &&
+                    replay.analysis_window_points() == EXPECTED_ROLL_BLOCK_SAMPLES &&
+                    std::abs(replay.spectrum().peak_frequency() - ROLL_TONE_HZ) <= replay.spectrum().frequency_step(); }),
                     "1 kHz LSREC replay FFT did not match the reference within one bin");
         }
         {
@@ -911,6 +950,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;
         singleViewer.set_service_endpoint(name);
+        constexpr int SINGLE_OVERRIDE_FLUSH_MS = 175;
+        constexpr unsigned EXPECTED_DEFAULT_FLUSH_MS = 250U;
         singleViewer.set_mode(2);
         require(poll([&] { return singleViewer.service_ready() && singleViewer.service_channel_mask() == 1; }),
                 "Single viewer did not attach");
@@ -920,7 +961,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 require(armed && armed->state == api::State::Armed, "Single did not acknowledge arming");
             } else {
                 const auto beforePreset = singleViewer.current_preset_name();
-                require(singleViewer.recording().setProperty("flushMs", 175),
+                require(singleViewer.recording().setProperty("flushMs", SINGLE_OVERRIDE_FLUSH_MS),
                         "could not set the Single flush interval");
                 require(singleViewer.applyPreset("SEN_CRANK_INDUCTIVE"),
                         "could not configure the preset before Single");
@@ -938,7 +979,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             const auto settled = status();
             const auto singleFile = QString::fromStdString(settled.file);
             require(!singleFile.isEmpty() && settled.blocks == 1, "Single produced more or fewer than one block");
-            require(recording().flush_ms == (round == 0 ? 250U : 175U),
+            require(recording().flush_ms == (round == 0 ? EXPECTED_DEFAULT_FLUSH_MS : static_cast<unsigned>(SINGLE_OVERRIDE_FLUSH_MS)),
                     "Single recording did not use the expected flush interval");
             hantek::recording::CaptureReader singleReader;
             require(singleReader.open(QFileInfo(singleFile).filesystemFilePath()).has_value() &&
@@ -965,8 +1006,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(!start(with_flush(bad)),
                     "invalid flush interval was accepted");
         }
-        require(!start(with_flush(200, false)), "preview-only start accepted a recording flush interval");
-        api::StartRequest dropping = with_flush(200);
+        constexpr int DROP_RUN_FLUSH_MS = 200;
+        require(!start(with_flush(DROP_RUN_FLUSH_MS, false)), "preview-only start accepted a recording flush interval");
+        api::StartRequest dropping = with_flush(DROP_RUN_FLUSH_MS);
         dropping.recording.queue_policy = api::QueuePolicy::Drop;
         api::StartRequest preview_drop = dropping;
         preview_drop.record = false;
@@ -974,7 +1016,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         const auto repeat = start(dropping);
         require(repeat && QString::fromStdString(repeat->file) != file, "repeat recording failed or reused path");
         require(poll([&] { return status().blocks > 0; }), "repeat start failed");
-        require(poll([&] { const auto r = recording(); return r.flush_ms == 200 && r.overflow_policy == "drop"; }),
+        require(poll([&] { const auto r = recording(); return r.flush_ms == DROP_RUN_FLUSH_MS && r.overflow_policy == "drop"; }),
                 "daemon ignored the requested flush interval or queue policy");
         (void)stop();
         require(poll([&] { return status().state == api::State::Finished; }), "repeat stop failed");
@@ -1037,8 +1079,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                         "viewer segment did not pass integrity audit");
             }
         }
+        constexpr unsigned long long DISK_RESERVE_TOO_LARGE_FOR_TEST_VOLUME_BYTES = 9007199254740991ULL;
         api::StartRequest reserve;
-        reserve.recording.disk_reserve_bytes = 9007199254740991ULL;
+        reserve.recording.disk_reserve_bytes = DISK_RESERVE_TOO_LARGE_FOR_TEST_VOLUME_BYTES;
         const auto reserved = start(reserve);
         require(reserved.has_value(), "valid free-space reserve was rejected synchronously");
         require(poll([&] { return status().error.find("Espaco livre abaixo da reserva") != std::string::npos; }),
@@ -1052,7 +1095,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return viewer.service_ready(); }), "reserve viewer could not attach");
             require(viewer.recording().setProperty("diskReserveMiB", 0), "reserve property was unavailable");
             require(viewer.recording().setProperty("syncOnClose", true), "sync property was unavailable");
-            require(viewer.recording().setProperty("flushMs", 175), "flush property was unavailable");
+            constexpr int VIEWER_OVERRIDE_FLUSH_MS = 175;
+            require(viewer.recording().setProperty("flushMs", VIEWER_OVERRIDE_FLUSH_MS), "flush property was unavailable");
             viewer.start();
             require(poll([&] { return viewer.is_running() && !viewer.recording_manifest().isEmpty() &&
                     viewer.recording_manifest() != QString::fromStdString(reserved->manifest) &&
@@ -1062,7 +1106,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return status().state == api::State::Finished; }),
                     "viewer did not finish the recording with a reserve override");
             require(status().sync_on_close, "viewer sync policy was not applied");
-            require(recording().flush_ms == 175, "viewer flush interval was not applied");
+            require(recording().flush_ms == VIEWER_OVERRIDE_FLUSH_MS, "viewer flush interval was not applied");
             require(QFileInfo::exists(viewer.recording_manifest()), "reserve manifest was not published");
         }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
@@ -1117,7 +1161,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         request = stalled->next();
         require(request && request->id == api::Configure::id, "unexpected request before mismatched ACK");
         waiting.start();
-        waiting.set_history_budget_bytes(1024 * 1024);
+        constexpr int REQUESTED_HISTORY_BUDGET_BYTES = 1024 * 1024;
+        waiting.set_history_budget_bytes(REQUESTED_HISTORY_BUDGET_BYTES);
         waiting.single();
         // History is independent of the pending configuration; starts wait for it.
         const auto history_request = stalled->next();
@@ -1126,17 +1171,19 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         require(stalled->idle(), "a start was sent before the configuration was confirmed");
         stalled->reply(*request, fake_status(3));
         auto history_status = fake_status(3);
-        history_status.history.configured_budget_bytes = history_status.history.budget_bytes = 1024 * 1024;
+        history_status.history.configured_budget_bytes = history_status.history.budget_bytes =
+            REQUESTED_HISTORY_BUDGET_BYTES;
         stalled->reply(*history_request, history_status);
-        require(poll([&] { return waiting.history_budget_bytes() == 1024 * 1024; }) &&
+        require(poll([&] { return waiting.history_budget_bytes() == REQUESTED_HISTORY_BUDGET_BYTES; }) &&
                 stalled->idle() && waiting.current_preset_name() == prior,
                 "mismatched configuration armed Single or changed the confirmed preset");
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for timeout test");
         request = stalled->next();
         require(request && request->id == api::Configure::id, "wrong pending operation");
         waiting.start();
+        constexpr int CONFIGURATION_TIMEOUT_TEST_WAIT_MS = 7000;
         require(poll([&] { return !waiting.service_ready() && waiting.service_status().contains("Tempo limite"); },
-                     7000), "configuration did not time out");
+                     CONFIGURATION_TIMEOUT_TEST_WAIT_MS), "configuration did not time out");
         require(waiting.current_preset_name() == prior && waiting.service_settings().isEmpty(),
                 "timed-out configuration was reported as confirmed");
         require(stalled->idle(), "a queued start was sent after timeout");

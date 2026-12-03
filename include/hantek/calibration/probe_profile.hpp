@@ -238,6 +238,9 @@ struct TriggerTransformResult {
 
 /// Perfil de Calibração e Rastreabilidade Completo por Canal e Faixa (G13)
 struct CalibrationProfile {
+    static constexpr float NOMINAL_ZERO_ADC_CODE = 2048.0F;
+    static constexpr float MAX_ADC_CODE = static_cast<float>(core::MAX_RAW_ADC_CODE);
+
     std::string profile_id{"nominal_v1"};              // Identificador persistente e auditável do perfil
     uint32_t version{1};                               // Versão do formato do perfil
     uint8_t channel{0};                                // Índice do canal (0..7)
@@ -247,7 +250,7 @@ struct CalibrationProfile {
     bool inverted{false};                              // Inversão de polaridade (afeta sinal e borda de trigger)
 
     // Coeficientes do estágio analógico e conversor ADC
-    float zero_offset_adc{2048.0F}; // Ponto zero em contagens ADC (0..4095)
+    float zero_offset_adc{NOMINAL_ZERO_ADC_CODE}; // Ponto zero em contagens ADC (0..4095)
     float gain_correction{
         1.0F}; // Ganho de calibração relativo (fator multiplicador)
     float v_per_lsb{0.010F};      // Resolução nominal da faixa em V/LSB
@@ -293,10 +296,10 @@ struct CalibrationProfile {
         const float denom = (v_per_lsb * gain_correction) * probe.scale_factor;
         if (denom == 0.0F) {
             return static_cast<core::RawSample>(
-                std::clamp(zero_offset_adc, 0.0F, 4095.0F));
+                std::clamp(zero_offset_adc, 0.0F, MAX_ADC_CODE));
         }
         const float raw = zero_offset_adc + (y_untared / denom);
-        return static_cast<core::RawSample>(std::clamp(raw, 0.0F, 4095.0F));
+        return static_cast<core::RawSample>(std::clamp(raw, 0.0F, MAX_ADC_CODE));
     }
 
     /// Mapeamento bidirecional de Trigger com preservação física (G13):
@@ -324,7 +327,7 @@ struct CalibrationProfile {
 
         if (denom == 0.0F) {
             result.adc_code = static_cast<uint16_t>(
-                std::clamp(zero_offset_adc, 0.0F, 4095.0F));
+                std::clamp(zero_offset_adc, 0.0F, MAX_ADC_CODE));
             result.effective_physical_level = raw_to_physical(result.adc_code);
             result.clamped = true;
             return result;
@@ -332,11 +335,12 @@ struct CalibrationProfile {
 
         const float raw_f = zero_offset_adc + (y_untared / denom);
 
-        if (raw_f < 0.0F || raw_f > 4095.0F) {
+        if (raw_f < 0.0F || raw_f > MAX_ADC_CODE) {
             result.clamped = true;
         }
 
-        const auto clamped_raw = static_cast<core::RawSample>(std::clamp(std::lround(raw_f), 0L, 4095L));
+        const auto clamped_raw = static_cast<core::RawSample>(
+            std::clamp(std::lround(raw_f), 0L, static_cast<long>(core::MAX_RAW_ADC_CODE)));
         result.adc_code = clamped_raw;
         result.effective_physical_level = raw_to_physical(clamped_raw);
         return result;
@@ -426,7 +430,7 @@ struct CalibrationProfile {
         p.source = CalibrationSource::Nominal;
         p.probe = get_standard_probe(probe_type);
         p.inverted = inverted;
-        p.zero_offset_adc = 2048.0F;
+        p.zero_offset_adc = NOMINAL_ZERO_ADC_CODE;
         p.gain_correction = 1.0F;
         p.v_per_lsb = static_cast<float>(core::volts_per_lsb(range));
         p.user_zero_offset = 0.0F;

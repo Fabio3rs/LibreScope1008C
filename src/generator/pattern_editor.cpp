@@ -28,23 +28,23 @@ bool PatternEditor::save_squ(const std::filesystem::path& path) const {
 }
 
 bool PatternEditor::apply_preset(std::string_view name) {
+    constexpr double HALF_STEP_RATE_HZ = 400.0;
     DigitalPatternModel pattern;
     if (name == "Default" || name == "Padrao") {
         pattern = DigitalPatternModel::make_default();
     } else if (name == "SquareWave" || name == "OndaQuadrada") {
-        pattern = DigitalPatternModel::make_square_wave(1000.0, 40, 0.5);
+        pattern = DigitalPatternModel::make_square_wave();
     } else if (name == "CKP_60_2" || name == "CKP60_2") {
-        pattern =
-            DigitalPatternModel::make_ckp_60_2(1000.0, 720, true, 1, 90.0);
+        pattern = DigitalPatternModel::make_ckp_60_2();
     } else if (name == "CKP_36_1" || name == "CKP36_1") {
-        pattern =
-            DigitalPatternModel::make_ckp_36_1(1000.0, 720, true, 1, 90.0);
+        pattern = DigitalPatternModel::make_ckp_36_1();
     } else if (name == "StepperFull" || name == "PassoFull") {
-        pattern = DigitalPatternModel::make_stepper_motor(200.0, StepperMode::FullStep, 10);
+        pattern = DigitalPatternModel::make_stepper_motor();
     } else if (name == "StepperWave" || name == "PassoWave") {
-        pattern = DigitalPatternModel::make_stepper_motor(200.0, StepperMode::WaveDrive, 10);
+        pattern = DigitalPatternModel::make_stepper_motor(
+            DigitalPatternModel::DEFAULT_STEPPER_RATE_HZ, StepperMode::WaveDrive);
     } else if (name == "StepperHalf" || name == "PassoHalf") {
-        pattern = DigitalPatternModel::make_stepper_motor(400.0, StepperMode::HalfStep, 10);
+        pattern = DigitalPatternModel::make_stepper_motor(HALF_STEP_RATE_HZ, StepperMode::HalfStep);
     } else {
         return false;
     }
@@ -118,7 +118,8 @@ void PatternEditor::clear() {
 
 PatternEditor::Upload PatternEditor::upload() const {
     std::scoped_lock lock(mutex_);
-    return {static_cast<std::uint32_t>(std::clamp(std::round(pattern_.step_us()), 1.0, 30'000'000.0)),
+    return {static_cast<std::uint32_t>(std::clamp(std::round(pattern_.step_us()), DigitalPatternModel::kMinSpeedUs,
+                                                  DigitalPatternModel::kMaxSpeedUs)),
             pattern_.to_byte_positions()};
 }
 

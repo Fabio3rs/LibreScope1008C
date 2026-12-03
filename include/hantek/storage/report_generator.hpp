@@ -19,6 +19,9 @@ namespace hantek::storage {
 
 /// Opções de personalização e metadados para emissão de relatórios técnicos (G33)
 struct ReportOptions {
+    static constexpr int DEFAULT_CHART_WIDTH_PX = 1200;
+    static constexpr int DEFAULT_CHART_HEIGHT_PX = 600;
+
     std::string title{"Relatório de Diagnóstico Osciloscópico"};
     std::string subtitle{"LibreScope 1008C - Diagnóstico de Sinais Automotivos e Industriais"};
     std::string vehicle_or_equipment{"Veículo de Teste / Bancada"};
@@ -40,8 +43,8 @@ struct ReportOptions {
     double end_time_s{-1.0};               ///< Se <= 0 ou < start_time_s, exporta todo o sinal disponível
 
     // Dimensões do gráfico gerado para impressão/relatório
-    int chart_width{1200};
-    int chart_height{600};
+    int chart_width{DEFAULT_CHART_WIDTH_PX};
+    int chart_height{DEFAULT_CHART_HEIGHT_PX};
 
     [[nodiscard]] static ReportOptions from_variant_map(const QVariantMap& map);
     [[nodiscard]] QVariantMap to_variant_map() const;
@@ -49,12 +52,15 @@ struct ReportOptions {
 
 /// Dados e traços analógicos e digitais preparados para exportação
 struct WaveformExportData {
+    static constexpr double DEFAULT_SAMPLE_RATE_HZ = 100'000.0;
+    static constexpr double DEFAULT_TIMEBASE_S_PER_DIVISION = 0.001;
+
     std::optional<core::SignalSource> source;
     std::optional<core::TimeQuality> time_quality;
     bool gap_before{false};
     uint64_t gap_duration_ns{0};
-    double sample_rate_hz{100'000.0};
-    double timebase_s_per_div{0.001};
+    double sample_rate_hz{DEFAULT_SAMPLE_RATE_HZ};
+    double timebase_s_per_div{DEFAULT_TIMEBASE_S_PER_DIVISION};
     int timebase_index{3};
     std::string trigger_description{"CH1 Borda de Subida @ 0.00 V"};
     std::string acquisition_mode{"Triggered"};
@@ -73,7 +79,7 @@ struct WaveformExportData {
         core::ChannelStatistics stats{};
     };
 
-    std::array<ChannelData, 8> channels{};
+    std::array<ChannelData, core::SampleBatch::CHANNEL_SLOTS> channels{};
     std::optional<ChannelData> reference_trace;
     double reference_sample_rate_hz{0.0};
     std::optional<ChannelData> math_trace;

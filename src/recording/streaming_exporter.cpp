@@ -1,4 +1,5 @@
 #include "hantek/recording/streaming_exporter.hpp"
+#include "hantek/core/amr_layout.hpp"
 #include "hantek/core/staged_output.hpp"
 #include "hantek/storage/scope_csv.hpp"
 
@@ -17,9 +18,12 @@ namespace hantek::recording {
 
 namespace {
 
+constexpr int MIN_EXPORT_CHUNK_SAMPLES = 256;
+
 template <typename Float>
 void write_fixed_decimal(std::ostream& os, Float value, int precision) {
-    char buffer[128];
+    constexpr int FIXED_DECIMAL_BUFFER_BYTES = 128;
+    char buffer[FIXED_DECIMAL_BUFFER_BYTES];
     if constexpr (requires { std::to_chars(buffer, buffer + sizeof(buffer), value,
                                            std::chars_format::fixed, precision); }) {
         if (precision >= 0 && precision < static_cast<int>(sizeof(buffer))) {
@@ -150,11 +154,12 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     uint64_t start_sample,
     uint64_t total_samples,
     uint8_t effective_mask,
-    const std::array<core::PhysicalUnit, 8>& units,
+    const std::array<core::PhysicalUnit, CAPTURE_CHANNEL_SLOTS>& units,
     ProgressCallback progress_cb,
     const std::atomic<bool>* cancel_flag
 ) {
-    std::array<char, 64 * 1024> output_buffer;
+    constexpr int CSV_OUTPUT_BUFFER_BYTES = 64 * 1024;
+    std::array<char, CSV_OUTPUT_BUFFER_BYTES> output_buffer;
     std::ofstream os;
     os.rdbuf()->pubsetbuf(output_buffer.data(), output_buffer.size());
     os.open(output_path, std::ios::binary | std::ios::trunc);
@@ -200,7 +205,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     }
     os << "# ActiveChannels: ";
     bool first_ch = true;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (effective_mask & (1U << ch)) {
             if (!first_ch) {
                 os << ",";
@@ -217,7 +222,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         case TimeReference::AbsoluteTimestamp: os << "HostTime_s"; break;
         case TimeReference::SampleIndex: os << "SampleIndex"; break;
     }
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (effective_mask & (1U << ch)) {
             os << ",CH" << (ch + 1);
             const auto symbol = core::to_string(units[ch]);
@@ -231,7 +236,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     }
     os << "\n";
 
-    const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
+    const size_t chunk_limit = std::max<size_t>(MIN_EXPORT_CHUNK_SAMPLES, options.chunk_samples);
     uint64_t samples_written = 0;
     // Interior boundaries also appear as gap_before on the following span.
     size_t gaps_recorded = gap_at_end ? 1 : 0;
@@ -271,7 +276,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
             if (span.sample_rate_hz != current_rate) {
                 current_rate = span.sample_rate_hz;
                 os << "# SampleRateHzAtSampleIndex: " << current_sample + span.window_offset << ' ';
-                write_fixed_decimal(os, current_rate, 9);
+                constexpr int SPAN_RATE_DECIMALS = 9;
+                write_fixed_decimal(os, current_rate, SPAN_RATE_DECIMALS);
                 os << '\n';
             }
             const bool known_timing = span.time_quality != core::TimeQuality::Unknown;
@@ -290,7 +296,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 const auto i = span.window_offset + offset;
                 if (options.time_reference == TimeReference::RelativeSeconds) {
                     const auto t = elapsed + static_cast<long double>(offset) / span.sample_rate_hz;
-                    write_fixed_decimal(os, t, 9);
+                    constexpr int RELATIVE_TIME_DECIMALS = 9;
+                    write_fixed_decimal(os, t, RELATIVE_TIME_DECIMALS);
                 } else if (options.time_reference == TimeReference::AbsoluteTimestamp) {
                     const auto ns = span.estimated_host_time_ns(offset);
                     if (ns) {
@@ -298,15 +305,17 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                             ++host_time_regressions;
                             os << "# HostTimeRegressionAtSampleIndex: " << current_sample + i << '\n';
                         }
-                        os << *ns / 1'000'000'000 << '.' << std::setfill('0') << std::setw(9)
-                           << *ns % 1'000'000'000 << std::setfill(' ');
+                        constexpr int NANOSECONDS_PER_SECOND = 1'000'000'000;
+                        constexpr int NANOSECOND_DECIMALS = 9;
+                        os << *ns / NANOSECONDS_PER_SECOND << '.' << std::setfill('0') << std::setw(NANOSECOND_DECIMALS)
+                           << *ns % NANOSECONDS_PER_SECOND << std::setfill(' ');
                     }
                     previous_host_time_ns = ns;
                 } else {
                     os << current_sample + i;
                 }
 
-                for (size_t ch = 0; ch < 8; ++ch) {
+                for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
                     if (!(effective_mask & (1U << ch))) {
                         continue;
                     }
@@ -357,7 +366,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     }
 
     size_t active_ch_count = 0;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (effective_mask & (1U << ch)) {
             ++active_ch_count;
         }
@@ -390,7 +399,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_scope_
     // The vendor parses as double. Keep the same value in its floating-point conversion.
     const auto channel = std::countr_zero(effective_mask);
     const auto rate = reader.sample_rate_hz_at(start_sample);
-    const auto chunk = std::max<size_t>(256, options.chunk_samples);
+    const auto chunk = std::max<size_t>(MIN_EXPORT_CHUNK_SAMPLES, options.chunk_samples);
     std::vector<CaptureWindowSpan> spans;
     uint64_t written = 0;
     bool known_timing = true;
@@ -476,7 +485,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
 
     size_t active_ch_count = 0;
     int single_ch_idx = -1;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (effective_mask & (1U << ch)) {
             ++active_ch_count;
             single_ch_idx = static_cast<int>(ch);
@@ -488,7 +497,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
     if (is_single_channel) {
         // Formato legado Scope.exe monocanal (.txt)
         os << "#CHANNEL:CH" << (single_ch_idx + 1) << "\n";
-        os << std::fixed << std::setprecision(9);
+        constexpr int LEGACY_CLOCK_DECIMALS = 9;
+        os << std::fixed << std::setprecision(LEGACY_CLOCK_DECIMALS);
         os << "#CLOCK=" << dt << "\n";
         os << "#SIZE=" << total_samples << "\n";
         os << "#PROBE=1\n";
@@ -497,7 +507,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
     } else {
         // Formato multicanal tab-separated (.tsv)
         bool first = true;
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
             if (effective_mask & (1U << ch)) {
                 if (!first) {
                     os << "\t";
@@ -509,7 +519,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         os << "\n";
     }
 
-    const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
+    const size_t chunk_limit = std::max<size_t>(MIN_EXPORT_CHUNK_SAMPLES, options.chunk_samples);
     uint64_t samples_written = 0;
     std::vector<CaptureWindowSpan> spans;
     os << std::fixed << std::setprecision(options.float_precision);
@@ -553,7 +563,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
                 os << batch.channels[single_ch_idx][i] << "\n";
             } else {
                 bool first = true;
-                for (size_t ch = 0; ch < 8; ++ch) {
+                for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
                     if (!(effective_mask & (1U << ch))) {
                         continue;
                     }
@@ -634,7 +644,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
     };
 
     std::vector<size_t> active_channels;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (effective_mask & (1U << ch)) {
             active_channels.push_back(ch);
         }
@@ -644,18 +654,15 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
     const uint32_t num_points = static_cast<uint32_t>(total_samples);
 
     // 1. Assinatura mágica UTF-16LE para "HTK-DSO-AM" (20 bytes)
-    static constexpr uint8_t MAGIC_DSO[20] = {
-        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
-    };
-    fs.write(reinterpret_cast<const char*>(MAGIC_DSO), 20);
+    fs.write(reinterpret_cast<const char*>(core::amr_layout::FLOAT_SIGNATURE), sizeof(core::amr_layout::FLOAT_SIGNATURE));
 
     // 2. Canais (2 bytes) e Pontos (4 bytes)
     fs.write(reinterpret_cast<const char*>(&num_channels), sizeof(uint16_t));
     fs.write(reinterpret_cast<const char*>(&num_points), sizeof(uint32_t));
 
     // 3. Espaço reservado para as escalas min/max (num_channels * 16 bytes)
-    std::vector<double> placeholder_scales(num_channels * 2, 0.0);
-    const size_t scales_offset = 26;
+    std::vector<double> placeholder_scales(num_channels * core::amr_layout::SCALE_VALUES_PER_CHANNEL, 0.0);
+    const size_t scales_offset = core::amr_layout::HEADER_BYTES;
     fs.write(reinterpret_cast<const char*>(placeholder_scales.data()), placeholder_scales.size() * sizeof(double));
 
     if (!fs.good()) {
@@ -670,7 +677,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
     };
     std::vector<ChannelScales> scales(num_channels);
 
-    const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
+    const size_t chunk_limit = std::max<size_t>(MIN_EXPORT_CHUNK_SAMPLES, options.chunk_samples);
     uint64_t total_channel_work = static_cast<uint64_t>(num_channels) * num_points;
     uint64_t channel_work_done = 0;
     const double rate_hz = reader.sample_rate_hz_at(start_sample);

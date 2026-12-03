@@ -71,6 +71,9 @@ signals:
     void patternDataUpdated();
 
 private:
+    static constexpr double DEFAULT_CURSOR_1_FRACTION = 0.20;
+    static constexpr double DEFAULT_CURSOR_2_FRACTION = 0.80;
+
     bool edited(bool changed);
     void refresh();
     void update_readout();
@@ -78,8 +81,8 @@ private:
     OscilloscopeController& scope_;
     generator::PatternEditor& editor_;
     generator::DigitalPatternModel pattern_;
-    double cursor1_percent_{0.20};
-    double cursor2_percent_{0.80};
+    double cursor1_percent_{DEFAULT_CURSOR_1_FRACTION};
+    double cursor2_percent_{DEFAULT_CURSOR_2_FRACTION};
     QString readout_text_;
 };
 

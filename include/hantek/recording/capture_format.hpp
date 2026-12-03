@@ -16,8 +16,17 @@
 
 namespace hantek::recording {
 
+inline constexpr int CAPTURE_SIGNATURE_BYTES = 8;
+inline constexpr int CAPTURE_CHANNEL_SLOTS = 8;
+inline constexpr uint8_t ALL_CAPTURE_CHANNELS_MASK = (1U << CAPTURE_CHANNEL_SLOTS) - 1U;
+
+// Manifest segments serialize the CRC as a prefix and eight hexadecimal digits.
+inline constexpr std::string_view MANIFEST_CRC32_PREFIX = "0x";
+inline constexpr int MANIFEST_CRC32_HEX_DIGITS = 8;
+inline constexpr int MANIFEST_CRC32_BASE = 16;
+
 /// Magic de cabeçalho do arquivo de captura LibreScope (8 bytes com terminador nulo)
-inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC = {
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC = {
     'L', 'S', 'R', 'E', 'C', '0', '1', '\0'
 };
 
@@ -29,17 +38,17 @@ inline constexpr uint32_t CAPTURE_FORMAT_VERSION = 1;
 
 // Version 1 writers emitted floats even when the header selected raw ADC.
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION_2 = 2;
-inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC_V2 = {
     'L', 'S', 'R', 'E', 'C', '0', '2', 0
 };
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION_3 = 3;
-inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V3 = {
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC_V3 = {
     'L', 'S', 'R', 'E', 'C', '0', '3', '\0'
 };
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION_4 = 4;
-inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V4{'L','S','R','E','C','0','4',0};
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC_V4{'L','S','R','E','C','0','4',0};
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION_5 = 5;
-inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V5{'L','S','R','E','C','0','5',0};
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC_V5{'L','S','R','E','C','0','5',0};
 
 constexpr bool has_extended_capture_header(uint32_t version) noexcept {
     return version >= CAPTURE_FORMAT_VERSION_2 && version <= CAPTURE_FORMAT_VERSION_5;
@@ -50,10 +59,10 @@ inline constexpr uint8_t HAS_FIRST_SEQUENCE = 2;
 inline constexpr uint8_t HAS_CHANNEL_RANGES = 4;
 inline constexpr uint8_t HAS_COMPLETION_TRAILER = 8;
 // Optional V2 trailer at EOF. The first missing sequence follows the last block.
-inline constexpr std::array<uint8_t, 8> USB_GAP_TRAILER{'L','S','G','A','P','0','1',0};
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> USB_GAP_TRAILER{'L','S','G','A','P','0','1',0};
 
 /// Mágica de encerramento formal verificável do arquivo de captura (LSEND01\0)
-inline constexpr std::array<uint8_t, 8> CAPTURE_TRAILER_MAGIC{'L','S','E','N','D','0','1',0};
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_TRAILER_MAGIC{'L','S','E','N','D','0','1',0};
 
 /// Motivo formal de encerramento da gravação
 enum class ClosureReason : uint32_t {
@@ -101,7 +110,7 @@ constexpr std::string_view to_string(CaptureIntegrityStatus status) noexcept {
     return "Unknown";
 }
 
-using ChannelRanges = std::array<uint8_t, 8>;
+using ChannelRanges = std::array<uint8_t, CAPTURE_CHANNEL_SLOTS>;
 
 constexpr bool valid_channel_ranges(uint8_t mask, const ChannelRanges& ranges) {
     for (size_t ch = 0; ch < ranges.size(); ++ch) {
@@ -137,25 +146,31 @@ enum BlockFlags : uint8_t {
 
 // Bits 4–6 of CRC-protected block flags. Zero identifies older files.
 inline constexpr uint8_t BLOCK_TIME_QUALITY_MASK = 0x70;
+namespace detail {
+inline constexpr int BLOCK_TIME_HARDWARE_CLOCK = 0x10;
+inline constexpr int BLOCK_TIME_HOST_MONOTONIC = 0x20;
+inline constexpr int BLOCK_TIME_INTERPOLATED = 0x30;
+inline constexpr int BLOCK_TIME_UNKNOWN = 0x40;
+} // namespace detail
 
 [[nodiscard]] constexpr uint8_t encode_block_time_quality(core::TimeQuality quality) noexcept {
     using core::TimeQuality;
     switch (quality) {
-    case TimeQuality::HardwareClock: return 0x10;
-    case TimeQuality::HostMonotonic: return 0x20;
-    case TimeQuality::InterpolatedOrInferred: return 0x30;
-    case TimeQuality::Unknown: return 0x40;
+    case TimeQuality::HardwareClock: return detail::BLOCK_TIME_HARDWARE_CLOCK;
+    case TimeQuality::HostMonotonic: return detail::BLOCK_TIME_HOST_MONOTONIC;
+    case TimeQuality::InterpolatedOrInferred: return detail::BLOCK_TIME_INTERPOLATED;
+    case TimeQuality::Unknown: return detail::BLOCK_TIME_UNKNOWN;
     }
-    return 0x40;
+    return detail::BLOCK_TIME_UNKNOWN;
 }
 
 [[nodiscard]] constexpr core::TimeQuality decode_block_time_quality(uint8_t flags) noexcept {
     using core::TimeQuality;
     switch (flags & BLOCK_TIME_QUALITY_MASK) {
-    case 0x10: return TimeQuality::HardwareClock;
-    case 0x20: return TimeQuality::HostMonotonic;
+    case detail::BLOCK_TIME_HARDWARE_CLOCK: return TimeQuality::HardwareClock;
+    case detail::BLOCK_TIME_HOST_MONOTONIC: return TimeQuality::HostMonotonic;
     case 0:
-    case 0x30: return TimeQuality::InterpolatedOrInferred;
+    case detail::BLOCK_TIME_INTERPOLATED: return TimeQuality::InterpolatedOrInferred;
     default: return TimeQuality::Unknown;
     }
 }
@@ -164,7 +179,7 @@ inline constexpr uint8_t BLOCK_TIME_QUALITY_MASK = 0x70;
 
 /// Cabeçalho fixo do arquivo de captura (64 bytes exatos)
 struct CaptureFileHeader {
-    std::array<uint8_t, 8> magic;       ///< 'LSREC01\0' ou 'LSREC02\0'
+    std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> magic;       ///< 'LSREC01\0' ou 'LSREC02\0'
     uint32_t version{CAPTURE_FORMAT_VERSION}; ///< Versão do formato
     uint32_t header_size{sizeof(CaptureFileHeader)}; ///< Tamanho do cabeçalho (64)
     uint64_t start_timestamp_ns{0};     ///< Timestamp Unix Epoch do início da captura (ns)
@@ -181,9 +196,12 @@ struct CaptureFileHeader {
 static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");
 
 struct CaptureChannelTransform {
-    float v_per_lsb{0.010F};
+    static constexpr float DEFAULT_VOLTS_PER_LSB = 0.010F;
+    static constexpr float DEFAULT_ZERO_ADC_CODE = 2048.0F;
+
+    float v_per_lsb{DEFAULT_VOLTS_PER_LSB};
     float cal_gain{1.0F};
-    float cal_zero{2048.0F};
+    float cal_zero{DEFAULT_ZERO_ADC_CODE};
     float cal_offset{};
     float probe_attenuation{1.0F};
     uint8_t unit{};
@@ -202,7 +220,7 @@ static_assert(sizeof(CaptureChannelTransform) == 24);
 // V4 appends this extension to the fixed header. The CRC covers all eight
 // channel records, in physical channel order.
 struct CaptureTransformExtension {
-    std::array<CaptureChannelTransform, 8> channels;
+    std::array<CaptureChannelTransform, CAPTURE_CHANNEL_SLOTS> channels;
     uint32_t crc32{};
 };
 static_assert(sizeof(CaptureTransformExtension) == 196);
@@ -221,7 +239,8 @@ inline bool valid_capture_transform(const CaptureChannelTransform& channel) noex
     }
     // Coefficients can be individually finite and still overflow together.
     const auto transform = channel.to_transform();
-    return std::isfinite(transform.raw_to_physical(0)) && std::isfinite(transform.raw_to_physical(4095));
+    return std::isfinite(transform.raw_to_physical(0)) &&
+           std::isfinite(transform.raw_to_physical(core::MAX_RAW_ADC_CODE));
 }
 
 /// Cabeçalho de bloco append-only (36 bytes exatos)
@@ -241,7 +260,7 @@ static_assert(sizeof(BlockHeader) == 36, "BlockHeader deve possuir exatamente 36
 
 /// Registro final verificável de encerramento de sessão / trailer (64 bytes exatos)
 struct CaptureCompletionTrailer {
-    std::array<uint8_t, 8> magic{CAPTURE_TRAILER_MAGIC}; ///< 'LSEND01\0'
+    std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> magic{CAPTURE_TRAILER_MAGIC}; ///< 'LSEND01\0'
     uint32_t version{1};                                  ///< Versão do trailer (1)
     uint32_t trailer_size{sizeof(CaptureCompletionTrailer)}; ///< Tamanho (64 bytes)
     uint32_t closure_reason{0};                           ///< ClosureReason
@@ -262,16 +281,23 @@ constexpr bool valid_scan_tail(uint8_t channels, size_t words, uint8_t width) no
     if (!words) {
         return width == 0;
     }
-    return width >= channels && width <= 8 && words < width;
+    return width >= channels && width <= CAPTURE_CHANNEL_SLOTS && words < width;
 }
 
+namespace detail {
+inline constexpr int LSREC_BITS_PER_BYTE = 8;
+inline constexpr int CRC32_TABLE_ENTRIES = 256;
+inline constexpr int CRC32_SLICE_BYTES = 8;
+} // namespace detail
+
 /// Gerador de tabela CRC-32 (IEEE 802.3 padrão)
-constexpr std::array<uint32_t, 256> make_crc32_table() noexcept {
-    std::array<uint32_t, 256> t{};
-    for (uint32_t i = 0; i < 256; ++i) {
+constexpr std::array<uint32_t, detail::CRC32_TABLE_ENTRIES> make_crc32_table() noexcept {
+    std::array<uint32_t, detail::CRC32_TABLE_ENTRIES> t{};
+    constexpr auto REFLECTED_IEEE_POLYNOMIAL = 0xEDB88320L;
+    for (uint32_t i = 0; i < detail::CRC32_TABLE_ENTRIES; ++i) {
         uint32_t c = i;
-        for (int k = 0; k < 8; ++k) {
-            c = (c & 1) ? (0xEDB88320L ^ (c >> 1)) : (c >> 1);
+        for (int k = 0; k < detail::LSREC_BITS_PER_BYTE; ++k) {
+            c = (c & 1) ? (REFLECTED_IEEE_POLYNOMIAL ^ (c >> 1)) : (c >> 1);
         }
         t[i] = c;
     }
@@ -280,7 +306,7 @@ constexpr std::array<uint32_t, 256> make_crc32_table() noexcept {
 
 /// Cálculo portátil e rápido de CRC32 (IEEE 802.3 padrão com lookup table)
 inline constexpr auto make_crc32_slices() noexcept {
-    std::array<std::array<uint32_t, 256>, 8> slices{};
+    std::array<std::array<uint32_t, detail::CRC32_TABLE_ENTRIES>, detail::CRC32_SLICE_BYTES> slices{};
     slices[0] = make_crc32_table();
     for (size_t slice = 1; slice < slices.size(); ++slice) {
         for (size_t byte = 0; byte < slices[slice].size(); ++byte) {
@@ -293,17 +319,19 @@ inline constexpr auto make_crc32_slices() noexcept {
 
 class Crc32 {
 public:
-    static uint32_t calculate(std::span<const uint8_t> data, uint32_t init_crc = 0xFFFFFFFF) noexcept {
+    static constexpr auto INITIAL_REMAINDER = 0xFFFFFFFFU;
+
+    static uint32_t calculate(std::span<const uint8_t> data, uint32_t init_crc = INITIAL_REMAINDER) noexcept {
         uint32_t crc = init_crc;
         if constexpr (std::endian::native == std::endian::little) {
-            while (data.size() >= 8) {
+            while (data.size() >= detail::CRC32_SLICE_BYTES) {
                 uint32_t head;
                 std::memcpy(&head, data.data(), sizeof(head));
                 head ^= crc;
                 crc = TABLE[7][head & 0xff] ^ TABLE[6][(head >> 8) & 0xff] ^
                       TABLE[5][(head >> 16) & 0xff] ^ TABLE[4][head >> 24] ^
                       TABLE[3][data[4]] ^ TABLE[2][data[5]] ^ TABLE[1][data[6]] ^ TABLE[0][data[7]];
-                data = data.subspan(8);
+                data = data.subspan(detail::CRC32_SLICE_BYTES);
             }
         }
         for (uint8_t byte : data) {
@@ -317,19 +345,29 @@ private:
     static inline constexpr auto TABLE = make_crc32_slices();
 };
 
+inline constexpr int CAPTURE_SESSION_UUID_BYTES = 16;
+inline constexpr int CAPTURE_SESSION_UUID_TEXT_LENGTH = 36;
+
+namespace detail {
+inline constexpr int SEGMENT_INDEX_OFFSET_BYTES = CAPTURE_SESSION_UUID_BYTES;
+inline constexpr int SEGMENT_INDEX_BYTES = 4;
+inline constexpr int SEGMENT_CRC_OFFSET_BYTES = SEGMENT_INDEX_OFFSET_BYTES + SEGMENT_INDEX_BYTES;
+inline constexpr int SEGMENT_CRC_BYTES = 4;
+} // namespace detail
+
 struct CaptureSegmentIdentity {
-    std::array<uint8_t, 16> session_uuid{};
+    std::array<uint8_t, CAPTURE_SESSION_UUID_BYTES> session_uuid{};
     uint32_t index{};
 
     bool operator==(const CaptureSegmentIdentity&) const = default;
 };
 
-using CaptureSegmentExtension = std::array<uint8_t, 24>;
+using CaptureSegmentExtension = std::array<uint8_t, detail::SEGMENT_CRC_OFFSET_BYTES + detail::SEGMENT_CRC_BYTES>;
 
-inline std::string format_session_uuid(const std::array<uint8_t, 16>& uuid) {
+inline std::string format_session_uuid(const std::array<uint8_t, CAPTURE_SESSION_UUID_BYTES>& uuid) {
     constexpr std::string_view digits = "0123456789abcdef";
     std::string result;
-    result.reserve(36);
+    result.reserve(CAPTURE_SESSION_UUID_TEXT_LENGTH);
     for (size_t i = 0; i < uuid.size(); ++i) {
         if (i == 4 || i == 6 || i == 8 || i == 10) {
             result.push_back('-');
@@ -348,13 +386,14 @@ inline bool valid_segment_identity(const CaptureSegmentIdentity& identity) noexc
 inline CaptureSegmentExtension encode_segment_identity(const CaptureSegmentIdentity& identity) noexcept {
     CaptureSegmentExtension extension{};
     std::ranges::copy(identity.session_uuid, extension.begin());
-    for (size_t byte = 0; byte < 4; ++byte) {
-        extension[16 + byte] =
-            static_cast<uint8_t>(identity.index >> (8 * byte));
+    for (size_t byte = 0; byte < detail::SEGMENT_INDEX_BYTES; ++byte) {
+        extension[detail::SEGMENT_INDEX_OFFSET_BYTES + byte] =
+            static_cast<uint8_t>(identity.index >> (detail::LSREC_BITS_PER_BYTE * byte));
     }
-    const auto crc = Crc32::calculate(std::span(extension).first<20>());
-    for (size_t byte = 0; byte < 4; ++byte) {
-        extension[20 + byte] = static_cast<uint8_t>(crc >> (8 * byte));
+    const auto crc = Crc32::calculate(std::span(extension).first<detail::SEGMENT_CRC_OFFSET_BYTES>());
+    for (size_t byte = 0; byte < detail::SEGMENT_CRC_BYTES; ++byte) {
+        extension[detail::SEGMENT_CRC_OFFSET_BYTES + byte] =
+            static_cast<uint8_t>(crc >> (detail::LSREC_BITS_PER_BYTE * byte));
     }
     return extension;
 }
@@ -364,12 +403,14 @@ inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
     CaptureSegmentIdentity identity{};
     std::copy_n(extension.begin(), identity.session_uuid.size(), identity.session_uuid.begin());
     uint32_t crc{};
-    for (size_t byte = 0; byte < 4; ++byte) {
-        identity.index |= static_cast<uint32_t>(extension[16 + byte]) << (8 * byte);
-        crc |= static_cast<uint32_t>(extension[20 + byte]) << (8 * byte);
+    static_assert(detail::SEGMENT_INDEX_BYTES == detail::SEGMENT_CRC_BYTES);
+    for (size_t byte = 0; byte < detail::SEGMENT_INDEX_BYTES; ++byte) {
+        const auto shift = detail::LSREC_BITS_PER_BYTE * byte;
+        identity.index |= static_cast<uint32_t>(extension[detail::SEGMENT_INDEX_OFFSET_BYTES + byte]) << shift;
+        crc |= static_cast<uint32_t>(extension[detail::SEGMENT_CRC_OFFSET_BYTES + byte]) << shift;
     }
     if (!valid_segment_identity(identity) ||
-        crc != Crc32::calculate(std::span(extension).first<20>())) {
+        crc != Crc32::calculate(std::span(extension).first<detail::SEGMENT_CRC_OFFSET_BYTES>())) {
         return std::nullopt;
     }
     return identity;
@@ -381,7 +422,7 @@ inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noex
     static_assert(offsetof(BlockHeader, block_crc32) == 32);
     if (version < CAPTURE_FORMAT_VERSION_3 ||
         version > CAPTURE_FORMAT_VERSION_5) {
-        return 0xffffffffU;
+        return Crc32::INITIAL_REMAINDER;
     }
     return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
                               offsetof(BlockHeader, block_crc32)});
@@ -418,8 +459,10 @@ inline bool is_valid_trailer(const CaptureCompletionTrailer& trailer) noexcept {
         rate <= 0) {
         return std::nullopt;
     }
-    const auto delta = std::round(sample_offset * 1'000'000'000.0L / rate);
-    if (!(delta >= 0 && delta < 0x1p64L)) {
+    constexpr long double NANOSECONDS_PER_SECOND = 1'000'000'000.0L;
+    constexpr long double UINT64_UPPER_BOUND_EXCLUSIVE = 0x1p64L;
+    const auto delta = std::round(sample_offset * NANOSECONDS_PER_SECOND / rate);
+    if (!(delta >= 0 && delta < UINT64_UPPER_BOUND_EXCLUSIVE)) {
         return std::nullopt;
     }
     const auto ns = static_cast<uint64_t>(delta);

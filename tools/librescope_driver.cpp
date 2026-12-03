@@ -20,11 +20,13 @@ int windows_error(const char* operation) {
 }
 
 bool published_inf(std::string_view name) {
-    if (!name.starts_with("oem") || !name.ends_with(".inf") ||
-        name.size() <= 7) {
+    constexpr std::string_view PREFIX = "oem";
+    constexpr std::string_view EXTENSION = ".inf";
+    constexpr auto AFFIX_LENGTH = PREFIX.size() + EXTENSION.size();
+    if (!name.starts_with(PREFIX) || !name.ends_with(EXTENSION) || name.size() <= AFFIX_LENGTH) {
         return false;
     }
-    return name.substr(3, name.size() - 7).find_first_not_of("0123456789") == name.npos;
+    return name.substr(PREFIX.size(), name.size() - AFFIX_LENGTH).find_first_not_of("0123456789") == name.npos;
 }
 
 struct DeviceSet {

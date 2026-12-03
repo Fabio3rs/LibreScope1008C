@@ -8,6 +8,8 @@ namespace {
 
 // Search the Portuguese and English catalogue without requiring a system locale.
 std::string search_key(std::string_view text) {
+    constexpr int ACCENTED_LATIN_LEAD_BYTE = 0xc3;
+    constexpr int ASCII_BYTE_LIMIT = 0x80;
     constexpr std::string_view accented[] = {
         "ÀÁÂÃÄàáâãä", "Çç", "ÉÊÈËéêèë", "ÍÎÌÏíîìï", "ÓÔÕÒÖóôõòö", "ÚÛÙÜúûùü"
     };
@@ -16,7 +18,7 @@ std::string search_key(std::string_view text) {
     key.reserve(text.size());
     for (size_t i = 0; i < text.size();) {
         const auto c = static_cast<unsigned char>(text[i]);
-        if (c == 0xc3 && i + 1 < text.size()) {
+        if (c == ACCENTED_LATIN_LEAD_BYTE && i + 1 < text.size()) {
             const auto pair = text.substr(i, 2);
             bool folded = false;
             for (size_t j = 0; j < plain.size(); ++j) {
@@ -31,7 +33,7 @@ std::string search_key(std::string_view text) {
                 continue;
             }
         }
-        key.push_back(c < 0x80 ? static_cast<char>(std::tolower(c)) : text[i]);
+        key.push_back(c < ASCII_BYTE_LIMIT ? static_cast<char>(std::tolower(c)) : text[i]);
         ++i;
     }
     return key;
@@ -823,8 +825,9 @@ void append_charging_procedures(std::vector<DiagnosticProcedure>& v) {
 
 const std::vector<DiagnosticProcedure>& AutomotiveCatalog::get_all_procedures() {
     static const std::vector<DiagnosticProcedure> catalog = []() {
+        constexpr int INITIAL_PROCEDURE_CAPACITY = 50;
         std::vector<DiagnosticProcedure> v;
-        v.reserve(50);
+        v.reserve(INITIAL_PROCEDURE_CAPACITY);
         append_ignition_procedures(v);
         append_actuators_procedures(v);
         append_sensors_procedures(v);

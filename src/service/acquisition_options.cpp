@@ -219,7 +219,8 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
             }
         } else if (arg == "--trigger-channel") {
             unsigned channel{};
-            valid = parse_nonnegative(value, channel) && channel >= 1 && channel <= 8;
+            valid = parse_nonnegative(value, channel) && channel >= 1 &&
+                    channel <= static_cast<unsigned>(AcquisitionOptions::CHANNEL_SLOTS);
             trigger_channel = channel;
         } else if (arg == "--trigger-level") {
             float level{};
@@ -230,7 +231,8 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
             trigger_edge = value == "falling" ? hantek::core::TriggerSlope::Falling : hantek::core::TriggerSlope::Rising;
         } else if (arg == "--pre-trigger") {
             unsigned percent{};
-            valid = parse_nonnegative(value, percent) && percent <= 100;
+            valid = parse_nonnegative(value, percent) &&
+                    percent <= static_cast<unsigned>(core::TriggerConfig::MAX_PRE_TRIGGER_PERCENT);
             pre_trigger = percent;
         } else if (arg == "--storage") {
             valid = value == "volts" || value == "raw";
@@ -247,7 +249,8 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
             valid = parse_nonnegative(value, max_samples);
         } else if (arg == "--channels") {
             count_specified = true;
-            valid = parse_nonnegative(value, channel_count) && channel_count >= 1 && channel_count <= 8;
+            valid = parse_nonnegative(value, channel_count) && channel_count >= 1 &&
+                    channel_count <= AcquisitionOptions::CHANNEL_SLOTS;
         } else if (arg == "--channel-mask") {
             valid = parse_nonnegative(value, channel_mask) && channel_mask != 0;
         } else if (arg == "--duration") {
@@ -274,10 +277,12 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
                     queue_blocks >= hantek::recording::RecordingQueue::min_capacity &&
                     queue_blocks <= hantek::recording::RecordingQueue::max_capacity_limit;
         } else if (arg == "--flush-ms") {
-            valid = parse_nonnegative(value, flush_ms) && flush_ms >= 1 && flush_ms <= 60'000;
+            valid = parse_nonnegative(value, flush_ms) && flush_ms >= 1 &&
+                    flush_ms <= AcquisitionOptions::MAX_RECORDING_FLUSH_MS;
         } else if (arg == "--status-interval") {
+            constexpr int MAX_STATUS_INTERVAL_S = 86'400;
             valid = parse_nonnegative(value, o.status_interval_s) && o.status_interval_s >= 1 &&
-                    o.status_interval_s <= 86'400;
+                    o.status_interval_s <= MAX_STATUS_INTERVAL_S;
         } else if (arg == "--queue-memory-bytes") {
             uint64_t bytes = 0;
             valid = parse_nonnegative(value, bytes);
@@ -353,7 +358,8 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         errors << "--trigger-channel requer um canal ativo\n";
         return std::nullopt;
     }
-    if (o.rate_code == SampleRateCode::Rate_2_4MSa && o.pre_trigger.value_or(50) != 50) {
+    if (o.rate_code == SampleRateCode::Rate_2_4MSa &&
+        o.pre_trigger.value_or(protocol::PEAK_RATE_PRE_TRIGGER_PERCENT) != protocol::PEAK_RATE_PRE_TRIGGER_PERCENT) {
         errors << "A taxa 0 requer pre-trigger de 50%\n";
         return std::nullopt;
     }

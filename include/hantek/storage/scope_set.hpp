@@ -35,9 +35,11 @@ struct ScopeSetChannel {
 };
 
 struct ScopeSetChannels {
+    static constexpr int CHANNEL_RECORDS = 8;
+
     std::uint16_t channel_reference{};
     // Scope displays populated records as enabled in Vertical Setup.
-    std::array<std::optional<ScopeSetChannel>, 8> channels{};
+    std::array<std::optional<ScopeSetChannel>, CHANNEL_RECORDS> channels{};
 };
 
 enum class ScopeSetError { InvalidHeader, TruncatedChannelTable };

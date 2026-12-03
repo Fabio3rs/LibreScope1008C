@@ -9,6 +9,13 @@
 
 namespace hantek::experimental {
 
+namespace detail {
+// Zstd frame identifiers from RFC 8878, distinct from the container metadata tags.
+inline constexpr uint32_t ZSTD_FRAME_MAGIC = 0xFD2FB528U;
+inline constexpr uint32_t ZSTD_SKIPPABLE_FIRST_MAGIC = 0x184D2A50U;
+inline constexpr uint32_t ZSTD_SKIPPABLE_LAST_MAGIC = 0x184D2A5FU;
+} // namespace detail
+
 enum class CodecId : uint8_t {
     None = 0,
     Zstd = 1,

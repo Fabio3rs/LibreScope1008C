@@ -8,4 +8,6 @@ namespace hantek::service {
 // 65,536 float32 analysis samples take 2 MiB plus preview and metadata.
 inline constexpr int max_analysis_blocks = 128;
 
+inline constexpr unsigned MAX_HISTORY_BYTES = 512U * 1024 * 1024;
+
 } // namespace hantek::service

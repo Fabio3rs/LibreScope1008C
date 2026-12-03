@@ -222,7 +222,8 @@ std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBat
 bool CaptureReader::find_next_marker(std::streamoff start, std::stop_token stop) {
     file_.clear();
     file_.seekg(start);
-    std::array<char, 65536> buffer;
+    constexpr int MARKER_SEARCH_BUFFER_BYTES = 65536;
+    std::array<char, MARKER_SEARCH_BUFFER_BYTES> buffer;
     const uint32_t marker = BLOCK_SYNC_MARKER;
     while (file_ && !stop.stop_requested()) {
         file_.read(buffer.data(), buffer.size());
@@ -501,9 +502,10 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             block_file_crc = Crc32::calculate(chunk, ~block_file_crc);
         }
         // Chunk boundaries and the start of the ADC tail are both word aligned.
+        constexpr int MAX_RAW_ADC_HIGH_BYTE = core::MAX_RAW_ADC_CODE >> 8;
         for (size_t high = std::max(adc_offset, offset) - offset + 1;
              high < length; high += 2) {
-            invalid_adc |= chunk[high] > 0x0f;
+            invalid_adc |= chunk[high] > MAX_RAW_ADC_HIGH_BYTE;
         }
         if (visit_payload) {
             visit_payload(b_hdr, offset, chunk);
@@ -526,7 +528,8 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             output->session_id = session_id_;
         }
         output->host_timestamp_ns = static_cast<uint64_t>(b_hdr.timestamp_ns);
-        output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
+    constexpr double NANOSECONDS_PER_SECOND = 1e9;
+    output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / NANOSECONDS_PER_SECOND;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
             ? header_.channel_rate_hz : header_.sample_rate_hz;
         output->time_quality = header_.version >= CAPTURE_FORMAT_VERSION_3
@@ -535,7 +538,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     }
     if (copy_samples) {
         const uint8_t* src = payload_buffer_.data();
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
             if (!(b_hdr.channel_mask & (1 << ch))) {
                 continue;
             }

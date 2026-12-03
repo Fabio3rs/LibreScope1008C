@@ -19,10 +19,12 @@ enum class RfcError {
 struct RfcWaveform {
     static constexpr size_t kHeaderSize = 8;
     static constexpr size_t kMaxPoints = 16'384; // Capacidade máxima típica de buffer no Hantek 1008C
+    static constexpr int DEFAULT_SAMPLE_COUNT = 4000;
+    static constexpr int NOMINAL_ZERO_ADC_CODE = 2048;
 
-    uint32_t num_points{4000};
+    uint32_t num_points{DEFAULT_SAMPLE_COUNT};
     uint16_t volt_div{0};     // Código da escala V/div (mapeado para a tabela de hardware)
-    uint16_t zero_pos{2048};   // Posição de zero offset ADC (típico 2048 para ADC 12-bit)
+    uint16_t zero_pos{NOMINAL_ZERO_ADC_CODE}; // Posição de zero offset ADC (típico 2048 para ADC 12-bit)
     std::vector<int16_t> samples{};
 
     [[nodiscard]] size_t expected_file_size() const noexcept {
@@ -31,6 +33,10 @@ struct RfcWaveform {
 };
 
 class RfcFormat {
+    static constexpr int POINT_COUNT_HIGH_WORD_OFFSET_BYTES = 2;
+    static constexpr int VOLT_DIV_OFFSET_BYTES = 4;
+    static constexpr int ADC_ZERO_OFFSET_BYTES = 6;
+
 public:
     static std::expected<RfcWaveform, RfcError> read(std::istream& is) {
         std::array<uint8_t, RfcWaveform::kHeaderSize> header{};
@@ -39,9 +45,9 @@ public:
                                             : RfcError::InvalidSize);
         }
         RfcWaveform rfc{};
-        rfc.num_points = read_u16(header.data()) | (uint32_t{read_u16(header.data() + 2)} << 16);
-        rfc.volt_div = read_u16(header.data() + 4);
-        rfc.zero_pos = read_u16(header.data() + 6);
+        rfc.num_points = read_u16(header.data()) | (uint32_t{read_u16(header.data() + POINT_COUNT_HIGH_WORD_OFFSET_BYTES)} << 16);
+        rfc.volt_div = read_u16(header.data() + VOLT_DIV_OFFSET_BYTES);
+        rfc.zero_pos = read_u16(header.data() + ADC_ZERO_OFFSET_BYTES);
 
         if (rfc.num_points == 0) {
             return std::unexpected(RfcError::TooFewPoints);
@@ -83,9 +89,9 @@ public:
 
         // Header (8 bytes)
         write_u16(out.data(), static_cast<uint16_t>(rfc.num_points));
-        write_u16(out.data() + 2, static_cast<uint16_t>(rfc.num_points >> 16));
-        write_u16(out.data() + 4, rfc.volt_div);
-        write_u16(out.data() + 6, rfc.zero_pos);
+        write_u16(out.data() + POINT_COUNT_HIGH_WORD_OFFSET_BYTES, static_cast<uint16_t>(rfc.num_points >> 16));
+        write_u16(out.data() + VOLT_DIV_OFFSET_BYTES, rfc.volt_div);
+        write_u16(out.data() + ADC_ZERO_OFFSET_BYTES, rfc.zero_pos);
 
         // Sample data
         uint8_t* sample_ptr = out.data() + RfcWaveform::kHeaderSize;

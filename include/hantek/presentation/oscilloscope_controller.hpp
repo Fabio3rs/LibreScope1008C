@@ -86,6 +86,12 @@ struct ChannelPresentationConfig {
 class OscilloscopeController : public QObject {
     Q_OBJECT
 
+    static constexpr int ANALOG_CHANNEL_COUNT = static_cast<int>(core::SampleBatch::CHANNEL_SLOTS);
+    static constexpr int DEFAULT_HISTORY_BUDGET_BYTES = 32 * 1024 * 1024;
+    static constexpr int INITIAL_ANALYSIS_WINDOW_POINTS = 512;
+    static constexpr int DEFAULT_EXPORT_IMAGE_WIDTH_PX = 1280;
+    static constexpr int DEFAULT_EXPORT_IMAGE_HEIGHT_PX = 720;
+
     Q_PROPERTY(QString acquisitionState READ acquisition_state NOTIFY acquisitionStateChanged)
     Q_PROPERTY(bool isRecording READ is_recording NOTIFY recordingChanged)
     Q_PROPERTY(qint64 historyBudgetBytes READ history_budget_bytes WRITE set_history_budget_bytes NOTIFY historyTelemetryChanged)
@@ -204,7 +210,7 @@ public:
     [[nodiscard]] QString diagnostic_text() const { return diagnostic_text_; }
     [[nodiscard]] QString current_amr_file() const { return current_amr_file_; }
     [[nodiscard]] QString current_preset_name() const { return current_preset_name_; }
-    [[nodiscard]] int channel_count() const noexcept { return 8; }
+    [[nodiscard]] int channel_count() const noexcept { return ANALOG_CHANNEL_COUNT; }
 
     [[nodiscard]] QString acquisition_state() const { return acquisition_state_; }
     [[nodiscard]] bool is_recording() const { return is_recording_; }
@@ -294,7 +300,8 @@ public:
     Q_INVOKABLE QVariantMap getSessionSummary() const;
 
     // Exportação de Imagens, Relatórios e Dados Técnicos (G33)
-    Q_INVOKABLE bool exportImage(const QString& filePath, int width = 1280, int height = 720,
+    Q_INVOKABLE bool exportImage(const QString& filePath, int width = DEFAULT_EXPORT_IMAGE_WIDTH_PX,
+                                 int height = DEFAULT_EXPORT_IMAGE_HEIGHT_PX,
                                  bool printFriendly = true, double startTime = 0.0, double endTime = -1.0);
     Q_INVOKABLE bool exportPdfReport(const QString& filePath, const QVariantMap& reportOptions = {});
     Q_INVOKABLE bool exportHtmlReport(const QString& filePath, const QVariantMap& reportOptions = {});
@@ -422,10 +429,10 @@ private:
 
     std::unique_ptr<backends::SimulatedDevice> sim_device_;
     mutable std::mutex data_mutex_;
-    std::array<std::vector<float>, 8> service_display_;
+    std::array<std::vector<float>, ANALOG_CHANNEL_COUNT> service_display_;
     bool service_analysis_has_transforms_{false};
-    std::array<std::vector<double>, 8> service_display_positions_;
-    std::array<double, 8> service_source_span_{};
+    std::array<std::vector<double>, ANALOG_CHANNEL_COUNT> service_display_positions_;
+    std::array<double, ANALOG_CHANNEL_COUNT> service_source_span_{};
     double channel_time_span_locked(size_t channel) const;
     core::SampleBatch latest_batch_;
     double display_sample_rate_hz_{0.0};
@@ -444,8 +451,8 @@ private:
     QString current_preset_name_{"Padrão (Senoides Sintéticas)"};
     QString active_procedure_id_{""};
 
-    std::array<ChannelPresentationConfig, 8> channels_{};
-    std::array<core::ChannelStatistics, 8> stats_{};
+    std::array<ChannelPresentationConfig, ANALOG_CHANNEL_COUNT> channels_{};
+    std::array<core::ChannelStatistics, ANALOG_CHANNEL_COUNT> stats_{};
 
     // Estado da ferramenta FFT (G21)
     SpectrumEngine spectrum_{this}; // settings, calculation and latest result (a QObject child)
@@ -478,12 +485,12 @@ private:
     QStringList session_warnings_{};
 
     // Telemetria de Histórico e Memória em RAM (C06/C14)
-    qint64 history_budget_bytes_{32 * 1024 * 1024};
+    qint64 history_budget_bytes_{DEFAULT_HISTORY_BUDGET_BYTES};
     qint64 history_used_bytes_{0};
     int history_blocks_count_{0};
     double history_duration_sec_{0.0};
-    int analysis_window_points_{512};
-    service::AcquisitionHistory local_history_{32 * 1024 * 1024};
+    int analysis_window_points_{INITIAL_ANALYSIS_WINDOW_POINTS};
+    service::AcquisitionHistory local_history_{DEFAULT_HISTORY_BUDGET_BYTES};
     std::optional<LocalHistoryOrigin> local_history_last_{};
 };
 

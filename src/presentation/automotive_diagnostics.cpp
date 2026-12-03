@@ -4,50 +4,56 @@
 #include "hantek/automotive/catalog.hpp"
 #include "hantek/automotive/ignition_analyzer.hpp"
 #include "hantek/automotive/preset_database.hpp"
+#include "hantek/core/samples.hpp"
 
 #include <QStringList>
+#include <array>
 
 namespace hantek::presentation {
+namespace {
+
+struct PresetCategoryOption {
+    automotive::DiagnosticCategory category;
+    const char* label;
+};
+
+constexpr int ALL_CATEGORIES_INDEX = 0;
+constexpr int FIRST_FILTERED_CATEGORY_INDEX = 1;
+constexpr std::array PRESET_CATEGORY_OPTIONS{
+    PresetCategoryOption{automotive::DiagnosticCategory::Ignition, "Ignição (Primária & Secundária)"},
+    PresetCategoryOption{automotive::DiagnosticCategory::Actuators, "Atuadores e Injetores"},
+    PresetCategoryOption{automotive::DiagnosticCategory::Sensors, "Sensores do Motor"},
+    PresetCategoryOption{automotive::DiagnosticCategory::CommunicationBus, "Redes de Comunicação (CAN/LIN)"},
+    PresetCategoryOption{automotive::DiagnosticCategory::ChargingStarting, "Carga e Partida"},
+};
+constexpr int CHANNEL_SLOTS = static_cast<int>(core::SampleBatch::CHANNEL_SLOTS);
+constexpr int NO_SECOND_CHANNEL = -1;
+
+constexpr bool valid_channel(int channel) noexcept {
+    return channel >= 0 && channel < CHANNEL_SLOTS;
+}
+
+} // namespace
 
 QVariantList AutomotiveDiagnostics::getPresetCategories() const {
-    return QVariantList{
-        "Todas as Categorias",
-        "Ignição (Primária & Secundária)",
-        "Atuadores e Injetores",
-        "Sensores do Motor",
-        "Redes de Comunicação (CAN/LIN)",
-        "Carga e Partida"
-    };
+    QVariantList categories{"Todas as Categorias"};
+    for (const auto& option : PRESET_CATEGORY_OPTIONS) {
+        categories.append(option.label);
+    }
+    return categories;
 }
 
 QVariantList AutomotiveDiagnostics::getPresetsForCategory(int categoryIndex) const {
     QVariantList list;
+    const bool all = categoryIndex == ALL_CATEGORIES_INDEX;
+    if (!all && (categoryIndex < FIRST_FILTERED_CATEGORY_INDEX ||
+                 categoryIndex >= FIRST_FILTERED_CATEGORY_INDEX + static_cast<int>(PRESET_CATEGORY_OPTIONS.size()))) {
+        return list;
+    }
     const auto& presets = automotive::PresetDatabase::get_all_presets();
 
     for (const auto& p : presets) {
-        bool match = (categoryIndex == 0);
-        if (categoryIndex == 1 &&
-            p.category == automotive::DiagnosticCategory::Ignition) {
-            match = true;
-        }
-        if (categoryIndex == 2 &&
-            p.category == automotive::DiagnosticCategory::Actuators) {
-            match = true;
-        }
-        if (categoryIndex == 3 &&
-            p.category == automotive::DiagnosticCategory::Sensors) {
-            match = true;
-        }
-        if (categoryIndex == 4 &&
-            p.category == automotive::DiagnosticCategory::CommunicationBus) {
-            match = true;
-        }
-        if (categoryIndex == 5 &&
-            p.category == automotive::DiagnosticCategory::ChargingStarting) {
-            match = true;
-        }
-
-        if (match) {
+        if (all || p.category == PRESET_CATEGORY_OPTIONS[categoryIndex - FIRST_FILTERED_CATEGORY_INDEX].category) {
             QVariantMap item;
             item["id"] = QString::fromStdString(p.id);
             item["name"] = QString::fromStdString(p.name);
@@ -155,13 +161,13 @@ QVariantMap AutomotiveDiagnostics::getCatalogSummary() const {
 
 QVariantMap AutomotiveDiagnostics::runIgnitionAnalysis(int channel, int polarity) {
     QVariantMap res;
-    if (channel < 0 || channel >= 8) {
+    if (!valid_channel(channel)) {
         res["valid"] = false;
         res["quality_assessment"] = "Canal inválido";
         return res;
     }
 
-    auto traces = traces_ ? traces_(channel, -1) : Traces{};
+    auto traces = traces_ ? traces_(channel, NO_SECOND_CHANNEL) : Traces{};
     auto& samples = traces.first;
     const double sample_rate = traces.sample_rate_hz;
     const auto unit = traces.first_unit;
@@ -196,13 +202,13 @@ QVariantMap AutomotiveDiagnostics::runIgnitionAnalysis(int channel, int polarity
 
 QVariantMap AutomotiveDiagnostics::runCrankshaftAnalysis(int channel) {
     QVariantMap res;
-    if (channel < 0 || channel >= 8) {
+    if (!valid_channel(channel)) {
         res["valid"] = false;
         res["quality_assessment"] = "Canal inválido";
         return res;
     }
 
-    auto traces = traces_ ? traces_(channel, -1) : Traces{};
+    auto traces = traces_ ? traces_(channel, NO_SECOND_CHANNEL) : Traces{};
     auto& samples = traces.first;
     const double sample_rate = traces.sample_rate_hz;
 
@@ -232,7 +238,7 @@ QVariantMap AutomotiveDiagnostics::runCrankshaftAnalysis(int channel) {
 
 QVariantMap AutomotiveDiagnostics::runCkpCmpCorrelation(int ckp_channel, int cmp_channel) {
     QVariantMap res;
-    if (ckp_channel < 0 || ckp_channel >= 8 || cmp_channel < 0 || cmp_channel >= 8) {
+    if (!valid_channel(ckp_channel) || !valid_channel(cmp_channel)) {
         res["valid"] = false;
         res["diagnostic_summary"] = "Canais inválidos";
         return res;
@@ -270,13 +276,14 @@ QVariantMap AutomotiveDiagnostics::runCkpCmpCorrelation(int ckp_channel, int cmp
 
 QVariantMap AutomotiveDiagnostics::runInjectorAnalysis(int channel, int current_channel) {
     QVariantMap res;
-    if (channel < 0 || channel >= 8) {
+    if (!valid_channel(channel)) {
         res["valid"] = false;
         res["quality_assessment"] = "Canal inválido";
         return res;
     }
 
-    auto traces = traces_ ? traces_(channel, current_channel >= 0 && current_channel < 8 ? current_channel : -1) : Traces{};
+    const int current = valid_channel(current_channel) ? current_channel : NO_SECOND_CHANNEL;
+    auto traces = traces_ ? traces_(channel, current) : Traces{};
     auto& v_samples = traces.first;
     auto& i_samples = traces.second;
     const double sample_rate = traces.sample_rate_hz;

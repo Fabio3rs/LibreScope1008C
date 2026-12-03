@@ -51,6 +51,8 @@ namespace hantek::service::api {
 
 using rpc::field;
 
+inline constexpr int ANALOG_CHANNEL_SLOTS = 8;
+
 enum class Device : std::uint8_t { Sim = 0, Usb = 1 };
 enum class Storage : std::uint8_t { Volts = 0, Raw = 1 };
 enum class TriggerMode : std::uint8_t { Auto = 0, Normal = 1, Single = 2 };
@@ -80,27 +82,31 @@ enum class GeneratorOrigin : std::uint8_t { Unknown = 0, DeviceReported = 1, Inf
 }
 
 struct TriggerSettings {
+    static constexpr int MAX_PRE_TRIGGER_PERCENT = core::TriggerConfig::MAX_PRE_TRIGGER_PERCENT;
+
     TriggerMode mode{TriggerMode::Auto};
     TriggerEdge edge{TriggerEdge::Rising};
     std::uint8_t channel{0};             // 1..8; 0 selects the first active input
     double level_volts{0.0};
-    std::uint8_t pre_trigger_percent{50};
+    std::uint8_t pre_trigger_percent{core::TriggerConfig::DEFAULT_PRE_TRIGGER_PERCENT};
     bool operator==(const TriggerSettings&) const = default;
 };
 
 // Complete desired acquisition configuration. The service validates it as a
 // whole and keeps its previous configuration when any field is rejected.
 struct AcquisitionConfig {
+    static constexpr std::uint8_t DEFAULT_CHANNEL_MASK = 0x0f;
+
     Device device{Device::Sim};
     Storage storage{Storage::Volts};
     core::AcquisitionMode mode{core::AcquisitionMode::Triggered};
     std::uint8_t rate{3};                // index into core::selectable_sample_rates
-    std::uint8_t channel_mask{15};       // bit N = CH(N+1)
-    std::array<core::VoltageRange, 8> ranges{
+    std::uint8_t channel_mask{DEFAULT_CHANNEL_MASK}; // bit N = CH(N+1)
+    std::array<core::VoltageRange, ANALOG_CHANNEL_SLOTS> ranges{
         core::VoltageRange::Range_20V, core::VoltageRange::Range_20V, core::VoltageRange::Range_20V,
         core::VoltageRange::Range_20V, core::VoltageRange::Range_20V, core::VoltageRange::Range_20V,
         core::VoltageRange::Range_20V, core::VoltageRange::Range_20V};
-    std::array<calibration::ProbeType, 8> probes{};
+    std::array<calibration::ProbeType, ANALOG_CHANNEL_SLOTS> probes{};
     std::uint8_t invert_mask{0};
     std::optional<TriggerSettings> trigger;   // USB triggered acquisition only
     std::optional<float> sim_ch1_hz;           // simulated CH1 frequency override
@@ -277,7 +283,7 @@ template <class Floats, class Indexes, class Window = Floats> struct BasicPrevie
     std::optional<std::uint64_t> host_arrival_age_ns;
     std::optional<double> display_sample_rate_hz;
     std::optional<AnalysisWindow> analysis;
-    std::array<BasicChannelPreview<Floats, Indexes, Window>, 8> channels;
+    std::array<BasicChannelPreview<Floats, Indexes, Window>, ANALOG_CHANNEL_SLOTS> channels;
 };
 
 using ChannelPreview = BasicChannelPreview<std::vector<float>, std::vector<std::uint32_t>>;
@@ -299,8 +305,10 @@ struct PreviewRequest {
 };
 
 struct SubscribeRequest {
+    static constexpr int DEFAULT_PREVIEW_RATE_HZ = 20;
+
     PreviewRequest shape;
-    std::uint32_t max_rate_hz{20};   // preview frames per second at most; 0 = status events only
+    std::uint32_t max_rate_hz{DEFAULT_PREVIEW_RATE_HZ};   // preview frames per second at most; 0 = status events only
 };
 
 // ---- history -----------------------------------------------------------------

@@ -134,19 +134,24 @@ void test_cursor_crosshair_mode() {
 void test_cursor_tracking_mode_subsample_interpolation() {
     constexpr double rate = 50'000.0;
     constexpr size_t n = 2000;
+    constexpr double TONE_HZ = 100.0;
+    constexpr double TONE_PEAK_V = 10.0;
+    constexpr double POSITIVE_PEAK_TIME_S = 0.0025;
+    constexpr double NEGATIVE_PEAK_TIME_S = 0.0075;
+    constexpr double SUBSAMPLE_TIME_S = 0.00125;
     std::vector<float> samples(n);
 
     // Senoide de 10 V de pico a 100 Hz (T = 10 ms)
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        samples[i] = static_cast<float>(10.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+        samples[i] = static_cast<float>(TONE_PEAK_V * std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
     }
 
     // T1 no pico positivo: t = 2.5 ms (1/4 de ciclo) -> y = +10.0 V
     // T2 no vale negativo: t = 7.5 ms (3/4 de ciclo) -> y = -10.0 V
     auto res = CursorSystem::update(
         CursorMode::Tracking, 0, PhysicalUnit::Volts,
-        0.0025, 0.0075, 0.0, 0.0,
+        POSITIVE_PEAK_TIME_S, NEGATIVE_PEAK_TIME_S, 0.0, 0.0,
         samples, rate, 0.0);
 
     TEST_ASSERT(res.t1_valid && res.t2_valid && res.dt_valid);
@@ -159,7 +164,7 @@ void test_cursor_tracking_mode_subsample_interpolation() {
     TEST_ASSERT_NEAR(res.inv_dt_hz, 200.0, 1e-4);
 
     // Teste com ponto subamostral arbitrário (t = 1.25 ms -> sin(45°) * 10 = 7.071 V)
-    auto [val_sub, valid_sub] = CursorSystem::sample_at_time(samples, rate, 0.00125);
+    auto [val_sub, valid_sub] = CursorSystem::sample_at_time(samples, rate, SUBSAMPLE_TIME_S);
     TEST_ASSERT(valid_sub);
     TEST_ASSERT_NEAR(val_sub, 10.0 * std::sin(std::numbers::pi / 4.0), 0.05);
 }
@@ -179,14 +184,15 @@ void test_cursor_delta_time_zero_protection() {
 // 6. Comportamento em gaps e limites do buffer
 void test_cursor_tracking_gap_and_out_of_bounds() {
     constexpr double rate = 1'000.0;
+    constexpr double GAP_TIME_S = 0.002;
     std::vector<float> samples = {
         1.0F, 2.0F, std::numeric_limits<float>::quiet_NaN(), 4.0F, 5.0F};
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double infinity = std::numeric_limits<double>::infinity();
     TEST_ASSERT(!CursorSystem::sample_at_time(samples, nan, 0.0, 0.0).second);
     TEST_ASSERT(!CursorSystem::sample_at_time(samples, infinity, 0.0, 0.0).second);
-    TEST_ASSERT(!CursorSystem::sample_at_time(samples, 1000.0, nan, 0.0).second);
-    TEST_ASSERT(!CursorSystem::sample_at_time(samples, 1000.0, 0.0, nan).second);
+    TEST_ASSERT(!CursorSystem::sample_at_time(samples, rate, nan, 0.0).second);
+    TEST_ASSERT(!CursorSystem::sample_at_time(samples, rate, 0.0, nan).second);
 
     // Posição fora do buffer à esquerda (t < 0)
     auto [v_neg, ok_neg] = CursorSystem::sample_at_time(samples, rate, -0.001);
@@ -197,12 +203,12 @@ void test_cursor_tracking_gap_and_out_of_bounds() {
     TEST_ASSERT(!ok_pos);
 
     // Posição exatamente em cima da amostra com NaN (gap aos 2 ms)
-    auto [v_gap, ok_gap] = CursorSystem::sample_at_time(samples, rate, 0.002);
+    auto [v_gap, ok_gap] = CursorSystem::sample_at_time(samples, rate, GAP_TIME_S);
     TEST_ASSERT(!ok_gap);
 
     auto res = CursorSystem::update(
         CursorMode::Tracking, 0, PhysicalUnit::Volts,
-        0.001, 0.002, 0.0, 0.0,
+        0.001, GAP_TIME_S, 0.0, 0.0,
         samples, rate, 0.0);
 
     TEST_ASSERT(res.v1_valid);
@@ -215,6 +221,12 @@ void test_cursor_tracking_gap_and_out_of_bounds() {
 
 // 7. Integração dos cursores com OscilloscopeController
 void test_oscilloscope_controller_cursor_integration() {
+    constexpr int FIXTURE_SAMPLES = 1000;
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 10'000.0;
+    constexpr double INITIAL_CURSOR_1_S = 0.002;
+    constexpr double INITIAL_CURSOR_2_S = 0.008;
+    constexpr double CURSOR_1_DRAG_STEP_S = 0.001;
+    constexpr float FIXTURE_DC_V = 5.0F;
     presentation::OscilloscopeController controller;
     controller.stop(); // Isola canal simulado de fundo
 
@@ -223,8 +235,8 @@ void test_oscilloscope_controller_cursor_integration() {
     // Ativa modo Tracking no CH0
     controller.cursors().set_mode(4); // Tracking
     controller.cursors().set_source_index(0);
-    controller.cursors().setPosition(1, 0.002, 0.0);
-    controller.cursors().setPosition(2, 0.008, 0.0);
+    controller.cursors().setPosition(1, INITIAL_CURSOR_1_S, 0.0);
+    controller.cursors().setPosition(2, INITIAL_CURSOR_2_S, 0.0);
 
     TEST_ASSERT(controller.cursors().mode() == 4);
     TEST_ASSERT(controller.cursors().source() == 0);
@@ -233,12 +245,9 @@ void test_oscilloscope_controller_cursor_integration() {
 
     // Injeta lote de dados
     SampleBatch batch;
-    batch.sample_rate_hz = 10'000.0;
+    batch.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     batch.time_quality = TimeQuality::HardwareClock;
-    batch.channels[0].resize(1000);
-    for (size_t i = 0; i < 1000; ++i) {
-        batch.channels[0][i] = 5.0F; // 5 V DC constante
-    }
+    batch.channels[0].assign(FIXTURE_SAMPLES, FIXTURE_DC_V);
     batch.transforms[0].unit = PhysicalUnit::Volts;
 
     bool updated = false;
@@ -257,7 +266,7 @@ void test_oscilloscope_controller_cursor_integration() {
     TEST_ASSERT(controller.cursors().delta_voltage().contains("0.000 V"));
 
     // Move cursor 1 com delta incremental (drag / touch)
-    controller.cursors().move(1, 0.001, 0.0); // t1 agora é 3 ms
+    controller.cursors().move(1, CURSOR_1_DRAG_STEP_S, 0.0);
     TEST_ASSERT_NEAR(controller.cursors().time1(), 0.003, 1e-6);
     TEST_ASSERT(controller.cursors().delta_time() == "5.000 ms");
 

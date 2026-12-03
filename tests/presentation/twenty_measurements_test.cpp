@@ -100,25 +100,32 @@ void test_square_wave_with_overshoot_and_preshoot() {
     constexpr double rate = 100'000.0; // 10 us por amostra
     constexpr size_t period_pts = 200; // 2 ms (500 Hz)
     constexpr size_t n = 2000;         // 10 periodos
+    constexpr int HIGH_PHASE_SAMPLES = 60;
+    constexpr int OVERSHOOT_SAMPLES = 5;
+    constexpr int PRESHOOT_SAMPLES = 5;
+    constexpr float HIGH_LEVEL_V = 3.0F;
+    constexpr float LOW_LEVEL_V = 1.0F;
+    constexpr float OVERSHOOT_PEAK_V = 3.4F;
+    constexpr float PRESHOOT_TROUGH_V = 0.8F;
 
     std::vector<float> sq(n);
     for (size_t i = 0; i < n; ++i) {
         size_t phase = i % period_pts;
-        if (phase < 60) {
+        if (phase < HIGH_PHASE_SAMPLES) {
             // Nivel alto nominal = 3.0 V (duty 30%)
             // Simula overshoot de 20% no inicio do pulso (pico de 3.4 V sobre Vamp = 2.0 V)
-            if (phase < 5) {
-                sq[i] = 3.4F;
+            if (phase < OVERSHOOT_SAMPLES) {
+                sq[i] = OVERSHOOT_PEAK_V;
             } else {
-                sq[i] = 3.0F;
+                sq[i] = HIGH_LEVEL_V;
             }
         } else {
             // Nivel baixo nominal = 1.0 V
             // Simula preshoot de 10% pouco antes da subida (vale de 0.8 V)
-            if (phase >= period_pts - 5) {
-                sq[i] = 0.8F;
+            if (phase >= period_pts - PRESHOOT_SAMPLES) {
+                sq[i] = PRESHOOT_TROUGH_V;
             } else {
-                sq[i] = 1.0F;
+                sq[i] = LOW_LEVEL_V;
             }
         }
     }
@@ -150,8 +157,11 @@ void test_square_wave_with_overshoot_and_preshoot() {
 
 // 3. Sinal DC constante: Invalidação de medidas temporais e coerência estatística
 void test_dc_signal_invalidation() {
-    std::vector<float> dc(1000, 4.25F);
-    auto stats = SignalProcessor::calculate_all_measurements(dc, 50'000.0);
+    constexpr int DC_SAMPLES = 1000;
+    constexpr float DC_LEVEL_V = 4.25F;
+    constexpr double SAMPLE_RATE_HZ = 50'000.0;
+    std::vector<float> dc(DC_SAMPLES, DC_LEVEL_V);
+    auto stats = SignalProcessor::calculate_all_measurements(dc, SAMPLE_RATE_HZ);
 
     TEST_ASSERT(stats.valid);
     TEST_ASSERT_NEAR(stats.min_volts, 4.25F, 1e-4);
@@ -172,12 +182,14 @@ void test_duty_cycle_asymmetry() {
     constexpr double rate = 100'000.0;
     constexpr size_t period_pts = 400; // 4 ms = 250 Hz
     constexpr size_t n = 2000;
+    constexpr int HIGH_PHASE_SAMPLES = 100;
+    constexpr float HIGH_LEVEL_V = 5.0F;
 
     std::vector<float> sq(n);
     for (size_t i = 0; i < n; ++i) {
         size_t phase = i % period_pts;
         // 25% nivel alto (100 pts), 75% nivel baixo (300 pts)
-        sq[i] = (phase < 100) ? 5.0F : 0.0F;
+        sq[i] = (phase < HIGH_PHASE_SAMPLES) ? HIGH_LEVEL_V : 0.0F;
     }
 
     auto stats = SignalProcessor::calculate_all_measurements(sq, rate);
@@ -197,18 +209,23 @@ void test_rise_and_fall_time_linear_edges() {
     constexpr double rate = 100'000.0; // 10 us por amostra
     constexpr size_t period_pts = 200;
     constexpr size_t n = 1000;
+    constexpr int RAMP_SAMPLES = 10;
+    constexpr int FALL_START_SAMPLE = 100;
+    constexpr int FALL_END_SAMPLE = FALL_START_SAMPLE + RAMP_SAMPLES;
+    constexpr float HIGH_LEVEL_V = 4.0F;
+    constexpr float RAMP_STEP_V = 0.4F;
 
     std::vector<float> sig(n, 0.0F);
     for (size_t i = 0; i < n; ++i) {
         size_t phase = i % period_pts;
-        if (phase < 10) {
+        if (phase < RAMP_SAMPLES) {
             // Rampa linear de subida de 0 a 4V em 10 amostras (100 us)
-            sig[i] = static_cast<float>(phase) * 0.4F;
-        } else if (phase < 100) {
-            sig[i] = 4.0F;
-        } else if (phase < 110) {
+            sig[i] = static_cast<float>(phase) * RAMP_STEP_V;
+        } else if (phase < FALL_START_SAMPLE) {
+            sig[i] = HIGH_LEVEL_V;
+        } else if (phase < FALL_END_SAMPLE) {
             // Rampa linear de descida de 4 a 0V em 10 amostras (100 us)
-            sig[i] = 4.0F - static_cast<float>(phase - 100) * 0.4F;
+            sig[i] = HIGH_LEVEL_V - static_cast<float>(phase - FALL_START_SAMPLE) * RAMP_STEP_V;
         } else {
             sig[i] = 0.0F;
         }
@@ -223,12 +240,20 @@ void test_rise_and_fall_time_linear_edges() {
     TEST_ASSERT_NEAR(stats.fall_time_sec, 0.000080F, 0.000015F);
 }
 
-// 6. Detecção de Saturação / Clipping do ADC
 void test_pulse_measurement_ignores_incomplete_cycle() {
-    std::vector<float> signal(190, 0.0F);
-    std::fill(signal.begin() + 10, signal.begin() + 50, 4.0F);
-    std::fill(signal.begin() + 110, signal.begin() + 180, 4.0F);
-    const auto stats = SignalProcessor::calculate_all_measurements(signal, 1000.0);
+    constexpr int WINDOW_SAMPLES = 190;
+    constexpr int FIRST_RISING_SAMPLE = 10;
+    constexpr int FIRST_FALLING_SAMPLE = 50;
+    constexpr int SECOND_RISING_SAMPLE = 110;
+    constexpr int SECOND_FALLING_SAMPLE = 180;
+    constexpr float HIGH_LEVEL_V = 4.0F;
+    constexpr double SAMPLE_RATE_HZ = 1000.0;
+    std::vector<float> signal(WINDOW_SAMPLES, 0.0F);
+    std::fill(signal.begin() + FIRST_RISING_SAMPLE,
+              signal.begin() + FIRST_FALLING_SAMPLE, HIGH_LEVEL_V);
+    std::fill(signal.begin() + SECOND_RISING_SAMPLE,
+              signal.begin() + SECOND_FALLING_SAMPLE, HIGH_LEVEL_V);
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(stats.pulse_valid);
     TEST_ASSERT_NEAR(stats.pos_width_sec, 0.040F, 1e-6F);
     TEST_ASSERT_NEAR(stats.neg_width_sec, 0.060F, 1e-6F);
@@ -236,42 +261,53 @@ void test_pulse_measurement_ignores_incomplete_cycle() {
 }
 
 void test_cycle_rms_integrates_linear_segments() {
+    constexpr int REPEATED_CYCLES = 10;
+    constexpr double SAMPLE_RATE_HZ = 4000.0;
     std::vector<float> signal;
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < REPEATED_CYCLES; ++i) {
         signal.insert(signal.end(), {-0.5F, 0.5F, 1.5F, 0.5F});
     }
-    const auto stats = SignalProcessor::calculate_all_measurements(signal, 4000.0);
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(stats.cycle_rms_valid);
     TEST_ASSERT_NEAR(stats.cycle_rms_volts, std::sqrt(0.25F + 1.0F / 3.0F),
                      1e-6F);
 
     signal.clear();
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < REPEATED_CYCLES; ++i) {
         signal.insert(signal.end(), {-1.0F, -0.25F, 1.0F, 0.75F});
     }
     signal.insert(signal.end(),
                   {std::numeric_limits<float>::quiet_NaN(), 10.0F});
-    const auto fractional = SignalProcessor::calculate_all_measurements(signal, 4000.0);
+    const auto fractional = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(fractional.cycle_rms_valid);
     TEST_ASSERT_NEAR(fractional.cycle_rms_volts, std::sqrt(7.0F / 16.0F),
                      1e-6F);
 }
 
 void test_pulse_width_uses_interpolated_midpoint() {
-    std::vector<float> signal(5000);
+    constexpr int WINDOW_SAMPLES = 5000;
+    constexpr int PERIOD_SAMPLES = 1000;
+    constexpr int RISE_END_SAMPLE = 400;
+    constexpr int FALL_START_SAMPLE = 550;
+    constexpr int FALL_END_SAMPLE = 650;
+    constexpr float HIGH_LEVEL_V = 4.0F;
+    constexpr float RISE_SAMPLES_PER_VOLT = 100.0F;
+    constexpr float FALL_SAMPLES_PER_VOLT = 25.0F;
+    constexpr double SAMPLE_RATE_HZ = 100'000.0;
+    std::vector<float> signal(WINDOW_SAMPLES);
     for (size_t i = 0; i < signal.size(); ++i) {
-        const size_t phase = i % 1000;
-        if (phase < 400) {
-            signal[i] = float(phase) / 100.0F;
-        } else if (phase < 550) {
-            signal[i] = 4.0F;
-        } else if (phase < 650) {
-            signal[i] = float(650 - phase) / 25.0F;
+        const size_t phase = i % PERIOD_SAMPLES;
+        if (phase < RISE_END_SAMPLE) {
+            signal[i] = float(phase) / RISE_SAMPLES_PER_VOLT;
+        } else if (phase < FALL_START_SAMPLE) {
+            signal[i] = HIGH_LEVEL_V;
+        } else if (phase < FALL_END_SAMPLE) {
+            signal[i] = float(FALL_END_SAMPLE - phase) / FALL_SAMPLES_PER_VOLT;
         } else {
             signal[i] = 0.0F;
         }
     }
-    const auto stats = SignalProcessor::calculate_all_measurements(signal, 100'000.0);
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, SAMPLE_RATE_HZ);
     TEST_ASSERT(stats.pulse_valid);
     TEST_ASSERT_NEAR(stats.pos_width_sec, 0.004F, 0.000001F);
     TEST_ASSERT_NEAR(stats.pos_duty_cycle, 40.0F, 0.01F);
@@ -279,10 +315,17 @@ void test_pulse_width_uses_interpolated_midpoint() {
 
 void test_triangle_long_transition_times() {
     constexpr double rate = 100'000.0;
-    std::vector<float> signal(5000);
+    constexpr int TRIANGLE_WINDOW_SAMPLES = 5000;
+    constexpr int TRIANGLE_PERIOD_SAMPLES = 1000;
+    constexpr float TRIANGLE_SAMPLES_PER_VOLT = 125.0F;
+    constexpr int SINGLE_RISE_SAMPLES = 501;
+    constexpr int GAP_SAMPLE_INDEX = 1500;
+    constexpr float PRE_GAP_LEVEL_V = 20.0F;
+    std::vector<float> signal(TRIANGLE_WINDOW_SAMPLES);
     for (size_t i = 0; i < signal.size(); ++i) {
-        const size_t phase = i % 1000;
-        signal[i] = static_cast<float>(std::min(phase, 1000 - phase)) / 125.0F;
+        const size_t phase = i % TRIANGLE_PERIOD_SAMPLES;
+        signal[i] = static_cast<float>(std::min(phase, TRIANGLE_PERIOD_SAMPLES - phase)) /
+                    TRIANGLE_SAMPLES_PER_VOLT;
     }
     const auto stats = SignalProcessor::calculate_all_measurements(signal, rate);
     TEST_ASSERT(stats.transitions_valid && stats.freq_valid);
@@ -298,12 +341,12 @@ void test_triangle_long_transition_times() {
     TEST_ASSERT_NEAR(*fall_direct, 0.004, 0.000001);
 
     const auto single_rise = SignalProcessor::calculate_all_measurements(
-        std::span<const float>(signal).first(501), rate);
+        std::span<const float>(signal).first(SINGLE_RISE_SAMPLES), rate);
     TEST_ASSERT(single_rise.rise_valid && !single_rise.fall_valid);
     TEST_ASSERT_NEAR(single_rise.rise_time_sec, 0.004F, 0.000001F);
 
-    signal[1500] = std::numeric_limits<float>::quiet_NaN();
-    std::fill_n(signal.begin(), 1500, 20.0F);
+    signal[GAP_SAMPLE_INDEX] = std::numeric_limits<float>::quiet_NaN();
+    std::fill_n(signal.begin(), GAP_SAMPLE_INDEX, PRE_GAP_LEVEL_V);
     const auto gapped = SignalProcessor::calculate_all_measurements(signal, rate);
     TEST_ASSERT(gapped.freq_valid && gapped.rise_valid && gapped.fall_valid);
     TEST_ASSERT_NEAR(gapped.estimated_freq_hz, 100.0F, 0.01F);
@@ -324,6 +367,7 @@ void test_measurement_gaps_keep_voltage_statistics() {
     TEST_ASSERT(!stats.freq_valid && !stats.cycle_rms_valid);
 }
 
+// 6. Detecção de Saturação / Clipping do ADC
 void test_saturation_clipping_detection() {
     SampleBatch batch;
     batch.channels[0] = {0.0F, 1.0F, 2.0F, 3.0F};
@@ -340,14 +384,18 @@ void test_oscilloscope_controller_get_measurement_all_twenty() {
     presentation::OscilloscopeController controller;
 
     // Constrói lote artificial de 1000 Hz, 3.0 Vpp
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 100'000.0;
+    constexpr double FIXTURE_TONE_HZ = 1000.0;
+    constexpr float FIXTURE_PEAK_V = 1.5F;
+    constexpr int FIXTURE_SAMPLES = 2000;
     SampleBatch batch;
-    batch.sample_rate_hz = 100'000.0;
+    batch.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     batch.time_quality = TimeQuality::HardwareClock;
-    batch.channels[0].resize(2000);
-    for (size_t i = 0; i < 2000; ++i) {
+    batch.channels[0].resize(FIXTURE_SAMPLES);
+    for (size_t i = 0; i < FIXTURE_SAMPLES; ++i) {
         batch.channels[0][i] =
-            1.5F * static_cast<float>(std::sin(2.0 * std::numbers::pi * 1000.0 *
-                                               (i / 100'000.0)));
+            FIXTURE_PEAK_V * static_cast<float>(std::sin(2.0 * std::numbers::pi * FIXTURE_TONE_HZ *
+                                                         (i / FIXTURE_SAMPLE_RATE_HZ)));
     }
 
     // Injeta lote no controlador para calcular e atualizar medidas
@@ -380,9 +428,11 @@ void test_oscilloscope_controller_get_measurement_all_twenty() {
     // Canal inexistente ou inválido deve retornar "---"
     TEST_ASSERT(controller.getMeasurement(99, "vpp") == "---");
 
-    batch.channels[0].resize(501);
+    constexpr int SINGLE_RISE_SAMPLES = 501;
+    constexpr float RAMP_SAMPLES_PER_VOLT = 125.0F;
+    batch.channels[0].resize(SINGLE_RISE_SAMPLES);
     for (size_t i = 0; i < batch.channels[0].size(); ++i) {
-        batch.channels[0][i] = static_cast<float>(i) / 125.0F;
+        batch.channels[0][i] = static_cast<float>(i) / RAMP_SAMPLES_PER_VOLT;
     }
     controller.update_channel_measurements(batch);
     TEST_ASSERT(controller.getMeasurement(0, "rise") != "---");

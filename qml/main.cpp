@@ -76,12 +76,13 @@ int main(int argc, char* argv[]) {
               << " Configured QSG_RHI_BACKEND: " << (rhi_env ? rhi_env : "(Default RHI Auto-Detect)") << "\n";
 
     // Carrega fontes de sistema
+    constexpr int WINDOWS_UI_FONT_POINTS = 9;
     if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) {
         QFontDatabase::addApplicationFont("C:/Windows/Fonts/segoeui.ttf");
-        app.setFont(QFont("Segoe UI", 9));
+        app.setFont(QFont("Segoe UI", WINDOWS_UI_FONT_POINTS));
     } else if (std::filesystem::exists("C:/Windows/Fonts/arial.ttf")) {
         QFontDatabase::addApplicationFont("C:/Windows/Fonts/arial.ttf");
-        app.setFont(QFont("Arial", 9));
+        app.setFont(QFont("Arial", WINDOWS_UI_FONT_POINTS));
     }
 
     // Registra os componentes C++ Scene Graph e Singletons para uso no QML

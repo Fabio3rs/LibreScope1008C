@@ -71,6 +71,7 @@ template <> struct WireFields<RpcError> {
 template <class Fill>
 void append_frame(Bytes& out, MessageKind kind, std::uint32_t id, std::uint32_t request_id,
                   std::uint16_t flags, Fill&& fill) {
+    constexpr int FRAME_PAYLOAD_SIZE_OFFSET_BYTES = 16;
     const auto start = out.size();
     Writer w(out);
     w.raw(frame_magic);
@@ -91,7 +92,7 @@ void append_frame(Bytes& out, MessageKind kind, std::uint32_t id, std::uint32_t 
         out.resize(start);
         throw WireError("payload too large");
     }
-    w.patch_u32(start + 16, static_cast<std::uint32_t>(payload));
+    w.patch_u32(start + FRAME_PAYLOAD_SIZE_OFFSET_BYTES, static_cast<std::uint32_t>(payload));
 }
 
 template <class T>
@@ -135,7 +136,7 @@ public:
             return fail("bad frame magic");
         }
         Reader r(available.first(frame_header_size));
-        (void)r.raw(4);
+        (void)r.raw(frame_magic.size());
         const auto version = r.scalar<std::uint8_t>();
         if (version != protocol_version) {
             return fail("unsupported protocol version");

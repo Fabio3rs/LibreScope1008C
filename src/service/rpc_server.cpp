@@ -150,7 +150,8 @@ private:
         on<a::ReadGenerator>([this](const rpc::Empty&) { return session_.readback_generator(); });
         on<a::Subscribe>([this](const a::SubscribeRequest &r)
                              -> rpc::Result<a::ServiceStatus> {
-            if (r.max_rate_hz > 1000) {
+            constexpr int MAX_PREVIEW_RATE_HZ = 1000;
+            if (r.max_rate_hz > MAX_PREVIEW_RATE_HZ) {
                 return rpc::reject("max_rate_hz must be at most 1000");
             }
             if (auto invalid = validate(r.shape)) {
@@ -276,8 +277,9 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
         if (!std::filesystem::is_directory(directory)) {
             throw std::runtime_error("Invalid recording directory");
         }
+        constexpr int MAX_SERVICE_NAME_BYTES = 64;
         const std::string name = argv[2];
-        if (name.empty() || name.size() > 64 ||
+        if (name.empty() || name.size() > MAX_SERVICE_NAME_BYTES ||
             name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") !=
                 std::string::npos) {
             throw std::runtime_error("Invalid service name");
@@ -287,10 +289,11 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
         // Status and preview changes are pushed to subscribers; no client polls.
         // The jthread destructor stops it also when listen_local throws.
         std::jthread broadcaster([&](std::stop_token stop) {
+            constexpr auto STATUS_RECHECK_INTERVAL = std::chrono::milliseconds{100};
             auto seen = session.preview().changes();
             std::uint64_t revision = 0;
             while (!stop.stop_requested()) {
-                seen = session.preview().wait_for_change(seen, std::chrono::milliseconds(100));
+                seen = session.preview().wait_for_change(seen, STATUS_RECHECK_INTERVAL);
                 const auto status = session.status();
                 const auto current = session.preview().snapshot().revision;
                 registry.observe(status, std::exchange(revision, current) != current);

@@ -37,15 +37,18 @@ enum class TimeReference {
 
 /// Configurações e opções da exportação
 struct ExportOptions {
+    static constexpr int DEFAULT_CHUNK_SAMPLES = 4096;
+    static constexpr int DEFAULT_VOLTAGE_DECIMALS = 5;
+
     ExportFileFormat format{ExportFileFormat::Csv};
     TimeReference time_reference{TimeReference::RelativeSeconds};
-    uint8_t channel_mask{0xFF};             ///< Máscara de canais a exportar (bit 0 = CH1, ..., bit 7 = CH8)
+    uint8_t channel_mask{ALL_CAPTURE_CHANNELS_MASK}; ///< Máscara de canais a exportar (bit 0 = CH1, ..., bit 7 = CH8)
     std::optional<uint64_t> start_sample;   ///< Amostra inicial (std::nullopt = início da gravação)
     std::optional<uint64_t> sample_count;   ///< Quantidade de amostras (std::nullopt = até o fim da gravação)
     bool include_gap_column{true};          ///< Usa a coluna Gap no CSV. Sem ela, escreve comentários de lacuna.
     bool keep_partial_on_error{false};      ///< Se falso, remove arquivo parcial em caso de erro ou cancelamento
-    size_t chunk_samples{4096};             ///< Tamanho do lote de processamento em memória (streaming O(1))
-    int float_precision{5};                 ///< Dígitos de precisão fracionária para tensões
+    size_t chunk_samples{DEFAULT_CHUNK_SAMPLES};             ///< Tamanho do lote de processamento em memória (streaming O(1))
+    int float_precision{DEFAULT_VOLTAGE_DECIMALS};                 ///< Dígitos de precisão fracionária para tensões
     std::optional<ScopeCsvSettings> scope_csv_settings;
 };
 
@@ -114,7 +117,7 @@ private:
         uint64_t start_sample,
         uint64_t total_samples,
         uint8_t effective_mask,
-        const std::array<core::PhysicalUnit, 8>& units,
+        const std::array<core::PhysicalUnit, CAPTURE_CHANNEL_SLOTS>& units,
         ProgressCallback progress_cb,
         const std::atomic<bool>* cancel_flag
     );

@@ -96,7 +96,7 @@ private:
     int channel_{0};
     int window_{1}; // Hanning
     int scale_{1};  // dB
-    int size_{1024};
+    int size_{dsp::FftProcessor::DEFAULT_FFT_SAMPLES};
 
     mutable std::mutex mutex_;
     dsp::FftResult result_{};

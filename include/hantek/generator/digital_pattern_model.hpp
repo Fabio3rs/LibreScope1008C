@@ -23,13 +23,22 @@ enum class StepperMode : uint8_t {
 };
 
 class DigitalPatternModel {
+    static constexpr double DEFAULT_SQUARE_FREQUENCY_HZ = 1000.0;
+    static constexpr size_t DEFAULT_SQUARE_POINTS = 40;
+    static constexpr double DEFAULT_SQUARE_DUTY_CYCLE = 0.5;
+    static constexpr double DEFAULT_CKP_RPM = 1000.0;
+    static constexpr size_t DEFAULT_CKP_POINTS = 720;
+    static constexpr double DEFAULT_CMP_PHASE_DEGREES = 90.0;
+    static constexpr size_t DEFAULT_STEPPER_CYCLES = 10;
+
 public:
-    static constexpr size_t kMaxPoints = 1440;
+    static constexpr size_t kMaxPoints = protocol::DigitalPattern::editor_position_limit;
     static constexpr size_t kDefaultPoints = 40;
     static constexpr double kDefaultSpeedUs = 50.0;
-    static constexpr uint16_t kDefaultTracks = 8;
+    static constexpr uint16_t kDefaultTracks = protocol::DigitalPattern::TRACK_SLOTS;
     static constexpr double kMinSpeedUs = 1.0;
-    static constexpr double kMaxSpeedUs = 30'000'000.0;
+    static constexpr double kMaxSpeedUs = protocol::DigitalPattern::MAX_EDITOR_POSITION_US;
+    static constexpr double DEFAULT_STEPPER_RATE_HZ = 200.0;
 
     DigitalPatternModel();
     explicit DigitalPatternModel(size_t num_points, double speed_us = kDefaultSpeedUs, uint16_t num_tracks = kDefaultTracks);
@@ -80,30 +89,41 @@ public:
 
     // Presets canônicos (G29)
     [[nodiscard]] static DigitalPatternModel make_default();
-    [[nodiscard]] static DigitalPatternModel make_square_wave(double freq_hz = 1000.0, size_t points = 40, double duty_cycle = 0.5);
-    [[nodiscard]] static DigitalPatternModel make_ckp_60_2(double rpm = 1000.0, size_t points = 720, bool degrees_720 = true, size_t cmp_track = 1, double cmp_phase_deg = 90.0);
-    [[nodiscard]] static DigitalPatternModel make_ckp_36_1(double rpm = 1000.0, size_t points = 720, bool degrees_720 = true, size_t cmp_track = 1, double cmp_phase_deg = 90.0);
-    [[nodiscard]] static DigitalPatternModel make_stepper_motor(double step_rate_hz = 200.0, StepperMode mode = StepperMode::FullStep, size_t cycles = 10);
+    [[nodiscard]] static DigitalPatternModel make_square_wave(double freq_hz = DEFAULT_SQUARE_FREQUENCY_HZ,
+        size_t points = DEFAULT_SQUARE_POINTS, double duty_cycle = DEFAULT_SQUARE_DUTY_CYCLE);
+    [[nodiscard]] static DigitalPatternModel make_ckp_60_2(double rpm = DEFAULT_CKP_RPM,
+        size_t points = DEFAULT_CKP_POINTS, bool degrees_720 = true, size_t cmp_track = 1,
+        double cmp_phase_deg = DEFAULT_CMP_PHASE_DEGREES);
+    [[nodiscard]] static DigitalPatternModel make_ckp_36_1(double rpm = DEFAULT_CKP_RPM,
+        size_t points = DEFAULT_CKP_POINTS, bool degrees_720 = true, size_t cmp_track = 1,
+        double cmp_phase_deg = DEFAULT_CMP_PHASE_DEGREES);
+    [[nodiscard]] static DigitalPatternModel make_stepper_motor(double step_rate_hz = DEFAULT_STEPPER_RATE_HZ,
+        StepperMode mode = StepperMode::FullStep, size_t cycles = DEFAULT_STEPPER_CYCLES);
 
     // Intercâmbio de arquivos .squ
     [[nodiscard]] static std::expected<DigitalPatternModel, std::string> load_squ_file(const std::filesystem::path& path);
     [[nodiscard]] std::expected<void, std::string> save_squ_file(const std::filesystem::path& path) const;
     [[nodiscard]] storage::SquPattern to_squ_pattern() const;
     [[nodiscard]] static DigitalPatternModel from_squ_pattern(const storage::SquPattern& squ);
-    [[nodiscard]] const std::array<uint16_t, 8>& initial_levels() const noexcept { return initial_levels_; }
-    void set_initial_levels(const std::array<uint16_t, 8>& levels) noexcept { initial_levels_ = levels; }
+    [[nodiscard]] const std::array<uint16_t, storage::SquPattern::INITIAL_LEVEL_WORDS>& initial_levels() const noexcept {
+        return initial_levels_;
+    }
+    void set_initial_levels(const std::array<uint16_t, storage::SquPattern::INITIAL_LEVEL_WORDS>& levels) noexcept {
+        initial_levels_ = levels;
+    }
 
     // Protocolo e Hardware USB (G08 / G30)
     [[nodiscard]] std::vector<uint8_t> to_protocol_bytes() const;
     [[nodiscard]] std::expected<protocol::DigitalPatternPackets, core::DeviceError> encode_packets() const;
-    [[nodiscard]] std::expected<std::array<uint8_t, 6>, core::DeviceError> encode_time_packet() const;
+    [[nodiscard]] std::expected<std::array<uint8_t, protocol::GENERATOR_TIME_COMMAND_BYTES>, core::DeviceError>
+        encode_time_packet() const;
 
 private:
     std::string name_{"Padrão Personalizado"};
     double speed_us_{kDefaultSpeedUs};
     uint16_t num_tracks_{kDefaultTracks};
     uint32_t num_points_{kDefaultPoints};
-    std::array<uint16_t, 8> initial_levels_{};
+    std::array<uint16_t, storage::SquPattern::INITIAL_LEVEL_WORDS> initial_levels_{};
     std::array<uint16_t, kMaxPoints> words_{};
 };
 

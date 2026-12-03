@@ -22,27 +22,31 @@ enum class SquError {
 
 struct SquPattern {
     static constexpr size_t kMaxPoints = 1440;
+    static constexpr int POSITION_OUTPUT_BITS = 8;
+    static constexpr int INITIAL_LEVEL_WORDS = 8;
+    static constexpr double DEFAULT_POSITION_DURATION_US = 50.0;
+    static constexpr int DEFAULT_POSITION_COUNT = 40;
     static constexpr size_t kHeaderSize = 46;
     static constexpr size_t kBufferSize = 2880; // 1440 uint16_t words
     static constexpr size_t kTotalFileSize = kHeaderSize + kBufferSize; // 2926 bytes
 
-    double speed_us{50.0};       // Velocidade do passo em microssegundos (ex: 50.0, 100.0)
-    uint16_t num_tracks{8};      // Normalmente 8 saídas lógicas (D0..D7)
-    uint32_t num_points{40};     // Quantidade de posições ativas (1 a 1440)
-    std::array<uint16_t, 8> initial_levels{}; // Metadados de arquivo do editor Scope.
+    double speed_us{DEFAULT_POSITION_DURATION_US}; // Velocidade do passo em microssegundos
+    uint16_t num_tracks{POSITION_OUTPUT_BITS};      // Normalmente 8 saídas lógicas (D0..D7)
+    uint32_t num_points{DEFAULT_POSITION_COUNT};    // Quantidade de posições ativas (1 a 1440)
+    std::array<uint16_t, INITIAL_LEVEL_WORDS> initial_levels{}; // Metadados de arquivo do editor Scope.
     
     // Cada palavra armazena os estados das trilhas (D0..D7 no byte menos significativo)
     std::array<uint16_t, kMaxPoints> words{};
 
     [[nodiscard]] bool get_bit(size_t point_idx, size_t track_idx) const {
-        if (point_idx >= num_points || track_idx >= 8) {
+        if (point_idx >= num_points || track_idx >= POSITION_OUTPUT_BITS) {
             return false;
         }
         return (words[point_idx] & (1 << track_idx)) != 0;
     }
 
     void set_bit(size_t point_idx, size_t track_idx, bool high) {
-        if (point_idx >= kMaxPoints || track_idx >= 8) {
+        if (point_idx >= kMaxPoints || track_idx >= POSITION_OUTPUT_BITS) {
             return;
         }
         if (high) {
@@ -54,6 +58,17 @@ struct SquPattern {
 };
 
 class SquFormat {
+    // UTF-16LE "HTK-DSO" with a terminating zero code unit.
+    static constexpr uint8_t MAGIC_BYTES[] = {
+        0x48, 0x00, 0x54, 0x00, 0x4B, 0x00, 0x2D, 0x00,
+        0x44, 0x00, 0x53, 0x00, 0x4F, 0x00, 0x00, 0x00
+    };
+    static constexpr int STEP_TIME_OFFSET_BYTES = 16;
+    static constexpr int TRACK_COUNT_OFFSET_BYTES = 24;
+    static constexpr int POSITION_COUNT_OFFSET_BYTES = 26;
+    static constexpr int INITIAL_LEVELS_OFFSET_BYTES = 30;
+    static constexpr int MAX_FILE_TRACK_COUNT = 16;
+
 public:
     static std::expected<SquPattern, SquError> read(std::istream& is) {
         std::array<uint8_t, SquPattern::kTotalFileSize> buffer;
@@ -63,27 +78,22 @@ public:
 
         const uint8_t* ptr = buffer.data();
 
-        // Assinatura Mágica: L"HTK-DSO\0" (16 bytes UTF-16LE: 48 00 54 00 4b 00 2d 00 44 00 53 00 4f 00 00 00)
-        static constexpr uint8_t kExpectedMagic[16] = {
-            0x48, 0x00, 0x54, 0x00, 0x4B, 0x00, 0x2D, 0x00,
-            0x44, 0x00, 0x53, 0x00, 0x4F, 0x00, 0x00, 0x00
-        };
-        if (std::memcmp(ptr, kExpectedMagic, 16) != 0) {
+        if (std::memcmp(ptr, MAGIC_BYTES, sizeof(MAGIC_BYTES)) != 0) {
             return std::unexpected(SquError::InvalidMagic);
         }
 
         SquPattern pat{};
 
         // Offset 0x10 (16): double speed_us (8 bytes little-endian)
-        std::memcpy(&pat.speed_us, ptr + 16, sizeof(double));
+        std::memcpy(&pat.speed_us, ptr + STEP_TIME_OFFSET_BYTES, sizeof(double));
 
         // Offset 0x18 (24): uint16_t tracks (2 bytes little-endian)
-        std::memcpy(&pat.num_tracks, ptr + 24, sizeof(uint16_t));
+        std::memcpy(&pat.num_tracks, ptr + TRACK_COUNT_OFFSET_BYTES, sizeof(uint16_t));
 
         // Offset 0x1A (26): uint32_t points (4 bytes little-endian)
-        std::memcpy(&pat.num_points, ptr + 26, sizeof(uint32_t));
+        std::memcpy(&pat.num_points, ptr + POSITION_COUNT_OFFSET_BYTES, sizeof(uint32_t));
 
-        if (pat.num_tracks == 0 || pat.num_tracks > 16) {
+        if (pat.num_tracks == 0 || pat.num_tracks > MAX_FILE_TRACK_COUNT) {
             return std::unexpected(SquError::InvalidTrackCount);
         }
         if (pat.num_points == 0 || pat.num_points > SquPattern::kMaxPoints) {
@@ -91,8 +101,8 @@ public:
         }
 
         for (size_t i = 0; i < pat.initial_levels.size(); ++i) {
-            pat.initial_levels[i] = static_cast<uint16_t>(ptr[30 + i * 2]) |
-                                    (static_cast<uint16_t>(ptr[31 + i * 2]) << 8);
+            pat.initial_levels[i] = static_cast<uint16_t>(ptr[INITIAL_LEVELS_OFFSET_BYTES + i * 2]) |
+                                    (static_cast<uint16_t>(ptr[INITIAL_LEVELS_OFFSET_BYTES + i * 2 + 1]) << 8);
         }
 
         // Offset 0x2E (46): 2880 bytes com 1440 uint16_t
@@ -113,25 +123,20 @@ public:
 
         std::array<uint8_t, SquPattern::kTotalFileSize> out{};
 
-        // Mágica UTF-16LE L"HTK-DSO\0"
-        static constexpr uint8_t kMagic[16] = {
-            0x48, 0x00, 0x54, 0x00, 0x4B, 0x00, 0x2D, 0x00,
-            0x44, 0x00, 0x53, 0x00, 0x4F, 0x00, 0x00, 0x00
-        };
-        std::memcpy(out.data(), kMagic, 16);
+        std::memcpy(out.data(), MAGIC_BYTES, sizeof(MAGIC_BYTES));
 
         // Speed
-        std::memcpy(out.data() + 16, &pat.speed_us, sizeof(double));
+        std::memcpy(out.data() + STEP_TIME_OFFSET_BYTES, &pat.speed_us, sizeof(double));
 
         // Tracks
-        std::memcpy(out.data() + 24, &pat.num_tracks, sizeof(uint16_t));
+        std::memcpy(out.data() + TRACK_COUNT_OFFSET_BYTES, &pat.num_tracks, sizeof(uint16_t));
 
         // Points
-        std::memcpy(out.data() + 26, &pat.num_points, sizeof(uint32_t));
+        std::memcpy(out.data() + POSITION_COUNT_OFFSET_BYTES, &pat.num_points, sizeof(uint32_t));
 
         for (size_t i = 0; i < pat.initial_levels.size(); ++i) {
-            out[30 + i * 2] = static_cast<uint8_t>(pat.initial_levels[i]);
-            out[31 + i * 2] = static_cast<uint8_t>(pat.initial_levels[i] >> 8);
+            out[INITIAL_LEVELS_OFFSET_BYTES + i * 2] = static_cast<uint8_t>(pat.initial_levels[i]);
+            out[INITIAL_LEVELS_OFFSET_BYTES + i * 2 + 1] = static_cast<uint8_t>(pat.initial_levels[i] >> 8);
         }
 
         // Buffer de 1440 palavras uint16_t em little-endian

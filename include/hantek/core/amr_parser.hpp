@@ -9,6 +9,7 @@
 #include <fstream>
 #include <cstring>
 #include <span>
+#include "hantek/core/amr_layout.hpp"
 
 namespace hantek::core {
 
@@ -62,7 +63,7 @@ public:
         const auto file_size = file.tellg();
         file.seekg(0, std::ios::beg);
 
-        if (file_size < 26) {
+        if (file_size < amr_layout::HEADER_BYTES) {
             return std::unexpected(ParseError::FileTooSmall);
         }
 
@@ -75,22 +76,15 @@ public:
     }
 
     static std::expected<AmrDocument, ParseError> parse_bytes(std::span<const uint8_t> bytes) {
-        if (bytes.size() < 26) {
+        if (bytes.size() < amr_layout::HEADER_BYTES) {
             return std::unexpected(ParseError::FileTooSmall);
         }
 
         // 1. Verifica Assinatura Mágica de 20 bytes (UTF-16LE para "HTK-DSO-AM" ou "HTK-NEW-AM")
-        static constexpr uint8_t MAGIC_DSO[20] = {
-            'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
-        };
-        static constexpr uint8_t MAGIC_NEW[20] = {
-            'H', 0, 'T', 0, 'K', 0, '-', 0, 'N', 0, 'E', 0, 'W', 0, '-', 0, 'A', 0, 'M', 0
-        };
-
         AmrFormatType format = AmrFormatType::StandardFloat;
-        if (std::memcmp(bytes.data(), MAGIC_DSO, 20) == 0) {
+        if (std::memcmp(bytes.data(), amr_layout::FLOAT_SIGNATURE, sizeof(amr_layout::FLOAT_SIGNATURE)) == 0) {
             format = AmrFormatType::StandardFloat;
-        } else if (std::memcmp(bytes.data(), MAGIC_NEW, 20) == 0) {
+        } else if (std::memcmp(bytes.data(), amr_layout::RAW_SIGNATURE, sizeof(amr_layout::RAW_SIGNATURE)) == 0) {
             format = AmrFormatType::RawAdc;
         } else {
             return std::unexpected(ParseError::InvalidMagic);
@@ -99,18 +93,19 @@ public:
         // 2. Lê número de canais e número de pontos (little-endian)
         uint16_t num_channels = 0;
         uint32_t num_points = 0;
-        std::memcpy(&num_channels, bytes.data() + 20, sizeof(uint16_t));
-        std::memcpy(&num_points, bytes.data() + 22, sizeof(uint32_t));
+        std::memcpy(&num_channels, bytes.data() + amr_layout::CHANNEL_COUNT_OFFSET_BYTES, sizeof(num_channels));
+        std::memcpy(&num_points, bytes.data() + amr_layout::SAMPLE_COUNT_OFFSET_BYTES, sizeof(num_points));
 
         if (num_channels == 0 || num_points == 0) {
             return std::unexpected(ParseError::CorruptedHeader);
         }
 
         // 3. Valida tamanho do payload
-        const size_t scales_bytes = static_cast<size_t>(num_channels) * 16;
-        const size_t sample_size = (format == AmrFormatType::StandardFloat) ? 4 : 2;
+        const size_t scales_bytes = static_cast<size_t>(num_channels) * amr_layout::SCALE_BYTES_PER_CHANNEL;
+        const size_t sample_size = (format == AmrFormatType::StandardFloat)
+            ? amr_layout::FLOAT_SAMPLE_BYTES : amr_layout::RAW_SAMPLE_BYTES;
         const size_t data_bytes = static_cast<size_t>(num_channels) * static_cast<size_t>(num_points) * sample_size;
-        const size_t expected_total_size = 26 + scales_bytes + data_bytes;
+        const size_t expected_total_size = amr_layout::HEADER_BYTES + scales_bytes + data_bytes;
 
         if (bytes.size() < expected_total_size) {
             return std::unexpected(ParseError::PayloadTruncated);
@@ -123,7 +118,7 @@ public:
         doc.channels.resize(num_channels);
 
         // 4. Lê metadados de calibração de escala (2 doubles por canal: max e min)
-        size_t offset = 26;
+        size_t offset = amr_layout::HEADER_BYTES;
         for (uint16_t ch = 0; ch < num_channels; ++ch) {
             std::memcpy(&doc.channels[ch].calibration.max_voltage, bytes.data() + offset, sizeof(double));
             offset += sizeof(double);
@@ -142,12 +137,14 @@ public:
                 const double v_min = doc.channels[ch].calibration.min_voltage;
                 const double v_max = doc.channels[ch].calibration.max_voltage;
                 const double v_span = v_max - v_min;
+                constexpr double RAW_AMR_FULL_SCALE_CODE = 4095.0;
                 for (uint32_t pt = 0; pt < num_points; ++pt) {
                     uint16_t raw_val = 0;
                     std::memcpy(&raw_val, bytes.data() + offset, sizeof(uint16_t));
                     offset += sizeof(uint16_t);
                     // Mapeia 12-bit ADC (0..4095) para Volts
-                    doc.channels[ch].samples[pt] = static_cast<float>(v_min + (static_cast<double>(raw_val) / 4095.0) * v_span);
+                    doc.channels[ch].samples[pt] = static_cast<float>(
+                        v_min + (static_cast<double>(raw_val) / RAW_AMR_FULL_SCALE_CODE) * v_span);
                 }
             }
         }

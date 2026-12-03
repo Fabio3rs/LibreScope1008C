@@ -126,11 +126,11 @@ TEST(LegacyFormatsTest, RfcRoundTrip) {
     original.num_points = 512;
     original.volt_div = 3;
     original.zero_pos = 2048;
-    original.samples.resize(512);
+    original.samples.resize(original.num_points);
 
     for (size_t i = 0; i < original.num_points; ++i) {
         double rad = (2.0 * 3.141592653589793 * static_cast<double>(i)) / 64.0;
-        original.samples[i] = static_cast<int16_t>(2048 + 500 * std::sin(rad));
+        original.samples[i] = static_cast<int16_t>(static_cast<int>(original.zero_pos) + 500 * std::sin(rad));
     }
 
     std::stringstream ss(std::ios::in | std::ios::out | std::ios::binary);
@@ -369,26 +369,40 @@ TEST(LegacyFormatsTest, ScopeSetChannels) {
 }
 
 TEST(LegacyFormatsTest, ScopeDrcAcquisitionVariants) {
+    // Handwritten fixture layout from the captured DRC variant and trigger records.
+    constexpr int CHANNEL_METADATA_OFFSET_BYTES = 0x14;
+    constexpr int ACTIVE_CHANNEL_BYTES = 30;
+    constexpr int INACTIVE_CHANNEL_BYTES = 4;
+    constexpr int CHANNEL_SLOTS = 8;
+    constexpr int TRIGGER_PREFIX_REMAINING_BYTES = 5;
+    constexpr int CHANNEL_TRIGGER_COMMON_BYTES = 14;
+    constexpr int GLOBAL_TRIGGER_COMMON_BYTES = 22;
+    constexpr int FFT_MARKER_BYTES = 4;
+    constexpr int FFT_METADATA_BYTES = 28;
+    constexpr int TRAILING_METADATA_BYTES = 2934;
+    constexpr auto trigger_option_bytes = [](unsigned mode) { return mode == 0 ? 2 : 6; };
+
     test::TempDirectory temp;
     const auto path = temp.path() / "trigger-fft.drc";
     for (unsigned mode : {0U, 1U, 2U, 3U}) {
         for (bool fft : {false, true}) {
-            std::string data(0x14 + 30 + 7 * 4, '\0');
-            data[0x14] = 1;
+            std::string data(CHANNEL_METADATA_OFFSET_BYTES + ACTIVE_CHANNEL_BYTES +
+                             (CHANNEL_SLOTS - 1) * INACTIVE_CHANNEL_BYTES, '\0');
+            data[CHANNEL_METADATA_OFFSET_BYTES] = 1;
             data.push_back(static_cast<char>(mode));
-            data.append(5, '\0');
+            data.append(TRIGGER_PREFIX_REMAINING_BYTES, '\0');
             if (mode == 3) {
                 data.append(2, '\0');
-                for (unsigned channel = 0; channel < 8; ++channel) {
+                for (unsigned channel = 0; channel < CHANNEL_SLOTS; ++channel) {
                     const auto channel_mode = channel % 3;
                     data.push_back(static_cast<char>(channel_mode));
-                    data.append(channel_mode == 0 ? 17 : 21, '\0');
+                    data.append(1 + trigger_option_bytes(channel_mode) + CHANNEL_TRIGGER_COMMON_BYTES, '\0');
                 }
             } else {
-                data.append(mode == 0 ? 24 : 28, '\0');
+                data.append(trigger_option_bytes(mode) + GLOBAL_TRIGGER_COMMON_BYTES, '\0');
             }
             data.push_back(fft ? 1 : 0);
-            data.append(3 + (fft ? 28 : 0) + 2934, '\0');
+            data.append(FFT_MARKER_BYTES - 1 + (fft ? FFT_METADATA_BYTES : 0) + TRAILING_METADATA_BYTES, '\0');
             const char frame[]{2, 0, 0, 0, 4, 0, 21, 0, 42, 0, '\xff', '\xff'};
             data.append(frame, sizeof(frame));
 
@@ -427,10 +441,14 @@ TEST(LegacyFormatsTest, ScopeDrcAcquisitionVariants) {
 
 TEST(LegacyFormatsTest, ScopeDrcStream) {
     test::TempDirectory temp;
-    std::string data(0x14 + 30 + 6 * 4 + 30 + 2968, '\0');
-    data[0x14] = 1;
-    data[0x14 + 30 + 6 * 4] = 1;
-    data[0x14 + 8] = 1;
+    constexpr int FIRST_CHANNEL_OFFSET_BYTES = 0x14;
+    constexpr int LAST_CHANNEL_OFFSET_BYTES = 0x14 + 30 + 6 * 4;
+    constexpr int FIRST_PROBE_OFFSET_BYTES = 0x14 + 8;
+    constexpr int WAVEFORM_OFFSET_BYTES = LAST_CHANNEL_OFFSET_BYTES + 30 + 2968;
+    std::string data(WAVEFORM_OFFSET_BYTES, '\0');
+    data[FIRST_CHANNEL_OFFSET_BYTES] = 1;
+    data[LAST_CHANNEL_OFFSET_BYTES] = 1;
+    data[FIRST_PROBE_OFFSET_BYTES] = 1;
     const char first_header[]{0x01, 0x20, 0, 0, 6, 0, 17, 0};
     data.append(first_header, sizeof(first_header));
     data.append(8192 * 2, '\0');

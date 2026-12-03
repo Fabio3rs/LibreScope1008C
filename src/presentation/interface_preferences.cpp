@@ -9,7 +9,7 @@ void InterfacePreferences::assign(const Values& values) {
     const bool theme = v_.theme != values.theme;
     const bool language = v_.language != values.language;
     v_ = values;
-    v_.grid_intensity = std::clamp(v_.grid_intensity, 0.05, 1.0);
+    v_.grid_intensity = std::clamp(v_.grid_intensity, MIN_GRID_INTENSITY, MAX_GRID_INTENSITY);
     emit changed();
     if (theme) {
         emit themeChanged();
@@ -37,8 +37,9 @@ void InterfacePreferences::set_grid_style(const QString& style) {
 }
 
 void InterfacePreferences::set_grid_intensity(double intensity) {
-    intensity = std::clamp(intensity, 0.05, 1.0);
-    if (std::abs(v_.grid_intensity - intensity) <= 1e-4) {
+    constexpr double GRID_INTENSITY_CHANGE_TOLERANCE = 1e-4;
+    intensity = std::clamp(intensity, MIN_GRID_INTENSITY, MAX_GRID_INTENSITY);
+    if (std::abs(v_.grid_intensity - intensity) <= GRID_INTENSITY_CHANGE_TOLERANCE) {
         return;
     }
     v_.grid_intensity = intensity;

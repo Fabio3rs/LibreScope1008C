@@ -196,10 +196,10 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
     return mask;
 }
 
-std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_units(
+std::optional<std::array<core::PhysicalUnit, CAPTURE_CHANNEL_SLOTS>> IndexedCaptureReader::channel_units(
     uint64_t start, uint64_t count, uint8_t mask) const noexcept {
     std::scoped_lock lock(mutex_);
-    std::array<core::PhysicalUnit, 8> units{};
+    std::array<core::PhysicalUnit, CAPTURE_CHANNEL_SLOTS> units{};
     const auto first = seek_by_sample_index(start);
     if (!first || count == 0) {
         return units;
@@ -339,7 +339,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
     const auto& session_uuid = json["session_uuid"].string_value();
-    if (identified && session_uuid.size() != 36) {
+    if (identified && session_uuid.size() != CAPTURE_SESSION_UUID_TEXT_LENGTH) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
@@ -427,12 +427,13 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         if (segment.object_items().contains("file_crc32")) {
             const auto& crc = segment["file_crc32"].string_value();
             uint32_t value = 0;
-            if (!crc.starts_with("0x") || crc.size() != 10) {
+            if (!crc.starts_with(MANIFEST_CRC32_PREFIX) ||
+                crc.size() != MANIFEST_CRC32_PREFIX.size() + MANIFEST_CRC32_HEX_DIGITS) {
                 close();
                 return std::unexpected(core::DeviceError::InvalidParameter);
             }
             const auto end = crc.data() + crc.size();
-            const auto parsed = std::from_chars(crc.data() + 2, end, value, 16);
+            const auto parsed = std::from_chars(crc.data() + MANIFEST_CRC32_PREFIX.size(), end, value, MANIFEST_CRC32_BASE);
             if (parsed.ec != std::errc{} || parsed.ptr != end) {
                 close();
                 return std::unexpected(core::DeviceError::InvalidParameter);
@@ -599,7 +600,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         }
 
         const StoredBlock entry{static_cast<uint32_t>(b_hdr.timestamp_ns),
-                                static_cast<uint32_t>(b_hdr.timestamp_ns >> 32), static_cast<uint32_t>(offset),
+                                static_cast<uint32_t>(b_hdr.timestamp_ns >> INDEX_WORD_BITS),
+                                static_cast<uint32_t>(offset),
                                 static_cast<uint32_t>(running_sample_offset),
                                 b_hdr.block_crc32};
         append_offset_high(offset, running_sample_offset);
@@ -799,7 +801,8 @@ void IndexedCaptureReader::append_attributes(BlockAttributes attributes) {
         attribute_runs_.push_back({block, attributes});
     }
     // Switch once runs are more expensive than storing four bytes per block.
-    if (block < 4096 ||
+    constexpr int DENSE_ATTRIBUTES_MIN_BLOCKS = 4096;
+    if (block < DENSE_ATTRIBUTES_MIN_BLOCKS ||
         attribute_runs_.size() <=
             block / (sizeof(AttributeRun) / sizeof(BlockAttributes))) {
         return;
@@ -825,8 +828,8 @@ IndexedCaptureReader::BlockAttributes IndexedCaptureReader::attributes_at(size_t
 }
 
 void IndexedCaptureReader::append_offset_high(uint64_t file_offset, uint64_t sample_offset) {
-    const OffsetRun next{entries_.size(), static_cast<uint32_t>(file_offset >> 32),
-                        static_cast<uint32_t>(sample_offset >> 32)};
+    const OffsetRun next{entries_.size(), static_cast<uint32_t>(file_offset >> INDEX_WORD_BITS),
+                        static_cast<uint32_t>(sample_offset >> INDEX_WORD_BITS)};
     const auto prior = offset_runs_.empty() ? OffsetRun{} : offset_runs_.back();
     if (next.file_high != prior.file_high ||
         next.sample_high != prior.sample_high) {
@@ -840,7 +843,8 @@ IndexedCaptureReader::OffsetRun IndexedCaptureReader::offset_high_at(size_t bloc
 }
 
 uint64_t IndexedCaptureReader::sample_offset_at(size_t block) const {
-    return (static_cast<uint64_t>(offset_high_at(block).sample_high) << 32) | entries_[block].sample_offset_low;
+    return (static_cast<uint64_t>(offset_high_at(block).sample_high) << INDEX_WORD_BITS) |
+           entries_[block].sample_offset_low;
 }
 
 uint64_t IndexedCaptureReader::sample_end_at(size_t block) const {
@@ -855,8 +859,8 @@ BlockIndexMetadata IndexedCaptureReader::block_metadata(size_t block) const {
     const auto& entry = entries_.at(block);
     const auto attributes = attributes_at(block);
     const auto high = offset_high_at(block);
-    const auto start = (static_cast<uint64_t>(high.sample_high) << 32) | entry.sample_offset_low;
-    return {(static_cast<uint64_t>(high.file_high) << 32) | entry.file_offset_low, entry.timestamp_ns(),
+    const auto start = (static_cast<uint64_t>(high.sample_high) << INDEX_WORD_BITS) | entry.sample_offset_low;
+    return {(static_cast<uint64_t>(high.file_high) << INDEX_WORD_BITS) | entry.file_offset_low, entry.timestamp_ns(),
             start, static_cast<uint32_t>(segment_at(block)), static_cast<uint32_t>(sample_end_at(block) - start),
             entry.block_crc32,
             attributes.trailing_adc_words, attributes.physical_scan_width, attributes.gap_before, attributes.flags};
@@ -1226,15 +1230,16 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                 }
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
                 if (result.host_timestamp_ns) {
+                    constexpr double NANOSECONDS_PER_SECOND = 1e9;
                     result.timestamp_seconds =
-                        static_cast<double>(*result.host_timestamp_ns) / 1e9;
+                        static_cast<double>(*result.host_timestamp_ns) / NANOSECONDS_PER_SECOND;
                 }
             } else if (span.gap_before || result.sample_rate_hz != span.sample_rate_hz) {
                 // The individual spans retain their rates for segmented analysis and export.
                 result.sample_rate_hz = 0.0;
             }
             result.has_discontinuity |= span.gap_before;
-            for (size_t ch = 0; ch < 8; ++ch) {
+            for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
                 if (!(channel_mask & (1U << ch))) {
                     continue;
                 }

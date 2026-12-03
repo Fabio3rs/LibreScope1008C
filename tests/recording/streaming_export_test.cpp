@@ -41,15 +41,21 @@ void safe_remove(const std::filesystem::path& path) {
     std::filesystem::remove(path, ec);
 }
 
-core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_mask = 0xFF) {
+constexpr int DEFAULT_FIXTURE_BATCH_SAMPLES = 500;
+
+core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH_SAMPLES, uint8_t channel_mask = 0xFF) {
+    constexpr double FIXTURE_BATCH_STEP_S = 0.01;
+    constexpr unsigned long long FIRST_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
+    constexpr unsigned long long FIXTURE_HOST_BATCH_STEP_NS = 10'000'000ULL;
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 50'000.0;
     core::SampleBatch b;
     b.sequence_id = seq;
-    b.timestamp_seconds = static_cast<double>(seq) * 0.01;
-    b.host_timestamp_ns = 1'000'000'000ULL + seq * 10'000'000ULL;
-    b.sample_rate_hz = 50'000.0;
+    b.timestamp_seconds = static_cast<double>(seq) * FIXTURE_BATCH_STEP_S;
+    b.host_timestamp_ns = FIRST_HOST_TIMESTAMP_NS + seq * FIXTURE_HOST_BATCH_STEP_NS;
+    b.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HardwareClock;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < b.channels.size(); ++ch) {
         if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
@@ -119,10 +125,11 @@ void test_export_unknown_clock() {
 }
 
 void test_terminal_gap_export() {
+    constexpr int BLOCK_SAMPLES = 12;
     const auto source = StreamingExportTest_temp_dir() / "export_terminal.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 50'000, 1)));
-    EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(0, 12, 1))));
+    EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(0, BLOCK_SAMPLES, 1))));
     EXPECT_TRUE(static_cast<bool>(writer.close(true)));
 
     IndexedCaptureReader reader;
@@ -144,24 +151,25 @@ void test_terminal_gap_export() {
         const auto rejected = exporter.export_to_file(reader, output, options);
         EXPECT_TRUE(static_cast<bool>(!rejected && rejected.error() == core::DeviceError::NotSupported));
         EXPECT_TRUE(static_cast<bool>(!std::filesystem::exists(output)));
-        options.sample_count = 11;
+        options.sample_count = BLOCK_SAMPLES - 1;
         EXPECT_TRUE(static_cast<bool>(exporter.export_to_file(reader, output, options)));
     }
 }
 
 void test_export_starting_at_gap_boundary() {
+    constexpr int BLOCK_SAMPLES = 12;
     const auto source = StreamingExportTest_temp_dir() / "export_gap_boundary.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 50'000, 1)));
-    EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(0, 12, 1))));
-    EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(2, 12, 1))));
+    EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(0, BLOCK_SAMPLES, 1))));
+    EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(2, BLOCK_SAMPLES, 1))));
     EXPECT_TRUE(static_cast<bool>(writer.close()));
 
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(source)));
     StreamingExporter exporter;
     ExportOptions options;
-    options.start_sample = 12;
+    options.start_sample = BLOCK_SAMPLES;
     const auto csv = StreamingExportTest_temp_dir() / "export_gap_boundary.csv";
     const auto result = exporter.export_to_file(reader, csv, options);
     EXPECT_TRUE(static_cast<bool>(result && result->gaps_recorded == 1));
@@ -195,9 +203,9 @@ void test_export_starting_at_gap_boundary() {
         const auto rejected = exporter.export_to_file(reader, output, options);
         EXPECT_TRUE(static_cast<bool>(!rejected && rejected.error() == core::DeviceError::NotSupported));
         EXPECT_TRUE(static_cast<bool>(!std::filesystem::exists(output)));
-        options.start_sample = 13;
+        options.start_sample = BLOCK_SAMPLES + 1;
         EXPECT_TRUE(static_cast<bool>(exporter.export_to_file(reader, output, options)));
-        options.start_sample = 12;
+        options.start_sample = BLOCK_SAMPLES;
     }
 }
 
@@ -241,13 +249,19 @@ void test_export_resumed_terminal_gap_after_empty_segment() {
 
 // 1. Comparação independente de contagens e valores no formato CSV
 void test_csv_host_time_and_internal_gaps() {
+    constexpr int BLOCK_SAMPLES = 150;
+    constexpr unsigned long long FIRST_HOST_TIMESTAMP_NS = 1'700'000'000'123'456'789ULL;
+    constexpr int HOST_BATCH_STEP_NS = 100'000'000;
+    constexpr int EXPORT_START_SAMPLE = 10;
+    constexpr int CHUNK_SAMPLES_WITH_INTERNAL_GAP = 256;
+    constexpr int CHUNK_SAMPLES_ENDING_AT_GAP = 290;
     const auto source = StreamingExportTest_temp_dir() / "time_and_gaps.lsrec";
     const auto csv = StreamingExportTest_temp_dir() / "time_and_gaps.csv";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 1000.0, 1)));
     for (const uint64_t sequence : {0, 2, 4}) {
-        auto batch = make_batch(sequence, 150, 1);
-        batch.host_timestamp_ns = 1'700'000'000'123'456'789ULL + sequence * 100'000'000;
+        auto batch = make_batch(sequence, BLOCK_SAMPLES, 1);
+        batch.host_timestamp_ns = FIRST_HOST_TIMESTAMP_NS + sequence * HOST_BATCH_STEP_NS;
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
     }
     EXPECT_TRUE(static_cast<bool>(writer.close()));
@@ -257,8 +271,8 @@ void test_csv_host_time_and_internal_gaps() {
     StreamingExporter exporter;
     ExportOptions options;
     options.time_reference = TimeReference::AbsoluteTimestamp;
-    options.start_sample = 10;
-    options.chunk_samples = 256;
+    options.start_sample = EXPORT_START_SAMPLE;
+    options.chunk_samples = CHUNK_SAMPLES_WITH_INTERNAL_GAP;
     const auto result = exporter.export_to_file(reader, csv, options);
     EXPECT_TRUE(static_cast<bool>(result && result->gaps_recorded == 2));
     std::ifstream input(csv);
@@ -290,7 +304,7 @@ void test_csv_host_time_and_internal_gaps() {
     const auto relative_csv = source.parent_path() / "time_and_gaps_relative.csv";
     const auto relative = exporter.export_to_file(reader, relative_csv, options);
     EXPECT_TRUE(static_cast<bool>(relative && relative->gaps_recorded == 2 && relative->samples_written_per_channel == 440));
-    options.chunk_samples = 290;
+    options.chunk_samples = CHUNK_SAMPLES_ENDING_AT_GAP;
     const auto boundary_csv = source.parent_path() / "time_and_gaps_chunk_boundary.csv";
     const auto boundary = exporter.export_to_file(reader, boundary_csv, options);
     EXPECT_TRUE(static_cast<bool>(boundary && boundary->gaps_recorded == 2 && boundary->samples_written_per_channel == 440));
@@ -321,12 +335,13 @@ void test_csv_host_time_and_internal_gaps() {
 }
 
 void test_csv_host_time_regression_without_sample_gap() {
+    constexpr int BLOCK_SAMPLES = 256;
     const auto source = StreamingExportTest_temp_dir() / "host_time_overlap.lsrec";
     const auto csv = StreamingExportTest_temp_dir() / "host_time_overlap.csv";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 1000.0, 1)));
     writer.enable_completion_trailer(true);
-    auto first = make_batch(0, 256, 1);
+    auto first = make_batch(0, BLOCK_SAMPLES, 1);
     first.host_timestamp_ns = 1'000'000'000;
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(first)));
     auto second = make_batch(1, 2, 1);
@@ -348,7 +363,7 @@ void test_csv_host_time_regression_without_sample_gap() {
     EXPECT_TRUE(static_cast<bool>(reader.open_file(source)));
     ExportOptions options;
     options.time_reference = TimeReference::AbsoluteTimestamp;
-    options.chunk_samples = 256;
+    options.chunk_samples = BLOCK_SAMPLES;
     const auto result = StreamingExporter{}.export_to_file(reader, csv, options);
     EXPECT_TRUE(static_cast<bool>(result && result->gaps_recorded == 0));
     EXPECT_TRUE(static_cast<bool>(result->host_time_regressions == 1));
@@ -832,6 +847,9 @@ void test_amr_export_and_roundtrip() {
 
 // 5. Seleção de região fatiada e filtragem de máscara de canais
 void test_region_selection_and_channel_mask() {
+    constexpr int FIXTURE_BLOCK_COUNT = 20;
+    constexpr int EXPORT_START_SAMPLE = 500;
+    constexpr int EXPORT_SAMPLES = 1200;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / "test_region_src.lsrec";
     const std::filesystem::path csv_path = StreamingExportTest_temp_dir() / "test_region_out.csv";
     safe_remove(src_path);
@@ -840,7 +858,7 @@ void test_region_selection_and_channel_mask() {
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 20; ++i) {
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 200, 0xFF)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
@@ -853,8 +871,8 @@ void test_region_selection_and_channel_mask() {
     StreamingExporter exporter;
     ExportOptions opts;
     opts.format = ExportFileFormat::Csv;
-    opts.start_sample = 500;
-    opts.sample_count = 1200;
+    opts.start_sample = EXPORT_START_SAMPLE;
+    opts.sample_count = EXPORT_SAMPLES;
     opts.channel_mask = 0x05; // CH1 (bit 0) e CH3 (bit 2)
     opts.time_reference = TimeReference::SampleIndex;
 
@@ -891,6 +909,9 @@ void test_region_selection_and_channel_mask() {
 
 // 6. Cancelamento cooperativo e limpeza de arquivos parciais
 void test_cooperative_cancellation_and_partial_cleanup() {
+    constexpr int FIXTURE_BLOCK_COUNT = 50;
+    constexpr int EXPORT_CHUNK_SAMPLES = 500;
+    constexpr int CANCEL_AFTER_SAMPLES = 3000;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / "test_cancel_src.lsrec";
     const std::filesystem::path csv_deleted = StreamingExportTest_temp_dir() / "test_cancel_del.csv";
     const std::filesystem::path csv_kept = StreamingExportTest_temp_dir() / "test_cancel_kept.csv";
@@ -901,7 +922,7 @@ void test_cooperative_cancellation_and_partial_cleanup() {
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 50; ++i) {
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 200, 0x01)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
@@ -911,17 +932,16 @@ void test_cooperative_cancellation_and_partial_cleanup() {
     EXPECT_TRUE(static_cast<bool>(reader.open_file(src_path).has_value()));
 
     StreamingExporter exporter;
+    const auto cancel_cb = [](const ExportProgress& prog) {
+        return prog.samples_written < CANCEL_AFTER_SAMPLES;
+    };
 
     // Caso A: keep_partial_on_error = false -> o arquivo parcial deve ser removido
     {
         ExportOptions opts;
         opts.format = ExportFileFormat::Csv;
-        opts.chunk_samples = 500;
+        opts.chunk_samples = EXPORT_CHUNK_SAMPLES;
         opts.keep_partial_on_error = false;
-
-        auto cancel_cb = [](const ExportProgress& prog) -> bool {
-            return (prog.samples_written < 3000); // Cancela na 6ª iteração
-        };
 
         auto res = exporter.export_to_file(reader, csv_deleted, opts, cancel_cb);
         EXPECT_TRUE(static_cast<bool>(!res.has_value()));
@@ -934,12 +954,8 @@ void test_cooperative_cancellation_and_partial_cleanup() {
     {
         ExportOptions opts;
         opts.format = ExportFileFormat::Csv;
-        opts.chunk_samples = 500;
+        opts.chunk_samples = EXPORT_CHUNK_SAMPLES;
         opts.keep_partial_on_error = true;
-
-        auto cancel_cb = [](const ExportProgress& prog) -> bool {
-            return (prog.samples_written < 3000);
-        };
 
         auto res = exporter.export_to_file(reader, csv_kept, opts, cancel_cb);
         EXPECT_TRUE(static_cast<bool>(!res.has_value()));
@@ -1073,6 +1089,8 @@ void test_unicode_and_spaces_in_path() {
 
 // 8. Streaming de dataset com memoria bounded
 void test_large_streaming_bounded_memory() {
+    constexpr int FIXTURE_BLOCK_COUNT = 50;
+    constexpr int EXPORT_CHUNK_SAMPLES = 512;
     const std::filesystem::path src_path = StreamingExportTest_temp_dir() / "test_large_stream_src.lsrec";
     const std::filesystem::path csv_path = StreamingExportTest_temp_dir() / "test_large_stream_out.csv";
     safe_remove(src_path);
@@ -1082,8 +1100,8 @@ void test_large_streaming_bounded_memory() {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
         // 50 blocos de 500 amostras = 25.000 amostras
-        for (uint64_t i = 0; i < 50; ++i) {
-            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 500, 0x01)).has_value()));
+        for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
+            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, DEFAULT_FIXTURE_BATCH_SAMPLES, 0x01)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
     }
@@ -1094,7 +1112,7 @@ void test_large_streaming_bounded_memory() {
     StreamingExporter exporter;
     ExportOptions opts;
     opts.format = ExportFileFormat::Csv;
-    opts.chunk_samples = 512; // Pequenos chunks demonstrando streaming O(1)
+    opts.chunk_samples = EXPORT_CHUNK_SAMPLES;
 
     uint64_t callback_invocations = 0;
     auto prog_cb = [&](const ExportProgress& prog) -> bool {

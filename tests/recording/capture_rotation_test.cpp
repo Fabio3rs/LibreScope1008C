@@ -32,15 +32,22 @@ using namespace hantek::recording;
 
 namespace {
 
-core::SampleBatch make_batch(uint64_t seq, size_t points = 200, uint8_t channel_mask = 0xFF) {
+constexpr int DEFAULT_FIXTURE_BATCH_POINTS = 200;
+constexpr double FIXTURE_SAMPLE_RATE_HZ = 50'000.0;
+constexpr int FIXTURE_DISK_RESERVE_BYTES = 1024;
+
+core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH_POINTS, uint8_t channel_mask = 0xFF) {
+    constexpr double FIXTURE_BATCH_STEP_S = 0.01;
+    constexpr unsigned long long FIXTURE_BATCH_STEP_NS = 10'000'000ULL;
+    constexpr unsigned long long FIRST_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
     core::SampleBatch b;
     b.sequence_id = seq;
-    b.timestamp_seconds = static_cast<double>(seq) * 0.01;
-    b.host_timestamp_ns = 1'000'000'000ULL + seq * 10'000'000ULL;
-    b.sample_rate_hz = 50'000.0;
+    b.timestamp_seconds = static_cast<double>(seq) * FIXTURE_BATCH_STEP_S;
+    b.host_timestamp_ns = FIRST_HOST_TIMESTAMP_NS + seq * FIXTURE_BATCH_STEP_NS;
+    b.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HostMonotonic;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < b.channels.size(); ++ch) {
         if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             b.raw_channels[ch].resize(points);
@@ -56,19 +63,21 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 200, uint8_t channel_
 } // namespace
 
 TEST(CaptureRotationTest, RotationBySize) {
+    constexpr int SEGMENT_LIMIT_BYTES = 8 * 1024;
+    constexpr int FIXTURE_BLOCK_COUNT = 15;
     test::TempDirectory temp;
     const std::filesystem::path base = temp.path() / "test_rot_size.lsrec";
 
     RotationPolicy policy;
-    policy.max_segment_bytes = 8 * 1024;
-    policy.min_disk_free_bytes = 1024;
+    policy.max_segment_bytes = SEGMENT_LIMIT_BYTES;
+    policy.min_disk_free_bytes = FIXTURE_DISK_RESERVE_BYTES;
 
     RotatingCaptureWriter writer;
     ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
     EXPECT_EQ(writer.max_rotation_ns(), 0U);
 
-    for (uint64_t i = 0; i < 15; ++i) {
-        ASSERT_TRUE(writer.write_batch(make_batch(i, 200, 0xFF)).has_value());
+    for (uint64_t i = 0; i < FIXTURE_BLOCK_COUNT; ++i) {
+        ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
     }
 
     ASSERT_TRUE(writer.close(ClosureReason::Normal).has_value());
@@ -181,17 +190,19 @@ TEST(CaptureRotationTest, ManifestRejectsSegmentFromAnotherSession) {
 }
 
 TEST(CaptureRotationTest, RotationByDuration) {
+    constexpr auto SEGMENT_DURATION = std::chrono::seconds(1);
+    constexpr auto WAIT_PAST_SEGMENT_DURATION = std::chrono::milliseconds(1100);
     test::TempDirectory temp;
     const std::filesystem::path base = temp.path() / "test_rot_time.lsrec";
 
     RotationPolicy policy;
-    policy.max_segment_duration = std::chrono::seconds(1);
-    policy.min_disk_free_bytes = 1024;
+    policy.max_segment_duration = SEGMENT_DURATION;
+    policy.min_disk_free_bytes = FIXTURE_DISK_RESERVE_BYTES;
 
     RotatingCaptureWriter writer;
     ASSERT_TRUE(writer.open(base, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
     ASSERT_TRUE(writer.write_batch(make_batch(0, 100, 0x01)).has_value());
-    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    std::this_thread::sleep_for(WAIT_PAST_SEGMENT_DURATION);
     ASSERT_TRUE(writer.write_batch(make_batch(1, 100, 0x01)).has_value());
     EXPECT_TRUE(writer.close(ClosureReason::Normal).has_value());
 
@@ -204,19 +215,23 @@ TEST(CaptureRotationTest, RotationByDuration) {
 }
 
 TEST(CaptureRotationTest, ManifestGenerationAndValidation) {
+    constexpr int SEGMENT_LIMIT_BYTES = 4 * 1024;
+    constexpr int FIRST_SEQUENCE = 100;
+    constexpr int SEQUENCE_END = 112;
     test::TempDirectory temp;
     const std::filesystem::path base = temp.path() / "test_manifest_session.lsrec";
 
     RotationPolicy policy;
-    policy.max_segment_bytes = 4 * 1024;
-    policy.min_disk_free_bytes = 1024;
+    policy.max_segment_bytes = SEGMENT_LIMIT_BYTES;
+    policy.min_disk_free_bytes = FIXTURE_DISK_RESERVE_BYTES;
 
     RotatingCaptureWriter writer;
-    ASSERT_TRUE(writer.open(base, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts, 50'000.0, 100, CaptureCreation::Replace, std::nullopt, policy).has_value());
+    ASSERT_TRUE(writer.open(base, FIXTURE_SAMPLE_RATE_HZ, 0x03, SampleStorageFormat::Float32_Volts,
+                            FIXTURE_SAMPLE_RATE_HZ, FIRST_SEQUENCE, CaptureCreation::Replace, std::nullopt, policy).has_value());
 
-    for (uint64_t i = 100; i < 112; ++i) {
-        auto batch = make_batch(i, 200, 0x03);
-        if (i == 111) {
+    for (uint64_t i = FIRST_SEQUENCE; i < SEQUENCE_END; ++i) {
+        auto batch = make_batch(i, DEFAULT_FIXTURE_BATCH_POINTS, 0x03);
+        if (i == SEQUENCE_END - 1) {
             batch.host_timestamp_ns.reset();
             batch.timestamp_seconds = std::numeric_limits<double>::quiet_NaN();
         }
@@ -277,18 +292,22 @@ TEST(CaptureRotationTest, ManifestGenerationAndValidation) {
         uint32_t calc_crc = Crc32::calculate(seg_data);
 
         std::ostringstream oss;
-        oss << "0x" << std::hex << std::setfill('0') << std::setw(8) << calc_crc;
+        constexpr int CRC32_HEX_DIGITS = 8;
+        oss << "0x" << std::hex << std::setfill('0') << std::setw(CRC32_HEX_DIGITS) << calc_crc;
         EXPECT_EQ(oss.str(), seg_json["file_crc32"].string_value());
     }
 }
 
 TEST(CaptureRotationTest, LowDiskSpaceCleanStop) {
+    constexpr int INITIAL_FREE_BYTES = 200 * 1024 * 1024;
+    constexpr int MIN_FREE_BYTES = 100 * 1024 * 1024;
+    constexpr int LOW_FREE_BYTES = 50 * 1024 * 1024;
     test::TempDirectory temp;
     const std::filesystem::path base = temp.path() / "test_disk_low.lsrec";
 
-    uint64_t simulated_free_bytes = 200 * 1024 * 1024;
+    uint64_t simulated_free_bytes = INITIAL_FREE_BYTES;
     RotationPolicy policy;
-    policy.min_disk_free_bytes = 100 * 1024 * 1024;
+    policy.min_disk_free_bytes = MIN_FREE_BYTES;
 
     RotatingCaptureWriter writer;
     writer.set_disk_space_provider([&](const std::filesystem::path&) -> uint64_t {
@@ -298,7 +317,7 @@ TEST(CaptureRotationTest, LowDiskSpaceCleanStop) {
     ASSERT_TRUE(writer.open(base, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
     ASSERT_TRUE(writer.write_batch(make_batch(0, 100, 0x01)).has_value());
 
-    simulated_free_bytes = 50 * 1024 * 1024;
+    simulated_free_bytes = LOW_FREE_BYTES;
     auto w_res = writer.write_batch(make_batch(1, 100, 0x01));
     ASSERT_FALSE(w_res.has_value());
     EXPECT_EQ(w_res.error(), core::DeviceError::DiskSpaceLow);
@@ -324,12 +343,13 @@ TEST(CaptureRotationTest, LowDiskSpaceCleanStop) {
 }
 
 TEST(CaptureRotationTest, AdjacentSegmentsDataContinuity) {
+    constexpr int SEGMENT_LIMIT_BYTES = 2 * 1024;
     test::TempDirectory temp;
     const std::filesystem::path base = temp.path() / "test_continuity.lsrec";
 
     RotationPolicy policy;
-    policy.max_segment_bytes = 2 * 1024;
-    policy.min_disk_free_bytes = 1024;
+    policy.max_segment_bytes = SEGMENT_LIMIT_BYTES;
+    policy.min_disk_free_bytes = FIXTURE_DISK_RESERVE_BYTES;
 
     RotatingCaptureWriter writer;
     ASSERT_TRUE(writer.open(base, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
@@ -448,15 +468,19 @@ TEST(CaptureRotationTest, ManifestReplacementFailureKeepsCheckpoint) {
 #endif
 
 TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
+    constexpr int MIN_FREE_BYTES = 100;
+    constexpr unsigned INITIAL_FREE_BYTES = 200U;
+    constexpr unsigned LOW_FREE_BYTES = 50U;
+    constexpr int FIRST_LOW_SPACE_CHECK = 4;
     test::TempDirectory temp;
     const auto &directory = temp.path();
     RotationPolicy policy;
     policy.max_segment_bytes = 1;
-    policy.min_disk_free_bytes = 100;
+    policy.min_disk_free_bytes = MIN_FREE_BYTES;
     RotatingCaptureWriter writer;
     unsigned checks = 0;
     writer.set_disk_space_provider(
-        [&](const auto &) { return ++checks < 4 ? 200U : 50U; });
+        [&](const auto &) { return ++checks < FIRST_LOW_SPACE_CHECK ? INITIAL_FREE_BYTES : LOW_FREE_BYTES; });
     const auto open = [&](const char* name) {
         return writer.open(directory / name, 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
                            0, CaptureCreation::Exclusive, std::nullopt, policy);
@@ -484,14 +508,14 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     EXPECT_TRUE(writer.close().has_value());
     EXPECT_EQ(checks, 4U);
 
-    policy.min_disk_free_bytes = 100;
+    policy.min_disk_free_bytes = MIN_FREE_BYTES;
     bool probe_failed = false;
     writer.set_disk_space_provider(
         [&](const auto &) -> std::optional<uint64_t> {
             if (probe_failed) {
                 return std::nullopt;
             }
-            return 200;
+            return static_cast<int>(INITIAL_FREE_BYTES);
         });
     ASSERT_TRUE(open("probe-failure.lsrec").has_value());
     ASSERT_TRUE(writer.write_batch(make_batch(0, 4, 1)).has_value());
@@ -543,6 +567,12 @@ TEST(CaptureRotationTest, RotationCountsAcquisitionErrorAsOneGap) {
 }
 
 TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure) {
+    constexpr int SEGMENT_LIMIT_BYTES = 8 * 1024;
+    constexpr int BLOCKS_BEFORE_MOVE = 8;
+    constexpr int FIXTURE_BLOCK_COUNT = 15;
+    constexpr int MAX_WRITES_AWAITING_FAILURE = 400;
+    constexpr auto CHECKPOINT_FAILURE_RETRY_INTERVAL = std::chrono::milliseconds(5);
+    constexpr auto SEGMENT_SYNC_FAILURE_RETRY_INTERVAL = std::chrono::milliseconds(2);
     const auto read_manifest = [](const std::filesystem::path& p) {
         std::ifstream is(p);
         std::stringstream ss;
@@ -551,8 +581,8 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         return json11::Json::parse(ss.str(), err);
     };
     RotationPolicy policy;
-    policy.max_segment_bytes = 8 * 1024;
-    policy.min_disk_free_bytes = 1024;
+    policy.max_segment_bytes = SEGMENT_LIMIT_BYTES;
+    policy.min_disk_free_bytes = FIXTURE_DISK_RESERVE_BYTES;
     policy.sync_segments = true;
 
     for (const bool background : {true, false}) {
@@ -562,12 +592,12 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         RotatingCaptureWriter writer;
         ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
                                 CaptureCreation::Exclusive, std::nullopt, policy).has_value());
-        for (uint64_t i = 0; i < 8; ++i) {
+        for (uint64_t i = 0; i < BLOCKS_BEFORE_MOVE; ++i) {
             ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
         }
         // The writer may be moved mid-session; queued syncs do not refer to it.
         RotatingCaptureWriter moved = std::move(writer);
-        for (uint64_t i = 8; i < 15; ++i) {
+        for (uint64_t i = BLOCKS_BEFORE_MOVE; i < FIXTURE_BLOCK_COUNT; ++i) {
             ASSERT_TRUE(moved.write_batch(make_batch(i)).has_value());
         }
         EXPECT_EQ(moved.max_segment_sync_ns() > 0, background);
@@ -596,10 +626,10 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
                                 CaptureCreation::Exclusive, std::nullopt, policy).has_value());
         std::filesystem::create_directory(writer.manifest_path()); // Blocks the exclusive publish.
         bool failed = false;
-        for (uint64_t i = 0; i < 400 && !failed; ++i) {
+        for (uint64_t i = 0; i < MAX_WRITES_AWAITING_FAILURE && !failed; ++i) {
             failed = !writer.write_batch(make_batch(i)).has_value();
             if (!failed) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                std::this_thread::sleep_for(CHECKPOINT_FAILURE_RETRY_INTERVAL);
             }
         }
         EXPECT_TRUE(failed);
@@ -642,10 +672,10 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
                                 CaptureCreation::Exclusive, std::nullopt, policy).has_value());
         bool failed = false;
-        for (uint64_t i = 0; i < 400 && !failed; ++i) {
+        for (uint64_t i = 0; i < MAX_WRITES_AWAITING_FAILURE && !failed; ++i) {
             failed = !writer.write_batch(make_batch(i)).has_value();
             if (!failed) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                std::this_thread::sleep_for(SEGMENT_SYNC_FAILURE_RETRY_INTERVAL);
             }
         }
         ASSERT_TRUE(failed);

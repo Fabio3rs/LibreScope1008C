@@ -15,6 +15,17 @@
 
 namespace hantek::protocol {
 
+inline constexpr int CHANNEL_SETTINGS_COMMAND_BYTES = 1 + ANALOG_INPUT_CHANNELS;
+inline constexpr int HORIZONTAL_TRIGGER_COMMAND_BYTES = 9;
+inline constexpr int PEAK_RATE_PRE_TRIGGER_PERCENT = 50;
+
+namespace detail {
+inline constexpr int TRIGGERED_WINDOW_BYTES = 8000;
+inline constexpr int DEFAULT_TRIGGER_POSITION_REFERENCE_WORDS = 4000;
+inline constexpr int MAX_TRIGGER_DAC_CODE = 4095;
+inline constexpr int TEMPERATURE_ADC_WORD_BYTES = 2;
+} // namespace detail
+
 // Arredonda canais ímpares para largura física par do hardware
 [[nodiscard]] constexpr uint8_t round_physical_channels(uint8_t user_channels) noexcept {
     if (user_channels <= 1) {
@@ -41,7 +52,7 @@ namespace hantek::protocol {
 [[nodiscard]] constexpr size_t triggered_stale_final_scans(core::SampleRateCode rate, uint8_t width,
         size_t window_bytes) noexcept {
     using R = core::SampleRateCode;
-    if (window_bytes != 8000 ||
+    if (window_bytes != detail::TRIGGERED_WINDOW_BYTES ||
         (rate != R::Rate_400kSa && rate != R::Rate_200kSa)) {
         return 0;
     }
@@ -61,7 +72,7 @@ namespace hantek::protocol {
 }
 
 [[nodiscard]] constexpr double triggered_channel_rate_hz(core::SampleRateCode rate, uint8_t active_channels) noexcept {
-    if (active_channels == 0 || active_channels > 8) {
+    if (active_channels == 0 || active_channels > ANALOG_INPUT_CHANNELS) {
         return 0.0;
     }
     return triggered_aggregate_rate_hz(rate) / triggered_scan_width(rate, active_channels);
@@ -93,7 +104,7 @@ namespace hantek::protocol {
 }
 
 [[nodiscard]] constexpr size_t continuous_row_words(core::AcquisitionMode mode, size_t active_channels) noexcept {
-    if (active_channels == 0 || active_channels > 8) {
+    if (active_channels == 0 || active_channels > ANALOG_INPUT_CHANNELS) {
         return 0;
     }
     const size_t lanes = round_physical_channels(static_cast<uint8_t>(active_channels));
@@ -151,20 +162,20 @@ namespace hantek::protocol {
 }
 
 // 0xAA - Máscara de 8 canais abertos (0 ou 1)
-[[nodiscard]] constexpr std::array<uint8_t, 9> encode_set_channel_open(const std::array<bool, 8>& open_mask) noexcept {
-    std::array<uint8_t, 9> pkt{};
+[[nodiscard]] constexpr std::array<uint8_t, CHANNEL_SETTINGS_COMMAND_BYTES> encode_set_channel_open(const std::array<bool, ANALOG_INPUT_CHANNELS>& open_mask) noexcept {
+    std::array<uint8_t, CHANNEL_SETTINGS_COMMAND_BYTES> pkt{};
     pkt[0] = static_cast<uint8_t>(CommandOpcode::SetChannelOpen);
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < ANALOG_INPUT_CHANNELS; ++i) {
         pkt[1 + i] = open_mask[i] ? 1 : 0;
     }
     return pkt;
 }
 
 // 0xA2 - Faixas de Tensão (Ranges 1, 2 ou 3)
-[[nodiscard]] constexpr std::array<uint8_t, 9> encode_set_channel_volt(const std::array<core::VoltageRange, 8>& ranges) noexcept {
-    std::array<uint8_t, 9> pkt{};
+[[nodiscard]] constexpr std::array<uint8_t, CHANNEL_SETTINGS_COMMAND_BYTES> encode_set_channel_volt(const std::array<core::VoltageRange, ANALOG_INPUT_CHANNELS>& ranges) noexcept {
+    std::array<uint8_t, CHANNEL_SETTINGS_COMMAND_BYTES> pkt{};
     pkt[0] = static_cast<uint8_t>(CommandOpcode::SetChannelVolt);
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < ANALOG_INPUT_CHANNELS; ++i) {
         pkt[1 + i] = static_cast<uint8_t>(ranges[i]);
     }
     return pkt;
@@ -176,7 +187,7 @@ namespace hantek::protocol {
 }
 
 // 0xAC - Posição Horizontal de Trigger (3 inteiros em Big-Endian: 16-bit, 24-bit, 24-bit)
-[[nodiscard]] constexpr std::array<uint8_t, 9> encode_set_h_trig_pos(uint16_t v1, uint32_t v2, uint32_t v3) noexcept {
+[[nodiscard]] constexpr std::array<uint8_t, HORIZONTAL_TRIGGER_COMMAND_BYTES> encode_set_h_trig_pos(uint16_t v1, uint32_t v2, uint32_t v3) noexcept {
     return {
         static_cast<uint8_t>(CommandOpcode::SetHTrigPos),
         static_cast<uint8_t>((v1 >> 8) & 0xFF),
@@ -196,18 +207,18 @@ namespace hantek::protocol {
         case R::Rate_80kSa: return 3750;
         case R::Rate_40kSa: return 3703;
         case R::Rate_20kSa: return 3571;
-        default: return 4000;
+        default: return detail::DEFAULT_TRIGGER_POSITION_REFERENCE_WORDS;
     }
 }
 
 // Horizontal window parameters used by dsoSetHTrigPos on the supported timebases.
-[[nodiscard]] constexpr std::array<uint8_t, 9> triggered_position(core::SampleRateCode rate,
+[[nodiscard]] constexpr std::array<uint8_t, HORIZONTAL_TRIGGER_COMMAND_BYTES> triggered_position(core::SampleRateCode rate,
         uint8_t channels, uint8_t percent) noexcept {
     const unsigned depth = triggered_position_reference_words(rate);
     double tick = 0;
     using R = core::SampleRateCode;
     switch (rate) {
-        case R::Rate_2_4MSa: tick = 1.0 / 2.4; percent = 50; break;
+        case R::Rate_2_4MSa: tick = 1.0 / 2.4; percent = PEAK_RATE_PRE_TRIGGER_PERCENT; break;
         case R::Rate_800kSa: tick = 1.25; break;
         case R::Rate_400kSa: tick = 2.5; break;
         case R::Rate_200kSa: tick = 5; break;
@@ -217,13 +228,16 @@ namespace hantek::protocol {
         case R::Rate_8kSa: tick = 1e6 / 7937; break;
         default: break; // Both timing fields are 1 for 0x18 and higher.
     }
+    constexpr int FULL_WINDOW_PERCENT = 100;
     const unsigned lanes = triggered_scan_width(rate, channels);
-    unsigned offset = lanes ? 2 * ((depth / lanes) * percent / 100) : 0;
+    unsigned offset = lanes ? 2 * ((depth / lanes) * percent / FULL_WINDOW_PERCENT) : 0;
     // A full first bank stalls these timed bases. The smallest working
     // adjustment is two points per lane. Give the remaining words time to fill.
-    if (percent == 100 && tick > 0 && depth == 4000 && lanes) {
+    constexpr int PRE_TRIGGER_BACKOFF_BYTES = 4;
+    if (percent == FULL_WINDOW_PERCENT && tick > 0 &&
+        depth == detail::DEFAULT_TRIGGER_POSITION_REFERENCE_WORDS && lanes) {
         if (offset * lanes == 2U * depth) {
-            offset -= 4;
+            offset -= PRE_TRIGGER_BACKOFF_BYTES;
         }
         const unsigned pre_words = offset / 2 * lanes;
         return encode_set_h_trig_pos(
@@ -231,9 +245,9 @@ namespace hantek::protocol {
             1U + static_cast<uint32_t>((depth - pre_words) * tick));
     }
     const auto duration = [=](unsigned share) {
-        return 1U + static_cast<uint32_t>((depth * share / 100.0) * tick);
+        return 1U + static_cast<uint32_t>((depth * share / static_cast<double>(FULL_WINDOW_PERCENT)) * tick);
     };
-    return encode_set_h_trig_pos(offset, duration(percent), duration(100 - percent));
+    return encode_set_h_trig_pos(offset, duration(percent), duration(FULL_WINDOW_PERCENT - percent));
 }
 
 // 0xAB - Nível de trigger (DAC 12 bits)
@@ -242,8 +256,9 @@ namespace hantek::protocol {
     if (!(gain > 0) || !std::isfinite(gain)) {
         return std::nullopt;
     }
-    const double level = 2048.0 + (double(volts) - channel.offset_volts) / gain;
-    if (!(level >= 0 && level <= 4095)) {
+    constexpr double NOMINAL_TRIGGER_DAC_ZERO_CODE = 2048.0;
+    const double level = NOMINAL_TRIGGER_DAC_ZERO_CODE + (double(volts) - channel.offset_volts) / gain;
+    if (!(level >= 0 && level <= detail::MAX_TRIGGER_DAC_CODE)) {
         return std::nullopt;
     }
     return static_cast<uint16_t>(std::lround(level));
@@ -256,7 +271,7 @@ namespace hantek::protocol {
         return std::nullopt;
     }
     const float raw = transform.cal_zero + ((y_uninv - transform.cal_offset) / denom);
-    if (!(raw >= 0.0F && raw <= 4095.0F)) {
+    if (!(raw >= 0.0F && raw <= static_cast<float>(detail::MAX_TRIGGER_DAC_CODE))) {
         return std::nullopt;
     }
     return static_cast<uint16_t>(std::lround(raw));
@@ -291,6 +306,9 @@ namespace hantek::protocol {
     return {static_cast<uint8_t>(CommandOpcode::StartTemperature), 0x01};
 }
 
+inline constexpr int TEMPERATURE_ADC_READINGS = 5;
+inline constexpr int TEMPERATURE_REPLY_BYTES = detail::TEMPERATURE_ADC_WORD_BYTES * TEMPERATURE_ADC_READINGS;
+
 // 0xE6 0x01 - Requisita leitura do sensor de temperatura (retorna 10 bytes = 5 palavras de 16 bits)
 [[nodiscard]] constexpr std::array<uint8_t, 2> encode_read_temperature() noexcept {
     return {static_cast<uint8_t>(CommandOpcode::ReadTemperature), 0x01};
@@ -300,15 +318,19 @@ namespace hantek::protocol {
 // V_sense = (avg_adc * 3.3) / 4095.0 (ADC interno 12-bit do microcontrolador ARM @ 3.3V)
 // T(°C) = (1.42 - V_sense) / 0.00435 + 15.0
 [[nodiscard]] inline std::expected<double, core::DeviceError> decode_temperature_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 10) {
+    if (resp.size() < TEMPERATURE_REPLY_BYTES) {
         return std::unexpected(core::DeviceError::CommunicationFailed);
     }
     uint32_t sum = 0;
-    for (size_t i = 0; i < 5; ++i) {
-        uint16_t word = static_cast<uint16_t>(resp[i * 2] | (static_cast<uint16_t>(resp[i * 2 + 1]) << 8));
+    for (size_t i = 0; i < TEMPERATURE_ADC_READINGS; ++i) {
+        const auto offset = i * detail::TEMPERATURE_ADC_WORD_BYTES;
+        uint16_t word = static_cast<uint16_t>(resp[offset] | (static_cast<uint16_t>(resp[offset + 1]) << 8));
         sum += word;
     }
-    double v_sense = ((static_cast<double>(sum / 5) * 3.3) / 4095.0);
+    constexpr double TEMPERATURE_ADC_REFERENCE_V = 3.3;
+    constexpr double TEMPERATURE_ADC_FULL_SCALE_CODE = 4095.0;
+    double v_sense = (static_cast<double>(sum / TEMPERATURE_ADC_READINGS) * TEMPERATURE_ADC_REFERENCE_V) /
+                     TEMPERATURE_ADC_FULL_SCALE_CODE;
     double temp_c = (1.42 - v_sense) / 0.00435 + 15.0;
     return temp_c;
 }
@@ -335,8 +357,10 @@ struct ArmVersion {
     uint8_t minor{0};
 };
 
+inline constexpr int ARM_VERSION_REPLY_BYTES = 2;
+
 [[nodiscard]] inline std::expected<ArmVersion, core::DeviceError> decode_arm_version_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() != 2) {
+    if (resp.size() != ARM_VERSION_REPLY_BYTES) {
         return std::unexpected(core::DeviceError::CommunicationFailed);
     }
     return ArmVersion{.major = resp[0], .minor = resp[1]};
@@ -353,10 +377,14 @@ struct ArmVersion {
     return {static_cast<uint8_t>(CommandOpcode::PollCapture), 0x5A};
 }
 
+inline constexpr int CAPTURE_POLL_REPLY_BYTES = 2;
+
 // Decodificação de resposta do Polling (2 bytes recebidos via EP 0x81)
 [[nodiscard]] inline bool decode_poll_capture_response(std::span<const uint8_t> resp) noexcept {
     // Scope.exe's normal-bank path requires state 2.
-    return resp.size() == 2 && resp[0] == static_cast<uint8_t>(CommandOpcode::PollCapture) && resp[1] == 2;
+    constexpr int CAPTURE_READY_STATE = 2;
+    return resp.size() == CAPTURE_POLL_REPLY_BYTES &&
+           resp[0] == static_cast<uint8_t>(CommandOpcode::PollCapture) && resp[1] == CAPTURE_READY_STATE;
 }
 
 // 0xC6 - Consulta do Tamanho do Banco (bank_id: 0x02 ou 0x03)
@@ -412,7 +440,7 @@ struct ArmVersion {
 inline void deinterleave_triggered_samples(
     std::span<const uint8_t> raw_bytes,
     std::span<const uint8_t> active_channel_indices,
-    std::array<std::vector<core::RawSample>, 8>& out_channels,
+    std::array<std::vector<core::RawSample>, ANALOG_INPUT_CHANNELS>& out_channels,
     std::optional<core::SampleRateCode> rate = std::nullopt
 ) {
     if (raw_bytes.size() < 2 || active_channel_indices.empty()) {
@@ -446,7 +474,7 @@ inline void deinterleave_triggered_samples(
 
         if (lane_slot < user_ch_count) {
             uint8_t ch = active_channel_indices[lane_slot];
-            if (ch < 8) {
+            if (ch < ANALOG_INPUT_CHANNELS) {
                 out_channels[ch].push_back(adc_12bit);
             }
         }
@@ -460,7 +488,7 @@ inline void deinterleave_triggered_samples(
 inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     std::span<const uint8_t> raw_bytes,
     std::span<const uint8_t> active_channel_indices,
-    std::array<std::vector<core::RawSample>, 8>& out_channels
+    std::array<std::vector<core::RawSample>, ANALOG_INPUT_CHANNELS>& out_channels
 ) {
     if (raw_bytes.size() < 2 || active_channel_indices.empty()) {
         return;
@@ -498,7 +526,7 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
 
 inline void deinterleave_roll_samples(std::span<const uint8_t> raw_bytes,
         const std::vector<uint8_t>& active_channels,
-        std::array<std::vector<core::RawSample>, 8>& out_channels) {
+        std::array<std::vector<core::RawSample>, ANALOG_INPUT_CHANNELS>& out_channels) {
     deinterleave_continuous_samples(core::AcquisitionMode::Roll, raw_bytes, active_channels, out_channels);
 }
 

@@ -8,7 +8,31 @@ namespace hantek::experimental {
 
 namespace {
 
-constexpr uint8_t kColMagic = 0xD1U;
+constexpr uint8_t DIRECTORY_MAGIC = 0xD1U;
+constexpr unsigned HEADER_KEEP_BLOCK_CRC = 0x01U;
+constexpr unsigned AOS_SEPARATE_CRC_COLUMN = 0x02U;
+constexpr unsigned HEADER_SPLIT_STATES = 0x04U;
+constexpr unsigned SOA_VALID_HEADER_FLAGS = HEADER_KEEP_BLOCK_CRC | HEADER_SPLIT_STATES;
+constexpr unsigned AOS_VALID_HEADER_FLAGS = SOA_VALID_HEADER_FLAGS | AOS_SEPARATE_CRC_COLUMN;
+
+constexpr unsigned FILTERED_CONSECUTIVE_SEQUENCE = 0x0001U;
+constexpr unsigned FILTERED_CONSTANT_POINT_COUNT = 0x0002U;
+constexpr unsigned FILTERED_CONSTANT_CHANNEL_MASK = 0x0004U;
+constexpr unsigned FILTERED_CONSTANT_BLOCK_FLAGS = 0x0008U;
+constexpr unsigned FILTERED_TRAILING_ADC_WORDS = 0x0010U;
+constexpr unsigned FILTERED_KEEP_BLOCK_CRC = 0x0020U;
+constexpr unsigned FILTERED_SPLIT_STATES = 0x0040U;
+constexpr unsigned FILTERED_VALID_PROPERTY_FLAGS =
+    FILTERED_CONSECUTIVE_SEQUENCE | FILTERED_CONSTANT_POINT_COUNT | FILTERED_CONSTANT_CHANNEL_MASK |
+    FILTERED_CONSTANT_BLOCK_FLAGS | FILTERED_TRAILING_ADC_WORDS | FILTERED_KEEP_BLOCK_CRC |
+    FILTERED_SPLIT_STATES;
+
+constexpr int VARINT_PAYLOAD_BITS = 7;
+constexpr unsigned VARINT_CONTINUATION_BIT = 0x80U;
+constexpr unsigned VARINT_PAYLOAD_MASK = 0x7FU;
+constexpr int LE16_FIELD_BYTES = 2;
+constexpr int LE32_FIELD_BYTES = 4;
+constexpr int LE64_FIELD_BYTES = 8;
 
 void append_le16(std::vector<uint8_t>& dst, uint16_t v) {
     dst.push_back(static_cast<uint8_t>(v & 0xFFU));
@@ -16,21 +40,21 @@ void append_le16(std::vector<uint8_t>& dst, uint16_t v) {
 }
 
 void append_le32(std::vector<uint8_t>& dst, uint32_t v) {
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < LE32_FIELD_BYTES; ++i) {
         dst.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFFU));
     }
 }
 
 void append_le64(std::vector<uint8_t>& dst, uint64_t v) {
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < LE64_FIELD_BYTES; ++i) {
         dst.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFFU));
     }
 }
 
 void append_varint_u64(std::vector<uint8_t>& dst, uint64_t v) {
-    while (v >= 0x80U) {
-        dst.push_back(static_cast<uint8_t>((v & 0x7FU) | 0x80U));
-        v >>= 7;
+    while (v >= VARINT_CONTINUATION_BIT) {
+        dst.push_back(static_cast<uint8_t>((v & VARINT_PAYLOAD_MASK) | VARINT_CONTINUATION_BIT));
+        v >>= VARINT_PAYLOAD_BITS;
     }
     dst.push_back(static_cast<uint8_t>(v));
 }
@@ -58,58 +82,60 @@ struct Cursor {
     }
 
     bool read_le16(uint16_t& out) noexcept {
-        if (rem < 2) {
+        if (rem < LE16_FIELD_BYTES) {
             return false;
         }
         out = static_cast<uint16_t>(ptr[0]) | (static_cast<uint16_t>(ptr[1]) << 8);
-        ptr += 2;
-        rem -= 2;
+        ptr += LE16_FIELD_BYTES;
+        rem -= LE16_FIELD_BYTES;
         return true;
     }
 
     bool read_le32(uint32_t& out) noexcept {
-        if (rem < 4) {
+        if (rem < LE32_FIELD_BYTES) {
             return false;
         }
         out = static_cast<uint32_t>(ptr[0]) |
               (static_cast<uint32_t>(ptr[1]) << 8) |
               (static_cast<uint32_t>(ptr[2]) << 16) |
               (static_cast<uint32_t>(ptr[3]) << 24);
-        ptr += 4;
-        rem -= 4;
+        ptr += LE32_FIELD_BYTES;
+        rem -= LE32_FIELD_BYTES;
         return true;
     }
 
     bool read_le64(uint64_t& out) noexcept {
-        if (rem < 8) {
+        if (rem < LE64_FIELD_BYTES) {
             return false;
         }
         out = 0;
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < LE64_FIELD_BYTES; ++i) {
             out |= static_cast<uint64_t>(ptr[i]) << (8 * i);
         }
-        ptr += 8;
-        rem -= 8;
+        ptr += LE64_FIELD_BYTES;
+        rem -= LE64_FIELD_BYTES;
         return true;
     }
 
     bool read_varint_u64(uint64_t& out) noexcept {
         out = 0;
         unsigned shift = 0;
-        for (int i = 0; i < 10; ++i) {
+        constexpr int MAX_U64_VARINT_BYTES = 10;
+        constexpr int LAST_U64_VARINT_SHIFT = 63;
+        for (int i = 0; i < MAX_U64_VARINT_BYTES; ++i) {
             if (rem == 0) {
                 return false;
             }
             const uint8_t b = *ptr++;
             --rem;
-            if (shift == 63 && (b & 0x7EU) != 0) {
+            if (shift == LAST_U64_VARINT_SHIFT && (b & 0x7EU) != 0) {
                 return false; // Prevent >64-bit varint overflow
             }
-            out |= static_cast<uint64_t>(b & 0x7FU) << shift;
-            if ((b & 0x80U) == 0) {
+            out |= static_cast<uint64_t>(b & VARINT_PAYLOAD_MASK) << shift;
+            if ((b & VARINT_CONTINUATION_BIT) == 0) {
                 return true;
             }
-            shift += 7;
+            shift += VARINT_PAYLOAD_BITS;
         }
         return false;
     }
@@ -232,16 +258,16 @@ bool encode_block_directory(
         const bool sep_crc = (crc_strategy == CrcStrategy::SeparateColumn);
         uint8_t hdr_flags = 0;
         if (keep_crc) {
-            hdr_flags |= 0x01U;
+            hdr_flags |= HEADER_KEEP_BLOCK_CRC;
         }
         if (sep_crc) {
-            hdr_flags |= 0x02U;
+            hdr_flags |= AOS_SEPARATE_CRC_COLUMN;
         }
         if (has_splits) {
-            hdr_flags |= 0x04U;
+            hdr_flags |= HEADER_SPLIT_STATES;
         }
         out_bytes.reserve(2 + baseline_aos_sz + (has_splits ? n : 0));
-        out_bytes.push_back(kColMagic);
+        out_bytes.push_back(DIRECTORY_MAGIC);
         out_bytes.push_back(hdr_flags);
         for (const auto& b : blocks) {
             append_le64(out_bytes, b.seq_id);
@@ -269,8 +295,8 @@ bool encode_block_directory(
     } else if (layout == DirLayout::SoA) {
         // Raw columnar arrays without varint/RLE transforms
         const uint8_t hdr_flags = static_cast<uint8_t>(
-            (keep_crc ? 0x01U : 0U) | (has_splits ? 0x04U : 0U));
-        out_bytes.push_back(kColMagic);
+            (keep_crc ? HEADER_KEEP_BLOCK_CRC : 0U) | (has_splits ? HEADER_SPLIT_STATES : 0U));
+        out_bytes.push_back(DIRECTORY_MAGIC);
         out_bytes.push_back(hdr_flags);
         for (const auto &b : blocks) {
             append_le64(out_bytes, b.seq_id);
@@ -331,33 +357,33 @@ bool encode_block_directory(
         const bool hoist = (layout == DirLayout::SoAConstHoisted);
         uint16_t prop_flags = 0;
         if (hoist && seq_consec) {
-            prop_flags |= 0x0001U;
+            prop_flags |= FILTERED_CONSECUTIVE_SEQUENCE;
         }
         if (hoist && const_pts) {
-            prop_flags |= 0x0002U;
+            prop_flags |= FILTERED_CONSTANT_POINT_COUNT;
         }
         if (hoist && const_mask) {
-            prop_flags |= 0x0004U;
+            prop_flags |= FILTERED_CONSTANT_CHANNEL_MASK;
         }
         if (hoist && const_flags) {
-            prop_flags |= 0x0008U;
+            prop_flags |= FILTERED_CONSTANT_BLOCK_FLAGS;
         }
         if (!trailing_words_flat.empty()) {
-            prop_flags |= 0x0010U;
+            prop_flags |= FILTERED_TRAILING_ADC_WORDS;
         }
         if (keep_crc) {
-            prop_flags |= 0x0020U;
+            prop_flags |= FILTERED_KEEP_BLOCK_CRC;
         }
         if (has_splits) {
-            prop_flags |= 0x0040U;
+            prop_flags |= FILTERED_SPLIT_STATES;
         }
 
-        out_bytes.push_back(kColMagic);
+        out_bytes.push_back(DIRECTORY_MAGIC);
         append_le16(out_bytes, prop_flags);
 
         // 1. Sequences: either implicit consecutive (first_seq only) or ZigZag(delta1 - 1) varints
         append_le64(out_bytes, blocks[0].seq_id);
-        if (!(prop_flags & 0x0001U)) {
+        if (!(prop_flags & FILTERED_CONSECUTIVE_SEQUENCE)) {
             for (size_t i = 1; i < n; ++i) {
                 const uint64_t step_minus_1 = (blocks[i].seq_id - blocks[i - 1].seq_id) - 1ULL;
                 append_varint_u64(out_bytes, zigzag_encode_u64(step_minus_1));
@@ -375,7 +401,7 @@ bool encode_block_directory(
         }
 
         // 3. Points per channel: hoisted scalar or RLE
-        if (prop_flags & 0x0002U) {
+        if (prop_flags & FILTERED_CONSTANT_POINT_COUNT) {
             append_varint_u64(out_bytes, blocks[0].points_per_channel);
         } else {
             std::vector<uint32_t> pts(n);
@@ -386,7 +412,7 @@ bool encode_block_directory(
         }
 
         // 4. Channel masks: hoisted or RLE
-        if (prop_flags & 0x0004U) {
+        if (prop_flags & FILTERED_CONSTANT_CHANNEL_MASK) {
             out_bytes.push_back(blocks[0].channel_mask);
         } else {
             std::vector<uint8_t> masks(n);
@@ -397,7 +423,7 @@ bool encode_block_directory(
         }
 
         // 5. Flags: hoisted or RLE
-        if (prop_flags & 0x0008U) {
+        if (prop_flags & FILTERED_CONSTANT_BLOCK_FLAGS) {
             out_bytes.push_back(blocks[0].flags);
         } else {
             std::vector<uint8_t> fl(n);
@@ -408,7 +434,7 @@ bool encode_block_directory(
         }
 
         // 6. Trailing ADC metadata + words (omitted completely when 0!)
-        if (prop_flags & 0x0010U) {
+        if (prop_flags & FILTERED_TRAILING_ADC_WORDS) {
             std::vector<uint8_t> tw_cnt(n), psw(n);
             for (size_t i = 0; i < n; ++i) {
                 tw_cnt[i] = blocks[i].trailing_adc_words;
@@ -422,7 +448,7 @@ bool encode_block_directory(
         }
 
         // 7. Split states if present
-        if (prop_flags & 0x0040U) {
+        if (prop_flags & FILTERED_SPLIT_STATES) {
             std::vector<uint8_t> ss(n);
             for (size_t i = 0; i < n; ++i) {
                 ss[i] = static_cast<uint8_t>(blocks[i].split_state);
@@ -431,7 +457,7 @@ bool encode_block_directory(
         }
 
         // 8. Block CRCs (separate stream at end if kept)
-        if (prop_flags & 0x0020U) {
+        if (prop_flags & FILTERED_KEEP_BLOCK_CRC) {
             for (const auto &b : blocks) {
                 append_le32(out_bytes, b.block_crc32);
             }
@@ -455,13 +481,14 @@ bool decode_block_directory(
     std::vector<uint16_t>& out_trailing_words_flat) {
     out_blocks.clear();
     out_trailing_words_flat.clear();
-    if (expected_block_count == 0 || expected_block_count > 4'000'000) {
+    constexpr int MAX_DIRECTORY_BLOCKS = 4'000'000;
+    if (expected_block_count == 0 || expected_block_count > MAX_DIRECTORY_BLOCKS) {
         return false;
     }
 
     Cursor c{encoded.data(), encoded.size()};
     uint8_t magic = 0;
-    if (!c.read_u8(magic) || magic != kColMagic) {
+    if (!c.read_u8(magic) || magic != DIRECTORY_MAGIC) {
         return false;
     }
 
@@ -482,12 +509,12 @@ bool decode_block_directory(
 
     if (layout == DirLayout::AoS) {
         uint8_t hdr_flags = 0;
-        if (!c.read_u8(hdr_flags) || (hdr_flags & ~0x07U) != 0) {
+        if (!c.read_u8(hdr_flags) || (hdr_flags & ~AOS_VALID_HEADER_FLAGS) != 0) {
             return false;
         }
-        const bool keep_crc = (hdr_flags & 0x01U) != 0;
-        const bool sep_crc = (hdr_flags & 0x02U) != 0;
-        const bool has_splits = (hdr_flags & 0x04U) != 0;
+        const bool keep_crc = (hdr_flags & HEADER_KEEP_BLOCK_CRC) != 0;
+        const bool sep_crc = (hdr_flags & AOS_SEPARATE_CRC_COLUMN) != 0;
+        const bool has_splits = (hdr_flags & HEADER_SPLIT_STATES) != 0;
         if (keep_crc !=
             (crc_strategy != CrcStrategy::OmitVerifiedReconstruct)) {
             return false;
@@ -528,11 +555,11 @@ bool decode_block_directory(
 
     if (layout == DirLayout::SoA) {
         uint8_t hdr_flags = 0;
-        if (!c.read_u8(hdr_flags) || (hdr_flags & ~0x05U) != 0) {
+        if (!c.read_u8(hdr_flags) || (hdr_flags & ~SOA_VALID_HEADER_FLAGS) != 0) {
             return false;
         }
-        const bool keep_crc = (hdr_flags & 0x01U) != 0;
-        const bool has_splits = (hdr_flags & 0x04U) != 0;
+        const bool keep_crc = (hdr_flags & HEADER_KEEP_BLOCK_CRC) != 0;
+        const bool has_splits = (hdr_flags & HEADER_SPLIT_STATES) != 0;
         if (keep_crc !=
             (crc_strategy != CrcStrategy::OmitVerifiedReconstruct)) {
             return false;
@@ -596,16 +623,16 @@ bool decode_block_directory(
 
     // SoAFiltered / SoAConstHoisted
     uint16_t prop_flags = 0;
-    if (!c.read_le16(prop_flags) || (prop_flags & ~0x007FU) != 0) {
+    if (!c.read_le16(prop_flags) || (prop_flags & ~FILTERED_VALID_PROPERTY_FLAGS) != 0) {
         return false;
     }
-    const bool seq_consec = (prop_flags & 0x0001U) != 0;
-    const bool const_pts = (prop_flags & 0x0002U) != 0;
-    const bool const_mask = (prop_flags & 0x0004U) != 0;
-    const bool const_flags = (prop_flags & 0x0008U) != 0;
-    const bool has_tw = (prop_flags & 0x0010U) != 0;
-    const bool keep_crc = (prop_flags & 0x0020U) != 0;
-    const bool has_splits = (prop_flags & 0x0040U) != 0;
+    const bool seq_consec = (prop_flags & FILTERED_CONSECUTIVE_SEQUENCE) != 0;
+    const bool const_pts = (prop_flags & FILTERED_CONSTANT_POINT_COUNT) != 0;
+    const bool const_mask = (prop_flags & FILTERED_CONSTANT_CHANNEL_MASK) != 0;
+    const bool const_flags = (prop_flags & FILTERED_CONSTANT_BLOCK_FLAGS) != 0;
+    const bool has_tw = (prop_flags & FILTERED_TRAILING_ADC_WORDS) != 0;
+    const bool keep_crc = (prop_flags & FILTERED_KEEP_BLOCK_CRC) != 0;
+    const bool has_splits = (prop_flags & FILTERED_SPLIT_STATES) != 0;
     if (keep_crc != (crc_strategy != CrcStrategy::OmitVerifiedReconstruct)) {
         return false;
     }

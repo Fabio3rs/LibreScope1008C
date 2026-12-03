@@ -15,6 +15,7 @@ namespace hantek::core {
 
 using RawSample = uint16_t;      // Amostra crua do ADC de 12 bits (0..4095)
 using VoltageSample = float;     // Amostra convertida em Volts
+inline constexpr RawSample MAX_RAW_ADC_CODE = 4095;
 
 // Representação de transformação rastreável (G09): separa ganho/offset de calibração,
 // fator de ponta/transdutor e parâmetros de exibição na interface visual.
@@ -55,7 +56,7 @@ struct ChannelTransform {
             return static_cast<RawSample>(cal_zero);
         }
         const float raw = cal_zero + ((val - cal_offset) / denom);
-        return static_cast<RawSample>(std::clamp(raw, 0.0F, 4095.0F));
+        return static_cast<RawSample>(std::clamp(raw, 0.0F, static_cast<float>(MAX_RAW_ADC_CODE)));
     }
 };
 
@@ -109,6 +110,8 @@ struct ChannelStatistics {
 };
 
 struct SampleBatch {
+    static constexpr size_t CHANNEL_SLOTS = 8;
+
     // Identidade e proveniência (G09)
     uint64_t sequence_id{0};
     std::string session_id{};
@@ -125,16 +128,16 @@ struct SampleBatch {
 
     // Trigger e alinhamento temporal entre canais
     std::optional<size_t> trigger_sample_index{};  // Posição de disparo do trigger dentro do lote
-    std::array<double, 8> channel_skew_ns{};       // Desvio temporal intercanal conhecido devido ao ADC multiplexado
+    std::array<double, CHANNEL_SLOTS> channel_skew_ns{}; // Desvio temporal intercanal conhecido devido ao ADC multiplexado
 
     // Descontinuidades e lacunas temporais (gaps)
     bool has_discontinuity{false};                 // Indica perda de pacotes, estouro de buffer ou salto de tempo
     uint64_t gap_duration_ns{0};                   // Duração estimada do intervalo ausente em nanossegundos
 
     // Canais de dados
-    std::array<std::vector<VoltageSample>, 8> channels;
-    std::array<std::vector<RawSample>, 8> raw_channels;
-    std::array<ChannelTransform, 8> transforms;
+    std::array<std::vector<VoltageSample>, CHANNEL_SLOTS> channels;
+    std::array<std::vector<RawSample>, CHANNEL_SLOTS> raw_channels;
+    std::array<ChannelTransform, CHANNEL_SLOTS> transforms;
 
     // Final partial multiplexed scan of a finite hardware sweep, in wire lane order.
     std::vector<RawSample> trailing_adc_words;
@@ -216,7 +219,7 @@ struct SampleBatch {
     }
 
     void apply_all_physical_conversions() {
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < raw_channels.size(); ++ch) {
             if (!raw_channels[ch].empty() && channels[ch].empty()) {
                 apply_physical_conversion(ch);
             }
@@ -231,7 +234,8 @@ struct SampleBatch {
         // Saturação nos limites do ADC de 12 bits, quando a origem inclui os códigos brutos.
         if (stats.valid) {
             stats.saturated = std::ranges::any_of(raw_channels[ch], [](RawSample raw) {
-                return raw <= 10 || raw >= 4085;
+                constexpr int ADC_SATURATION_MARGIN_CODES = 10;
+                return raw <= ADC_SATURATION_MARGIN_CODES || raw >= MAX_RAW_ADC_CODE - ADC_SATURATION_MARGIN_CODES;
             });
         }
         return stats;
@@ -278,18 +282,22 @@ struct SampleBatch {
         stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / finite_count));
 
         // 2. Vtop e Vbase (detecção modal por histograma de 100 bins conforme IEEE 181)
-        if (stats.vpp_volts < 0.02F || finite_count < 10) {
+        constexpr float MIN_HISTOGRAM_PEAK_TO_PEAK_V = 0.02F;
+        constexpr int MIN_HISTOGRAM_FINITE_SAMPLES = 10;
+        if (stats.vpp_volts < MIN_HISTOGRAM_PEAK_TO_PEAK_V || finite_count < MIN_HISTOGRAM_FINITE_SAMPLES) {
+            constexpr float MIN_EXTREMA_OVERSHOOT_AMPLITUDE_V = 0.005F;
             stats.top_volts = max_v;
             stats.base_volts = min_v;
             stats.vamp_volts = stats.vpp_volts;
             stats.mid_volts = std::midpoint(min_v, max_v);
-            stats.overshoot_valid = (stats.vamp_volts > 0.005F);
+            stats.overshoot_valid = (stats.vamp_volts > MIN_EXTREMA_OVERSHOOT_AMPLITUDE_V);
             stats.overshoot_percent = 0.0F;
             stats.preshoot_percent = 0.0F;
         } else {
-            std::array<size_t, 100> hist{};
-            std::array<double, 100> bin_sum{};
-            const double inv_bin_w = 100.0 / (double(max_v) - double(min_v));
+            constexpr int HISTOGRAM_BINS = 100;
+            std::array<size_t, HISTOGRAM_BINS> hist{};
+            std::array<double, HISTOGRAM_BINS> bin_sum{};
+            const double inv_bin_w = static_cast<double>(HISTOGRAM_BINS) / (double(max_v) - double(min_v));
 
             for (float v : s) {
                 if (!std::isfinite(v)) {
@@ -299,8 +307,8 @@ struct SampleBatch {
                 if (bin < 0) {
                     bin = 0;
                 }
-                if (bin > 99) {
-                    bin = 99;
+                if (bin >= HISTOGRAM_BINS) {
+                    bin = HISTOGRAM_BINS - 1;
                 }
                 ++hist[bin];
                 bin_sum[bin] += v;
@@ -346,7 +354,8 @@ struct SampleBatch {
             stats.mid_volts = std::midpoint(vbase, vtop);
 
             // 3. Overshoot e Preshoot
-            if (stats.vamp_volts > 0.01F) {
+            constexpr float MIN_HISTOGRAM_OVERSHOOT_AMPLITUDE_V = 0.01F;
+            if (stats.vamp_volts > MIN_HISTOGRAM_OVERSHOOT_AMPLITUDE_V) {
                 stats.overshoot_valid = true;
                 stats.overshoot_percent = (max_v > stats.top_volts) ?
                     ((double(max_v) - stats.top_volts) / stats.vamp_volts * 100.0) : 0.0;
@@ -379,8 +388,9 @@ struct SampleBatch {
             timing_top = *extremes.max;
         }
         const double timing_amplitude = timing_top - timing_base;
+        constexpr double MIN_BATCH_TIMING_AMPLITUDE_V = 0.02;
         if (std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 && time_quality != TimeQuality::Unknown &&
-            timing_amplitude > 0.02 && timing_samples.size() >= 4) {
+            timing_amplitude > MIN_BATCH_TIMING_AMPLITUDE_V && timing_samples.size() >= 4) {
             const auto s = timing_samples;
             const auto n = s.size();
             const double dt = 1.0 / sample_rate_hz;
@@ -394,8 +404,13 @@ struct SampleBatch {
 
             std::vector<double> rising_edges;
             std::vector<double> falling_edges;
-            rising_edges.reserve(std::min<size_t>(n / 10 + 16, 512));
-            falling_edges.reserve(std::min<size_t>(n / 10 + 16, 512));
+            constexpr int SAMPLES_PER_EDGE_ESTIMATE = 10;
+            constexpr int EDGE_RESERVE_HEADROOM = 16;
+            constexpr int MAX_INITIAL_EDGE_RESERVE = 512;
+            const auto edge_reserve = std::min<size_t>(n / SAMPLES_PER_EDGE_ESTIMATE + EDGE_RESERVE_HEADROOM,
+                                                       MAX_INITIAL_EDGE_RESERVE);
+            rising_edges.reserve(edge_reserve);
+            falling_edges.reserve(edge_reserve);
 
             enum class State { Unknown, Low, High };
             State state = State::Unknown;

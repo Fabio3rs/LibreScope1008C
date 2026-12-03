@@ -7,6 +7,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -55,8 +56,8 @@ struct BlockIndexMetadata {
 };
 
 struct BlockEnvelope {
-    std::array<float, 8> min_volts{}; ///< Mipmap preliminar: mínimo por canal para zoom rápido
-    std::array<float, 8> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
+    std::array<float, CAPTURE_CHANNEL_SLOTS> min_volts{}; ///< Mipmap preliminar: mínimo por canal para zoom rápido
+    std::array<float, CAPTURE_CHANNEL_SLOTS> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
 };
 
 struct BlockIndexEntry : BlockIndexMetadata, BlockEnvelope {
@@ -72,7 +73,7 @@ struct IndexedSegment {
     CaptureFileHeader header{};
     uint32_t transform_crc32{};
     std::optional<CaptureSegmentIdentity> identity;
-    std::array<core::PhysicalUnit, 8> channel_units{};
+    std::array<core::PhysicalUnit, CAPTURE_CHANNEL_SLOTS> channel_units{};
     uint64_t start_global_sample{0};
     uint64_t total_samples_per_channel{0};
     size_t first_entry_idx{0};
@@ -135,7 +136,7 @@ public:
     [[nodiscard]] uint8_t channel_mask() const noexcept;
     [[nodiscard]] uint8_t channel_mask(uint64_t start, uint64_t count) const noexcept;
     /// Returns no value if a selected channel changes unit within the range.
-    [[nodiscard]] std::optional<std::array<core::PhysicalUnit, 8>> channel_units(
+    [[nodiscard]] std::optional<std::array<core::PhysicalUnit, CAPTURE_CHANNEL_SLOTS>> channel_units(
         uint64_t start, uint64_t count, uint8_t mask) const noexcept;
     [[nodiscard]] std::vector<uint64_t> terminal_gap_offsets() const;
     [[nodiscard]] bool has_terminal_gap_at_end() const;
@@ -182,7 +183,7 @@ public:
         uint64_t count,
         size_t max_display_points = 0,
         std::vector<CaptureWindowSpan>* spans = nullptr,
-        uint8_t channel_mask = 0xFF
+        uint8_t channel_mask = ALL_CAPTURE_CHANNELS_MASK
     );
 
     /// Obtém os metadados do índice de um bloco sem carregar amostras da memória
@@ -234,6 +235,7 @@ private:
     bool is_open_{false};
     bool empty_session_terminal_gap_{false};
     std::vector<IndexedSegment> segments_;
+    static constexpr int INDEX_WORD_BITS = std::numeric_limits<uint32_t>::digits;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
     struct StoredBlock {
         uint32_t timestamp_low;
@@ -243,7 +245,7 @@ private:
         uint32_t block_crc32;
 
         [[nodiscard]] uint64_t timestamp_ns() const noexcept {
-            return (static_cast<uint64_t>(timestamp_high) << 32) | timestamp_low;
+            return (static_cast<uint64_t>(timestamp_high) << INDEX_WORD_BITS) | timestamp_low;
         }
     };
     static_assert(sizeof(StoredBlock) == 20);

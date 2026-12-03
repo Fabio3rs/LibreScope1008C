@@ -50,22 +50,23 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.acquisition.sample_rate_code = service_rate();
     doc.acquisition.timebase_index = timebase_index_;
     int active_mask = 0;
-    for (int ch = 0; ch < 8; ++ch) {
+    for (int ch = 0; ch < channel_count(); ++ch) {
         if (isChannelActive(ch)) {
             active_mask |= (1 << ch);
         }
     }
-    doc.acquisition.channel_mask = (active_mask > 0) ? active_mask : 0x0F;
+    doc.acquisition.channel_mask = (active_mask > 0) ? active_mask : storage::AcquisitionSessionConfig::DEFAULT_CHANNEL_MASK;
 
     // 2. Trigger
     doc.trigger.channel = trigger_channel_;
     doc.trigger.slope = trigger_slope_;
     doc.trigger.level_volts = trigger_level_;
-    doc.trigger.pre_trigger_percent = service_config_.value("pre_trigger_percent").toInt(50);
+        doc.trigger.pre_trigger_percent = service_config_.value("pre_trigger_percent")
+            .toInt(core::TriggerConfig::DEFAULT_PRE_TRIGGER_PERCENT);
     doc.trigger.auto_trigger = (service_config_.value("trigger").toString() != "normal");
 
     // 3. Canais
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < channels_.size(); ++ch) {
         doc.channels[ch].active = isChannelActive(static_cast<int>(ch));
         doc.channels[ch].range = channels_[ch].profile.range;
         doc.channels[ch].volt_div = channels_[ch].volt_div;
@@ -135,7 +136,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
                     {"error", QString::fromStdString(applied.error())}};
         }
 
-        std::array<bool, 8> activation_changed{};
+        std::array<bool, ANALOG_CHANNEL_COUNT> activation_changed{};
         {
             std::scoped_lock lock(data_mutex_);
             for (size_t ch = 0; ch < channels_.size(); ++ch) {
@@ -199,7 +200,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     }
 
     // 1. Canais
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < channels_.size(); ++ch) {
         channels_[ch].active = doc.channels[ch].active;
         channels_[ch].volt_div = doc.channels[ch].volt_div;
         channels_[ch].offset_volts = doc.channels[ch].offset_volts;
@@ -222,7 +223,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
     restore_reference(doc, reference_);
 
-    if (cursors_.mode() > 0 && cursors_.source() == 9) {
+    if (cursors_.mode() > 0 && cursors_.source() == CursorEngine::REFERENCE_SOURCE_INDEX) {
         trigger_cursor_calculation();
     }
 
@@ -238,15 +239,15 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     // 7. Sincronização com o Serviço e Hardware
     if (service_ready()) {
         int mask = doc.acquisition.channel_mask;
-        if (mask < 1 || mask > 255) {
+        if (mask < 1 || mask > storage::AcquisitionSessionConfig::MAX_CHANNEL_MASK) {
             mask = 0;
-            for (int ch = 0; ch < 8; ++ch) {
+            for (int ch = 0; ch < channel_count(); ++ch) {
                 if (channels_[ch].active) {
                     mask |= (1 << ch);
                 }
             }
             if (mask == 0) {
-                mask = 0x0F;
+                mask = storage::AcquisitionSessionConfig::DEFAULT_CHANNEL_MASK;
             }
         }
         configureServiceMask(service_device_.isEmpty() ? "sim" : service_device_,
@@ -287,7 +288,7 @@ void OscilloscopeController::resetToDefaults() {
     }
     auto default_doc = storage::SessionDocument::create_default();
 
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < channels_.size(); ++ch) {
         channels_[ch].active = default_doc.channels[ch].active;
         channels_[ch].volt_div = default_doc.channels[ch].volt_div;
         channels_[ch].offset_volts = default_doc.channels[ch].offset_volts;
@@ -313,7 +314,7 @@ void OscilloscopeController::resetToDefaults() {
     reference_.clear();
 
     {
-        generator_.editor().replace(generator::DigitalPatternModel::make_square_wave(1000.0, 40));
+        generator_.editor().replace(generator::DigitalPatternModel::make_square_wave());
         if (mode_ != 2) {
             generator_.restore(false);
         }
@@ -325,7 +326,7 @@ void OscilloscopeController::resetToDefaults() {
 
     if (service_ready()) {
         configureServiceMask(service_device_.isEmpty() ? "sim" : service_device_,
-                             0x0F, default_doc.acquisition.sample_rate_code, "triggered");
+                             default_doc.acquisition.channel_mask, default_doc.acquisition.sample_rate_code, "triggered");
     }
 
     current_session_file_.clear();
@@ -353,7 +354,7 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["generatorRunning"] = generator_.running();
 
     QVariantList ch_list;
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < ANALOG_CHANNEL_COUNT; ++i) {
         QVariantMap ch_info;
         ch_info["channel"] = i + 1;
         ch_info["active"] = isChannelActive(i);
@@ -384,8 +385,8 @@ storage::WaveformExportData prepare_export_data(
     int trigger_ch,
     int trigger_slope,
     double trigger_level,
-    const std::array<ChannelPresentationConfig, 8>& channels,
-    const std::array<core::ChannelStatistics, 8>& stats,
+    const std::array<ChannelPresentationConfig, core::SampleBatch::CHANNEL_SLOTS>& channels,
+    const std::array<core::ChannelStatistics, core::SampleBatch::CHANNEL_SLOTS>& stats,
     const core::SampleBatch& batch,
     const dsp::ReferenceTrace& ref,
     bool ref_enabled,
@@ -405,17 +406,15 @@ storage::WaveformExportData prepare_export_data(
     static const double TIMEBASE_SECONDS[] = {
         1e-6, 2.5e-6, 5e-6, 10e-6, 25e-6, 50e-6, 100e-6, 250e-6, 500e-6, 1e-3, 2.5e-3
     };
-    if (timebase_index >= 0 && timebase_index < 11) {
+    if (timebase_index >= 0 && timebase_index < static_cast<int>(std::size(TIMEBASE_SECONDS))) {
         d.timebase_s_per_div = TIMEBASE_SECONDS[timebase_index];
-    } else {
-        d.timebase_s_per_div = 1e-3;
     }
 
     d.trigger_description = "CH" + std::to_string(trigger_ch + 1) +
         (trigger_slope == 0 ? " Borda de Subida @ " : " Borda de Descida @ ") +
         std::to_string(trigger_level) + " V";
 
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < channels.size(); ++ch) {
         d.channels[ch].channel_id = static_cast<int>(ch + 1);
         d.channels[ch].active = channels[ch].active;
         d.channels[ch].name = "CH" + std::to_string(ch + 1);
@@ -435,7 +434,8 @@ storage::WaveformExportData prepare_export_data(
 
     if (ref_enabled && !ref.empty()) {
         storage::WaveformExportData::ChannelData ref_d;
-        ref_d.channel_id = 9;
+        constexpr int REFERENCE_REPORT_CHANNEL_ID = 9;
+        ref_d.channel_id = REFERENCE_REPORT_CHANNEL_ID;
         ref_d.active = true;
         ref_d.name = ref.name.empty() ? "REF" : ref.name;
         ref_d.volt_div = ref.display_volt_div;

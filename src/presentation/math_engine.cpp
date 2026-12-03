@@ -4,6 +4,11 @@
 #include <utility>
 
 namespace hantek::presentation {
+namespace {
+
+constexpr int MATH_SOURCE_CHANNEL_SLOTS = static_cast<int>(core::SampleBatch::CHANNEL_SLOTS);
+
+} // namespace
 
 void MathEngine::changed() {
     emit configChanged();
@@ -25,14 +30,14 @@ void MathEngine::set_operator(int op) {
     changed();
 }
 void MathEngine::set_channel_a(int channel) {
-    if (channel_a_ == channel || channel < 0 || channel >= 8) {
+    if (channel_a_ == channel || channel < 0 || channel >= MATH_SOURCE_CHANNEL_SLOTS) {
         return;
     }
     channel_a_ = channel;
     changed();
 }
 void MathEngine::set_channel_b(int channel) {
-    if (channel_b_ == channel || channel < 0 || channel >= 8) {
+    if (channel_b_ == channel || channel < 0 || channel >= MATH_SOURCE_CHANNEL_SLOTS) {
         return;
     }
     channel_b_ = channel;
@@ -87,27 +92,34 @@ QString MathEngine::measurement(const QString& param) const {
     const QString p = param.toLower();
 
     auto format_time = [](float t_sec) -> QString {
+        constexpr float SECONDS_PER_MILLISECOND = 1e-3F;
+        constexpr float SECONDS_PER_MICROSECOND = 1e-6F;
+        constexpr float MILLISECONDS_PER_SECOND = 1e3F;
+        constexpr float MICROSECONDS_PER_SECOND = 1e6F;
+        constexpr float NANOSECONDS_PER_SECOND = 1e9F;
         if (t_sec <= 0.0F) {
             return "0.0 s";
         }
         if (t_sec >= 1.0F) {
             return QString::number(t_sec, 'f', 3) + " s";
         }
-        if (t_sec >= 1e-3F) {
-            return QString::number(t_sec * 1e3F, 'f', 3) + " ms";
+        if (t_sec >= SECONDS_PER_MILLISECOND) {
+            return QString::number(t_sec * MILLISECONDS_PER_SECOND, 'f', 3) + " ms";
         }
-        if (t_sec >= 1e-6F) {
-            return QString::number(t_sec * 1e6F, 'f', 3) + " us";
+        if (t_sec >= SECONDS_PER_MICROSECOND) {
+            return QString::number(t_sec * MICROSECONDS_PER_SECOND, 'f', 3) + " us";
         }
-        return QString::number(t_sec * 1e9F, 'f', 1) + " ns";
+        return QString::number(t_sec * NANOSECONDS_PER_SECOND, 'f', 1) + " ns";
     };
 
     auto format_freq = [](float f_hz) -> QString {
-        if (f_hz >= 1e6F) {
-            return QString::number(f_hz / 1e6F, 'f', 3) + " MHz";
+        constexpr float HZ_PER_MEGAHERTZ = 1e6F;
+        constexpr float HZ_PER_KILOHERTZ = 1e3F;
+        if (f_hz >= HZ_PER_MEGAHERTZ) {
+            return QString::number(f_hz / HZ_PER_MEGAHERTZ, 'f', 3) + " MHz";
         }
-        if (f_hz >= 1e3F) {
-            return QString::number(f_hz / 1e3F, 'f', 3) + " kHz";
+        if (f_hz >= HZ_PER_KILOHERTZ) {
+            return QString::number(f_hz / HZ_PER_KILOHERTZ, 'f', 3) + " kHz";
         }
         return QString::number(f_hz, 'f', 1) + " Hz";
     };

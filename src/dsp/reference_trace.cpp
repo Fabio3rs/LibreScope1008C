@@ -36,7 +36,8 @@ ReferenceTrace ReferenceManager::capture_from_channel(
     }
     ref.sample_rate_hz = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
 
-    if (channel_index >= 0 && channel_index < 8 && batch.has_voltage_samples(channel_index)) {
+    if (channel_index >= 0 && channel_index < static_cast<int>(batch.channels.size()) &&
+        batch.has_voltage_samples(channel_index)) {
         ref.samples = batch.channels[channel_index];
         ref.acquisition = ReferenceAcquisition{
             transform.cal_gain, transform.cal_zero, transform.v_per_lsb,
@@ -72,7 +73,10 @@ std::expected<ReferenceTrace, std::string> ReferenceManager::load_rfc_file(
     ReferenceTrace ref;
     ref.name = utf8_path(filepath.stem());
     ref.source_description = "RFC: " + utf8_path(filepath.filename());
-    ref.nominal_range = (rfc.volt_div >= 1 && rfc.volt_div <= 3) ? static_cast<core::VoltageRange>(rfc.volt_div) : fallback_range;
+    constexpr auto MIN_NOMINAL_RANGE_CODE = static_cast<uint16_t>(core::VoltageRange::Range_400mV);
+    constexpr auto MAX_NOMINAL_RANGE_CODE = static_cast<uint16_t>(core::VoltageRange::Range_20V);
+    ref.nominal_range = (rfc.volt_div >= MIN_NOMINAL_RANGE_CODE && rfc.volt_div <= MAX_NOMINAL_RANGE_CODE)
+        ? static_cast<core::VoltageRange>(rfc.volt_div) : fallback_range;
     ref.probe_attenuation = 1.0F;
     ref.unit = core::PhysicalUnit::Volts;
     ref.sample_rate_hz = std::isfinite(fallback_sample_rate) && fallback_sample_rate > 0.0
@@ -105,25 +109,28 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
     }
     double volts_per_unit = 1.0;
     if (ref.unit == core::PhysicalUnit::Millivolts) {
-        volts_per_unit = 0.001;
+        constexpr double VOLTS_PER_MILLIVOLT = 0.001;
+        volts_per_unit = VOLTS_PER_MILLIVOLT;
     } else if (ref.unit == core::PhysicalUnit::Kilovolts) {
-        volts_per_unit = 1000.0;
+        constexpr double VOLTS_PER_KILOVOLT = 1000.0;
+        volts_per_unit = VOLTS_PER_KILOVOLT;
     } else if (ref.unit != core::PhysicalUnit::Volts) {
         return std::unexpected("O formato RFC só aceita referências de tensão");
     }
 
     storage::RfcWaveform rfc;
     rfc.num_points = static_cast<uint32_t>(ref.samples.size());
-    rfc.zero_pos = 2048;
     rfc.volt_div = static_cast<uint16_t>(ref.nominal_range);
     rfc.samples.resize(rfc.num_points);
 
     // RFC imports apply the encoded ADC range and have no probe factor.
     const double volts_per_lsb = core::volts_per_lsb(ref.nominal_range);
+    constexpr double MAX_EXPORT_ADC_CODE = 4095.0;
+    const double zero_code = static_cast<double>(rfc.zero_pos);
 
     for (size_t i = 0; i < rfc.num_points; ++i) {
-        const double raw = std::round(2048.0 + ref.samples[i] * volts_per_unit / volts_per_lsb);
-        if (raw < 0.0 || raw > 4095.0) {
+        const double raw = std::round(zero_code + ref.samples[i] * volts_per_unit / volts_per_lsb);
+        if (raw < 0.0 || raw > MAX_EXPORT_ADC_CODE) {
             return std::unexpected(
                 "A tensão da referência excede a faixa selecionada para RFC");
         }

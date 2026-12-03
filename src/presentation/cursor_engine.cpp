@@ -18,7 +18,7 @@ void CursorEngine::set_mode(int mode) {
     changed();
 }
 void CursorEngine::set_source_index(int source) {
-    if (source_index_ == source || source < 0 || source > 9) {
+    if (source_index_ == source || source < 0 || source > REFERENCE_SOURCE_INDEX) {
         return;
     }
     source_index_ = source;

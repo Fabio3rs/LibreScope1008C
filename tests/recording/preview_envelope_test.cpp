@@ -94,30 +94,35 @@ TEST(PreviewEnvelopeTest, ChronologicalOrderingNoPhaseJumps) {
 }
 
 TEST(PreviewEnvelopeTest, OneToOneSmoothTransition) {
+    constexpr int DISPLAY_POINT_BUDGET = 512;
     std::vector<float> small_buffer = {1.0F, 2.5F, -1.2F, 3.4F, 0.0F};
     std::vector<float> output;
-    hantek::dsp::decimate_min_max_envelope(small_buffer, 512, output);
+    hantek::dsp::decimate_min_max_envelope(small_buffer, DISPLAY_POINT_BUDGET, output);
 
     ASSERT_EQ(output.size(), small_buffer.size());
     for (size_t i = 0; i < small_buffer.size(); ++i) {
         EXPECT_NEAR(output[i], small_buffer[i], 1e-6F);
     }
 
-    std::vector<float> exact_buffer(512, 1.23F);
-    hantek::dsp::decimate_min_max_envelope(exact_buffer, 512, output);
+    std::vector<float> exact_buffer(DISPLAY_POINT_BUDGET, 1.23F);
+    hantek::dsp::decimate_min_max_envelope(exact_buffer, DISPLAY_POINT_BUDGET, output);
     ASSERT_EQ(output.size(), 512U);
     EXPECT_NEAR(output[0], 1.23F, 1e-6F);
 }
 
 TEST(PreviewEnvelopeTest, DecimateSampleBatch) {
+    constexpr int INPUT_WINDOW_SAMPLES = 4000;
+    constexpr int TRIGGER_SAMPLE = 2000;
+    constexpr int DISPLAY_POINT_BUDGET = 512;
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 100'000.0;
     hantek::core::SampleBatch batch{};
-    batch.sample_rate_hz = 100000.0;
-    batch.trigger_sample_index = 2000;
-    batch.channels[0].assign(4000, 0.0F);
-    batch.channels[0][3999] = 12.0F;
-    batch.channels[1].assign(4000, 1.0F);
+    batch.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
+    batch.trigger_sample_index = TRIGGER_SAMPLE;
+    batch.channels[0].assign(INPUT_WINDOW_SAMPLES, 0.0F);
+    batch.channels[0].back() = 12.0F;
+    batch.channels[1].assign(INPUT_WINDOW_SAMPLES, 1.0F);
 
-    auto decimated = hantek::dsp::decimate_sample_batch(batch, 512);
+    auto decimated = hantek::dsp::decimate_sample_batch(batch, DISPLAY_POINT_BUDGET);
 
     ASSERT_EQ(decimated.channels[0].size(), 512U);
     ASSERT_EQ(decimated.channels[1].size(), 512U);
@@ -135,17 +140,23 @@ TEST(PreviewEnvelopeTest, DecimateSampleBatch) {
 }
 
 TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
+    constexpr int INITIAL_SEQUENCE = 42;
+    constexpr int NEXT_SEQUENCE = 43;
+    constexpr int USB_RECOVERY_SEQUENCE = 44;
+    constexpr int INPUT_WINDOW_SAMPLES = 4000;
+    constexpr int DISPLAY_POINT_BUDGET = 512;
+    constexpr auto PREVIEW_RETRY_INTERVAL = std::chrono::milliseconds(10);
     hantek::service::Preview preview;
     hantek::core::SampleBatch batch{};
-    batch.sequence_id = 42;
+    batch.sequence_id = INITIAL_SEQUENCE;
     batch.timestamp_seconds = 10.5;
     batch.sample_rate_hz = 50000.0;
-    batch.channels[0].assign(4000, 0.0F);
-    batch.channels[0][3999] = 7.7F;
+    batch.channels[0].assign(INPUT_WINDOW_SAMPLES, 0.0F);
+    batch.channels[0].back() = 7.7F;
 
     preview.publish(batch);
 
-    auto [rev1, snap_display] = preview.read(512, "");
+    auto [rev1, snap_display] = preview.read(DISPLAY_POINT_BUDGET, "");
     ASSERT_TRUE(snap_display.has_value());
     ASSERT_EQ(snap_display->channels[0].size(), 512U);
     EXPECT_NEAR(*std::max_element(snap_display->channels[0].begin(),
@@ -170,7 +181,7 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
     EXPECT_EQ(preview.share("").second, retained);
     EXPECT_EQ(preview.share(shared_rev).second, nullptr);
 
-    batch.sequence_id = 43;
+    batch.sequence_id = NEXT_SEQUENCE;
     batch.channels[0].assign(2, -1.0F);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     auto next = preview.share(shared_rev).second;
@@ -178,7 +189,7 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
         preview.publish(batch);
         next = preview.share(shared_rev).second;
         if (!next) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(PREVIEW_RETRY_INTERVAL);
         }
     }
     ASSERT_TRUE(next != nullptr);
@@ -188,7 +199,7 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
     EXPECT_EQ(retained->channels[0].size(), 4000U);
     EXPECT_NEAR(retained->channels[0].back(), 7.7F, 1e-5F);
 
-    preview.begin_usb_recovery(44);
+    preview.begin_usb_recovery(USB_RECOVERY_SEQUENCE);
     hantek::service::Preview::GapStatus pending_gaps;
     const auto [pending_rev, emptied] = preview.share("", &pending_gaps);
     ASSERT_TRUE(emptied != nullptr);

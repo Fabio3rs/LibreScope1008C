@@ -146,7 +146,8 @@ public:
             std::stop_callback cancel(stop, [&] { shared->interrupt(); });
             try {
                 rpc::FrameAssembler assembler;
-                std::array<char, 64 * 1024> buffer;
+                constexpr int PEER_READ_BUFFER_BYTES = 64 * 1024;
+                std::array<char, PEER_READ_BUFFER_BYTES> buffer;
                 rpc::Bytes replies;
                 bool open = true;
                 while (open && !stop.stop_requested()) {

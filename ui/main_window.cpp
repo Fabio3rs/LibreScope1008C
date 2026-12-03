@@ -10,6 +10,8 @@
 #include <QMessageBox>
 #include <QStatusBar>
 #include <fstream>
+#include <iterator>
+#include <optional>
 #include "hantek/core/amr_parser.hpp"
 #include "hantek/dsp/measurements.hpp"
 #include "hantek/dsp/fft_processor.hpp"
@@ -17,11 +19,47 @@
 
 namespace hantek::ui {
 
+namespace {
+
+enum MeasurementColumn : int {
+    CHANNEL_COLUMN, VPP_COLUMN, MAX_COLUMN, MIN_COLUMN, MEAN_COLUMN, RMS_COLUMN, FREQUENCY_COLUMN,
+    MEASUREMENT_COLUMN_COUNT
+};
+
+struct VerticalScale {
+    const char* label;
+    double volts_per_div;
+};
+
+constexpr VerticalScale VERTICAL_SCALES[] = {
+    {"100 mV/div", 0.1}, {"500 mV/div", 0.5}, {"1.0 V/div", 1.0},
+    {"2.0 V/div", 2.0}, {"5.0 V/div", 5.0}
+};
+
+struct AutomotiveCategoryOption {
+    const char* label;
+    std::optional<automotive::DiagnosticCategory> filter;
+};
+
+using automotive::DiagnosticCategory;
+constexpr AutomotiveCategoryOption AUTOMOTIVE_CATEGORIES[] = {
+    {"Todas as Categorias", std::nullopt},
+    {"Ignição (Primária & Secundária)", DiagnosticCategory::Ignition},
+    {"Atuadores e Injetores", DiagnosticCategory::Actuators},
+    {"Sensores do Motor", DiagnosticCategory::Sensors},
+    {"Redes de Comunicação (CAN/LIN)", DiagnosticCategory::CommunicationBus},
+    {"Carga e Partida", DiagnosticCategory::ChargingStarting}
+};
+
+} // namespace
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
     setWindowTitle("Hantek 1008C - Linux Native C++23 / Qt 6 Oscilloscope");
-    resize(1200, 750);
+    constexpr int INITIAL_WINDOW_WIDTH_PX = 1200;
+    constexpr int INITIAL_WINDOW_HEIGHT_PX = 750;
+    resize(INITIAL_WINDOW_WIDTH_PX, INITIAL_WINDOW_HEIGHT_PX);
 
     // Inicializa backend simulado por padrão (sinais matemáticos sintéticos)
     sim_device_ = std::make_unique<backends::SimulatedDevice>();
@@ -134,7 +172,9 @@ void MainWindow::setup_channel_dock() {
     grid->addWidget(new QLabel("Canal"), 0, 0);
     grid->addWidget(new QLabel("Escala V/div"), 0, 1);
 
-    for (int i = 0; i < 8; ++i) {
+    constexpr int CHANNEL_GRID_HEADER_ROWS = 1;
+    constexpr int DEFAULT_VERTICAL_SCALE_INDEX = 2;
+    for (int i = 0; i < CHANNEL_COUNT; ++i) {
         auto* cb = new QCheckBox(QString("CH%1").arg(i + 1), widget);
         cb->setChecked(i < 4);
         QColor ch_color = WaveformView::get_channel_color(i);
@@ -143,24 +183,22 @@ void MainWindow::setup_channel_dock() {
             on_channel_toggled(i, checked);
         });
         ch_enable_boxes_[i] = cb;
-        grid->addWidget(cb, i + 1, 0);
+        grid->addWidget(cb, CHANNEL_GRID_HEADER_ROWS + i, 0);
 
         auto* combo = new QComboBox(widget);
-        combo->addItem("100 mV/div");
-        combo->addItem("500 mV/div");
-        combo->addItem("1.0 V/div");
-        combo->addItem("2.0 V/div");
-        combo->addItem("5.0 V/div");
-        combo->setCurrentIndex(2); // 1.0 V/div
+        for (const auto& scale : VERTICAL_SCALES) {
+            combo->addItem(scale.label);
+        }
+        combo->setCurrentIndex(DEFAULT_VERTICAL_SCALE_INDEX);
         connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged),
                 this, [this, i](int index) {
             on_volt_div_changed(i, index);
         });
         ch_volt_combos_[i] = combo;
-        grid->addWidget(combo, i + 1, 1);
+        grid->addWidget(combo, CHANNEL_GRID_HEADER_ROWS + i, 1);
     }
 
-    grid->setRowStretch(9, 1);
+    grid->setRowStretch(CHANNEL_GRID_HEADER_ROWS + CHANNEL_COUNT, 1);
     dock->setWidget(widget);
     addDockWidget(Qt::LeftDockWidgetArea, dock);
 }
@@ -174,12 +212,9 @@ void MainWindow::setup_automotive_dock() {
 
     layout->addWidget(new QLabel("Categoria Automotiva:", widget));
     category_combo_ = new QComboBox(widget);
-    category_combo_->addItem("Todas as Categorias");
-    category_combo_->addItem("Ignição (Primária & Secundária)");
-    category_combo_->addItem("Atuadores e Injetores");
-    category_combo_->addItem("Sensores do Motor");
-    category_combo_->addItem("Redes de Comunicação (CAN/LIN)");
-    category_combo_->addItem("Carga e Partida");
+    for (const auto& category : AUTOMOTIVE_CATEGORIES) {
+        category_combo_->addItem(category.label);
+    }
     connect(category_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::on_automotive_category_changed);
     layout->addWidget(category_combo_);
@@ -211,23 +246,24 @@ void MainWindow::setup_measurements_dock() {
     auto* dock = new QDockWidget("Medições Automáticas (MeasDll.dll)", this);
     dock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
 
-    meas_table_ = new QTableWidget(8, 7, this);
-    meas_table_->setHorizontalHeaderItem(0, new QTableWidgetItem("Canal"));
-    meas_table_->setHorizontalHeaderItem(1, new QTableWidgetItem("Vpp (V)"));
-    meas_table_->setHorizontalHeaderItem(2, new QTableWidgetItem("Vmax (V)"));
-    meas_table_->setHorizontalHeaderItem(3, new QTableWidgetItem("Vmin (V)"));
-    meas_table_->setHorizontalHeaderItem(4, new QTableWidgetItem("Vmean (V)"));
-    meas_table_->setHorizontalHeaderItem(5, new QTableWidgetItem("Vrms (V)"));
-    meas_table_->setHorizontalHeaderItem(6, new QTableWidgetItem("Freq (Hz)"));
+    meas_table_ = new QTableWidget(CHANNEL_COUNT, MEASUREMENT_COLUMN_COUNT, this);
+    meas_table_->setHorizontalHeaderItem(CHANNEL_COLUMN, new QTableWidgetItem("Canal"));
+    meas_table_->setHorizontalHeaderItem(VPP_COLUMN, new QTableWidgetItem("Vpp (V)"));
+    meas_table_->setHorizontalHeaderItem(MAX_COLUMN, new QTableWidgetItem("Vmax (V)"));
+    meas_table_->setHorizontalHeaderItem(MIN_COLUMN, new QTableWidgetItem("Vmin (V)"));
+    meas_table_->setHorizontalHeaderItem(MEAN_COLUMN, new QTableWidgetItem("Vmean (V)"));
+    meas_table_->setHorizontalHeaderItem(RMS_COLUMN, new QTableWidgetItem("Vrms (V)"));
+    meas_table_->setHorizontalHeaderItem(FREQUENCY_COLUMN, new QTableWidgetItem("Freq (Hz)"));
     meas_table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     meas_table_->verticalHeader()->setVisible(false);
-    meas_table_->setFixedHeight(180);
+    constexpr int MEASUREMENT_TABLE_HEIGHT_PX = 180;
+    meas_table_->setFixedHeight(MEASUREMENT_TABLE_HEIGHT_PX);
 
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < CHANNEL_COUNT; ++i) {
         auto* item = new QTableWidgetItem(QString("CH%1").arg(i + 1));
         item->setForeground(WaveformView::get_channel_color(i));
-        meas_table_->setItem(i, 0, item);
-        for (int col = 1; col < 7; ++col) {
+        meas_table_->setItem(i, CHANNEL_COLUMN, item);
+        for (int col = VPP_COLUMN; col < MEASUREMENT_COLUMN_COUNT; ++col) {
             meas_table_->setItem(i, col, new QTableWidgetItem("---"));
         }
     }
@@ -244,7 +280,8 @@ void MainWindow::on_start_clicked() {
         (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
     }
     is_running_ = true;
-    timer_->start(33); // ~30 FPS
+    constexpr int DISPLAY_UPDATE_INTERVAL_MS = 33;
+    timer_->start(DISPLAY_UPDATE_INTERVAL_MS); // ~30 FPS
     status_label_->setText("Status: Aquisição em Execução...");
 }
 
@@ -259,8 +296,8 @@ void MainWindow::on_stop_clicked() {
 
 void MainWindow::on_single_clicked() {
     on_start_clicked();
-    // Para após 1 ciclo
-    QTimer::singleShot(150, this, [this]() {
+    constexpr int SINGLE_RUN_DURATION_MS = 150;
+    QTimer::singleShot(SINGLE_RUN_DURATION_MS, this, [this]() {
         on_stop_clicked();
     });
 }
@@ -314,7 +351,7 @@ bool MainWindow::load_amr_file(const QString& file_path, bool interactive) {
     sim_device_->set_loop_playback(true);
 
     // Ajusta canais ativos no GUI
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < ch_enable_boxes_.size(); ++i) {
         bool active = (i < doc->channel_count);
         ch_enable_boxes_[i]->setChecked(active);
         waveform_view_->set_channel_visible(i, active);
@@ -358,7 +395,7 @@ void MainWindow::on_export_csv_clicked() {
     }
 
     out << "SampleIndex";
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         if (batch.has_voltage_samples(ch)) {
             out << ",CH" << (ch + 1) << "_Volts";
         }
@@ -367,7 +404,7 @@ void MainWindow::on_export_csv_clicked() {
 
     for (size_t i = 0; i < n_points; ++i) {
         out << i;
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             if (batch.has_voltage_samples(ch)) {
                 out << ",";
                 if (i < batch.channels[ch].size()) {
@@ -406,40 +443,21 @@ void MainWindow::on_channel_toggled(int channel_idx, bool checked) {
 }
 
 void MainWindow::on_volt_div_changed(int channel_idx, int index) {
-    static const double divs[] = {0.1, 0.5, 1.0, 2.0, 5.0};
-    if (index >= 0 && index < 5) {
-        waveform_view_->set_channel_volt_div(channel_idx, divs[index]);
+    if (index >= 0 && index < static_cast<int>(std::size(VERTICAL_SCALES))) {
+        waveform_view_->set_channel_volt_div(channel_idx, VERTICAL_SCALES[index].volts_per_div);
     }
 }
 
 void MainWindow::on_automotive_category_changed(int index) {
     preset_list_->clear();
+    if (index < 0 || index >= static_cast<int>(std::size(AUTOMOTIVE_CATEGORIES))) {
+        return;
+    }
+    const auto filter = AUTOMOTIVE_CATEGORIES[index].filter;
     const auto& presets = automotive::PresetDatabase::get_all_presets();
 
     for (const auto& p : presets) {
-        bool match = (index == 0);
-        if (index == 1 &&
-            p.category == automotive::DiagnosticCategory::Ignition) {
-            match = true;
-        }
-        if (index == 2 &&
-            p.category == automotive::DiagnosticCategory::Actuators) {
-            match = true;
-        }
-        if (index == 3 &&
-            p.category == automotive::DiagnosticCategory::Sensors) {
-            match = true;
-        }
-        if (index == 4 &&
-            p.category == automotive::DiagnosticCategory::CommunicationBus) {
-            match = true;
-        }
-        if (index == 5 &&
-            p.category == automotive::DiagnosticCategory::ChargingStarting) {
-            match = true;
-        }
-
-        if (match) {
+        if (!filter || p.category == *filter) {
             auto* item = new QListWidgetItem(QString::fromStdString(p.name), preset_list_);
             item->setData(Qt::UserRole, QString::fromStdString(p.id));
         }
@@ -486,17 +504,21 @@ void MainWindow::on_timer_tick() {
     }
 
     // Atualiza waveforms no visualizador gráfico
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         waveform_view_->set_channel_data(ch, batch.channels[ch]);
         // Se for canal de ignição, executa o algoritmo de ignição secundária (MeasDll.dll)
         if (ch == 0 && batch.has_voltage_samples(ch)) {
+            constexpr float LEGACY_IGNITION_COUNTS_PER_VOLT = 100.0F;
+            constexpr double FALLBACK_IGNITION_SAMPLE_RATE_HZ = 100'000.0;
+            constexpr double LEGACY_IGNITION_VOLTS_PER_DIV = 10.0;
             std::vector<int16_t> adc_pts;
             adc_pts.reserve(batch.channels[0].size());
             for (float val : batch.channels[0]) {
-                adc_pts.push_back(static_cast<int16_t>(val * 100.0F));
+                adc_pts.push_back(static_cast<int16_t>(val * LEGACY_IGNITION_COUNTS_PER_VOLT));
             }
-            double dt = (batch.sample_rate_hz > 0.0) ? (1.0 / batch.sample_rate_hz) : (1.0 / 100'000.0);
-            auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(adc_pts, dt, 10.0);
+            double dt = (batch.sample_rate_hz > 0.0)
+                ? (1.0 / batch.sample_rate_hz) : (1.0 / FALLBACK_IGNITION_SAMPLE_RATE_HZ);
+            auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(adc_pts, dt, LEGACY_IGNITION_VOLTS_PER_DIV);
             if (ign_res.valid) {
                 diag_label_->setText(QString::fromStdString(ign_res.format_diagnosis(1)));
             }
@@ -507,21 +529,21 @@ void MainWindow::on_timer_tick() {
 }
 
 void MainWindow::update_measurements(const core::SampleBatch& batch) {
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         const auto stats = batch.calculate_statistics(ch);
         if (!stats.valid) {
-            for (int col = 1; col < meas_table_->columnCount(); ++col) {
+            for (int col = VPP_COLUMN; col < meas_table_->columnCount(); ++col) {
                 meas_table_->item(ch, col)->setText("---");
             }
             continue;
         }
 
-        meas_table_->setItem(ch, 1, new QTableWidgetItem(QString::number(stats.vpp_volts, 'f', 2)));
-        meas_table_->setItem(ch, 2, new QTableWidgetItem(QString::number(stats.max_volts, 'f', 2)));
-        meas_table_->setItem(ch, 3, new QTableWidgetItem(QString::number(stats.min_volts, 'f', 2)));
-        meas_table_->setItem(ch, 4, new QTableWidgetItem(QString::number(stats.mean_volts, 'f', 2)));
-        meas_table_->setItem(ch, 5, new QTableWidgetItem(QString::number(stats.rms_volts, 'f', 2)));
-        meas_table_->setItem(ch, 6, new QTableWidgetItem(QString::number(stats.estimated_freq_hz, 'f', 1)));
+        meas_table_->setItem(ch, VPP_COLUMN, new QTableWidgetItem(QString::number(stats.vpp_volts, 'f', 2)));
+        meas_table_->setItem(ch, MAX_COLUMN, new QTableWidgetItem(QString::number(stats.max_volts, 'f', 2)));
+        meas_table_->setItem(ch, MIN_COLUMN, new QTableWidgetItem(QString::number(stats.min_volts, 'f', 2)));
+        meas_table_->setItem(ch, MEAN_COLUMN, new QTableWidgetItem(QString::number(stats.mean_volts, 'f', 2)));
+        meas_table_->setItem(ch, RMS_COLUMN, new QTableWidgetItem(QString::number(stats.rms_volts, 'f', 2)));
+        meas_table_->setItem(ch, FREQUENCY_COLUMN, new QTableWidgetItem(QString::number(stats.estimated_freq_hz, 'f', 1)));
     }
 }
 

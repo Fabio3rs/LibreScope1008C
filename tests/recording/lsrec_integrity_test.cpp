@@ -3,6 +3,7 @@
 #include "support/temp_directory.hpp"
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <string_view>
@@ -34,7 +35,18 @@ using namespace hantek::recording;
 
 namespace {
 
+// Fixture offsets come from the on-disk layout, independently of the writer.
+constexpr int FIXTURE_FILE_HEADER_BYTES = 64;
+constexpr int FIXTURE_BLOCK_HEADER_BYTES = 36;
+constexpr int FIXTURE_HEADER_CRC_PREFIX_BYTES = 60;
+constexpr int FIXTURE_CHANNEL_COUNT = 4;
+constexpr int FIXTURE_SAMPLES_PER_CHANNEL = 100;
+constexpr size_t FIXTURE_FLOAT_BLOCK_BYTES =
+    FIXTURE_BLOCK_HEADER_BYTES + FIXTURE_CHANNEL_COUNT * FIXTURE_SAMPLES_PER_CHANNEL * sizeof(float);
 
+static_assert(sizeof(CaptureFileHeader) == FIXTURE_FILE_HEADER_BYTES);
+static_assert(sizeof(BlockHeader) == FIXTURE_BLOCK_HEADER_BYTES);
+static_assert(offsetof(CaptureFileHeader, header_crc32) == FIXTURE_HEADER_CRC_PREFIX_BYTES);
 
 void safe_remove(const std::filesystem::path& path) {
     std::error_code ec;
@@ -57,12 +69,13 @@ void write_entire_file(const std::filesystem::path& path, const std::vector<uint
     os.write(reinterpret_cast<const char*>(data.data()), data.size());
 }
 
-core::SampleBatch make_test_batch(uint64_t seq, uint64_t timestamp_ns, size_t points = 100, double rate = 100'000.0) {
+core::SampleBatch make_test_batch(uint64_t seq, uint64_t timestamp_ns,
+                               size_t points = FIXTURE_SAMPLES_PER_CHANNEL, double rate = 100'000.0) {
     core::SampleBatch batch{};
     batch.sequence_id = seq;
     batch.host_timestamp_ns = timestamp_ns;
     batch.sample_rate_hz = rate;
-    for (size_t ch = 0; ch < 4; ++ch) {
+    for (size_t ch = 0; ch < FIXTURE_CHANNEL_COUNT; ++ch) {
         batch.channels[ch].resize(points);
         for (size_t i = 0; i < points; ++i) {
             batch.channels[ch][i] =
@@ -188,13 +201,14 @@ void test_corrupted_payload_detection() {
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
     auto bytes = read_entire_file(path);
     // Adultera 1 byte de amostra no meio do arquivo
-    bytes[64 + 36 + 50] ^= 0x5A;
+    constexpr int PAYLOAD_MUTATION_OFFSET_BYTES = 50;
+    bytes[FIXTURE_FILE_HEADER_BYTES + FIXTURE_BLOCK_HEADER_BYTES + PAYLOAD_MUTATION_OFFSET_BYTES] ^= 0x5A;
     write_entire_file(path, bytes);
 
     CaptureReader reader;
@@ -217,16 +231,14 @@ void test_timestamp_inversion_detection() {
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 2000000000ULL + i * 10000000ULL, 100)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 2000000000ULL + i * 10000000ULL)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
     auto bytes = read_entire_file(path);
-    // Cada bloco tem 36B header + 4*100*4B = 1600B payload = 1636B
-    // Bloco 1 começa no offset 64 + 1636 = 1700
-    // Campo timestamp_ns fica no offset 12..19 do cabeçalho do bloco (offset 1700 + 12 = 1712)
+    // Force the second block's timestamp below the first block's.
     BlockHeader block{};
-    constexpr size_t block_offset = 1700;
+    constexpr size_t block_offset = FIXTURE_FILE_HEADER_BYTES + FIXTURE_FLOAT_BLOCK_BYTES;
     std::memcpy(&block, bytes.data() + block_offset, sizeof(block));
     block.timestamp_ns = 1000000000ULL;
     // Exercise timestamp ordering independently of block checksum validation.
@@ -258,7 +270,7 @@ void test_truncated_block_detection() {
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
@@ -286,14 +298,14 @@ void test_removed_blocks_detection() {
     writer.enable_completion_trailer(true);
 
     for (size_t i = 0; i < 4; ++i) {
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value()));
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL)).has_value()));
     }
     writer.close(false, ClosureReason::Normal, true);
 
     auto bytes = read_entire_file(path);
-    const size_t block_size = 36 + 4 * 100 * sizeof(float); // 1636
-    // Remove o bloco 2 (offset 64 + 2 * 1636 = 3336) mantendo o trailer final
-    bytes.erase(bytes.begin() + 64 + 2 * block_size, bytes.begin() + 64 + 3 * block_size);
+    // Remove the third block and leave the completion trailer at EOF.
+    const auto removed_block = bytes.begin() + FIXTURE_FILE_HEADER_BYTES + 2 * FIXTURE_FLOAT_BLOCK_BYTES;
+    bytes.erase(removed_block, removed_block + FIXTURE_FLOAT_BLOCK_BYTES);
     write_entire_file(path, bytes);
 
     CaptureReader reader;
@@ -383,16 +395,21 @@ void test_legacy_v1_file_guarantees() {
     safe_remove(path);
 
     // Cria arquivo V1 manualmente
+    constexpr auto FIRST_V1_TIMESTAMP_NS = 1'700'000'000'000'000'000ULL;
+    constexpr int V1_BLOCK_INTERVAL_NS = 100'000;
+    constexpr int V1_CHANNEL_COUNT = 2;
+    constexpr int V1_SAMPLES_PER_CHANNEL = 10;
+    constexpr int V1_PAYLOAD_SAMPLES = V1_CHANNEL_COUNT * V1_SAMPLES_PER_CHANNEL;
     CaptureFileHeader h{};
     h.magic = CAPTURE_FILE_MAGIC;
     h.version = 1;
     h.header_size = sizeof(CaptureFileHeader);
-    h.start_timestamp_ns = 1700000000000000000ULL;
+    h.start_timestamp_ns = FIRST_V1_TIMESTAMP_NS;
     h.sample_rate_hz = 100'000.0;
     h.active_channels_mask = 0x03;
     h.sample_format = static_cast<uint8_t>(SampleStorageFormat::Float32_Volts);
-    h.channel_count = 2;
-    h.header_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&h), 60));
+    h.channel_count = V1_CHANNEL_COUNT;
+    h.header_crc32 = Crc32::calculate({reinterpret_cast<const uint8_t*>(&h), FIXTURE_HEADER_CRC_PREFIX_BYTES});
 
     std::vector<uint8_t> data(sizeof(CaptureFileHeader));
     std::memcpy(data.data(), &h, sizeof(h));
@@ -401,12 +418,12 @@ void test_legacy_v1_file_guarantees() {
     BlockHeader bh{};
     bh.sync_marker = BLOCK_SYNC_MARKER;
     bh.seq_id = 0;
-    bh.timestamp_ns = 1700000000000000000ULL;
-    bh.points_per_channel = 10;
-    bh.payload_bytes = 10 * 2 * sizeof(float);
+    bh.timestamp_ns = FIRST_V1_TIMESTAMP_NS;
+    bh.points_per_channel = V1_SAMPLES_PER_CHANNEL;
+    bh.payload_bytes = V1_PAYLOAD_SAMPLES * sizeof(float);
     bh.channel_mask = 0x03;
     bh.flags = 0;
-    std::vector<float> samples(20, 1.23F);
+    std::vector<float> samples(V1_PAYLOAD_SAMPLES, 1.23F);
     bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
 
     data.resize(sizeof(CaptureFileHeader) + sizeof(BlockHeader) + bh.payload_bytes);
@@ -433,7 +450,7 @@ void test_legacy_v1_file_guarantees() {
     // A second V1 block was interrupted midway through its payload.
     const auto second_offset = data.size();
     bh.seq_id = 1;
-    bh.timestamp_ns += 100'000;
+    bh.timestamp_ns += V1_BLOCK_INTERVAL_NS;
     data.resize(second_offset + sizeof(bh) + bh.payload_bytes / 2);
     std::memcpy(data.data() + second_offset, &bh, sizeof(bh));
     std::memcpy(data.data() + second_offset + sizeof(bh), samples.data(), bh.payload_bytes / 2);
@@ -466,7 +483,7 @@ void test_legacy_v1_file_guarantees() {
     std::memcpy(data.data() + second_offset + sizeof(bh), samples.data(), bh.payload_bytes);
     data[second_offset + sizeof(bh)] ^= 1;
     bh.seq_id = 2;
-    bh.timestamp_ns += 100'000;
+    bh.timestamp_ns += V1_BLOCK_INTERVAL_NS;
     std::ranges::fill(samples, 2.5F);
     bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
@@ -502,14 +519,14 @@ void test_unsupported_version_detection() {
     CaptureFileHeader h{};
     h.magic = {'L','S','R','E','C','9','9',0};
     h.version = 99;
-    h.header_size = 64;
+    h.header_size = FIXTURE_FILE_HEADER_BYTES;
     h.sample_rate_hz = 100000.0;
     h.active_channels_mask = 1;
     h.channel_count = 1;
-    h.header_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&h), 60));
+    h.header_crc32 = Crc32::calculate({reinterpret_cast<const uint8_t*>(&h), FIXTURE_HEADER_CRC_PREFIX_BYTES});
 
-    std::vector<uint8_t> data(64);
-    std::memcpy(data.data(), &h, 64);
+    std::vector<uint8_t> data(FIXTURE_FILE_HEADER_BYTES);
+    std::memcpy(data.data(), &h, FIXTURE_FILE_HEADER_BYTES);
     write_entire_file(path, data);
 
     CaptureReader reader;

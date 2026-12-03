@@ -31,10 +31,12 @@ template <std::size_t N> struct FixedName {
 };
 
 [[nodiscard]] constexpr std::uint32_t name_id(std::string_view name) {
-    std::uint32_t hash = 2166136261U;
+    constexpr auto FNV1A_OFFSET_BASIS = 2166136261U;
+    constexpr auto FNV1A_PRIME = 16777619U;
+    std::uint32_t hash = FNV1A_OFFSET_BASIS;
     for (const char c : name) {
         hash ^= static_cast<std::uint8_t>(c);
-        hash *= 16777619U;
+        hash *= FNV1A_PRIME;
     }
     return hash;
 }

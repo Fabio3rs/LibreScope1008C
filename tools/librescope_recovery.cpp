@@ -61,7 +61,7 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
     uint64_t blocks = 0, samples = 0;
     uint64_t expected_index = 1;
     std::optional<uint64_t> preceding_sequence;
-    std::optional<std::array<uint8_t, 16>> session_uuid;
+    std::optional<std::array<uint8_t, CAPTURE_SESSION_UUID_BYTES>> session_uuid;
     bool legacy_segments = false;
     for (const auto& [index, path] : paths) {
         Json::object segment{{"index", static_cast<double>(index)},
@@ -72,7 +72,8 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
         }
         if (const auto checksum = segment_checksum(path)) {
             std::ostringstream crc;
-            crc << "0x" << std::hex << std::setfill('0') << std::setw(8) << checksum->crc32;
+            crc << MANIFEST_CRC32_PREFIX << std::hex << std::setfill('0')
+                << std::setw(MANIFEST_CRC32_HEX_DIGITS) << checksum->crc32;
             segment["file_size_bytes"] = std::to_string(checksum->bytes);
             segment["file_crc32"] = crc.str();
         } else {

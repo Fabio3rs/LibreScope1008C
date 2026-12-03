@@ -28,6 +28,36 @@ using namespace hantek::experimental;
 
 namespace {
 
+constexpr int SPARSE_CHANNEL_MASK = 0xA5;
+constexpr int CONTIGUOUS_FOUR_CHANNEL_MASK = 0x0F;
+constexpr int SPLIT_FIXTURE_CHANNELS = 4;
+constexpr size_t SPLIT_FIXTURE_SAMPLES_PER_CHANNEL = 16'384;
+constexpr double SPLIT_FIXTURE_SAMPLE_RATE_HZ = 200'000.0;
+constexpr int SPLIT_FIXTURE_TARGET_CHUNK_BYTES = 16 * 1024;
+
+core::SampleBatch make_split_fixture_batch(size_t block, std::vector<uint16_t>& planar) {
+    constexpr int SIGNAL_SEED = 77;
+    core::SampleBatch batch{};
+    batch.sequence_id = block;
+    batch.sample_rate_hz = SPLIT_FIXTURE_SAMPLE_RATE_HZ;
+    generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, SPLIT_FIXTURE_CHANNELS,
+                                     SPLIT_FIXTURE_SAMPLES_PER_CHANNEL,
+                                     block * SPLIT_FIXTURE_SAMPLES_PER_CHANNEL, SIGNAL_SEED, planar);
+    for (size_t channel = 0; channel < SPLIT_FIXTURE_CHANNELS; ++channel) {
+        const auto* first = planar.data() + channel * SPLIT_FIXTURE_SAMPLES_PER_CHANNEL;
+        batch.raw_channels[channel].assign(first, first + SPLIT_FIXTURE_SAMPLES_PER_CHANNEL);
+    }
+    return batch;
+}
+
+uint64_t next_fixture_random_word(uint64_t& state) {
+    // Shared xorshift64 sequence for the deterministic entropy fixtures.
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return state;
+}
+
 std::filesystem::path make_temp_subdir(const std::string& name) {
     auto dir = test::temp_directory() / ("lsrec_comp_test_" + name);
     std::error_code ec;
@@ -126,9 +156,13 @@ TEST(LsrecCompressionTest, Float32FiltersBitExactSpecialValues) {
 }
 
 TEST(LsrecCompressionTest, AllCodecsRoundTrip) {
+    constexpr int IGNITION_CHANNELS = 4;
+    constexpr int IGNITION_SAMPLES_PER_CHANNEL = 1024;
+    constexpr int IGNITION_SEED = 42;
     CodecContext ctx;
     std::vector<uint16_t> raw16;
-    generate_synthetic_samples_raw16(SyntheticSignalKind::Ignition, 4, 1024, 0, 42, raw16);
+    generate_synthetic_samples_raw16(SyntheticSignalKind::Ignition, IGNITION_CHANNELS,
+                                     IGNITION_SAMPLES_PER_CHANNEL, 0, IGNITION_SEED, raw16);
     std::vector<uint8_t> raw_bytes(raw16.size() * 2);
     std::memcpy(raw_bytes.data(), raw16.data(), raw_bytes.size());
 
@@ -146,14 +180,15 @@ TEST(LsrecCompressionTest, AllCodecsRoundTrip) {
     if (is_codec_available(CodecId::Flac)) {
         // FLAC on Raw16 (including small <16 sample edge case)
         std::vector<uint16_t> dec16;
-        ASSERT_TRUE(ctx.compress_flac_raw16(4, 200'000, 0, raw16, 1024, comp));
-        ASSERT_TRUE(ctx.decompress_flac_raw16(comp, 4, 1024, dec16));
+        ASSERT_TRUE(ctx.compress_flac_raw16(IGNITION_CHANNELS, 200'000, 0, raw16, IGNITION_SAMPLES_PER_CHANNEL, comp));
+        ASSERT_TRUE(ctx.decompress_flac_raw16(comp, IGNITION_CHANNELS, IGNITION_SAMPLES_PER_CHANNEL, dec16));
         EXPECT_EQ(dec16, raw16);
 
         std::vector<uint16_t> tiny16;
-        generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 2, 5, 0, 99, tiny16);
-        ASSERT_TRUE(ctx.compress_flac_raw16(2, 800, 0, tiny16, 5, comp));
-        ASSERT_TRUE(ctx.decompress_flac_raw16(comp, 2, 5, dec16));
+        constexpr int TINY_FLAC_SAMPLES_PER_CHANNEL = 5;
+        generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 2, TINY_FLAC_SAMPLES_PER_CHANNEL, 0, 99, tiny16);
+        ASSERT_TRUE(ctx.compress_flac_raw16(2, 800, 0, tiny16, TINY_FLAC_SAMPLES_PER_CHANNEL, comp));
+        ASSERT_TRUE(ctx.decompress_flac_raw16(comp, 2, TINY_FLAC_SAMPLES_PER_CHANNEL, dec16));
         EXPECT_EQ(dec16, tiny16);
     }
 }
@@ -185,17 +220,20 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
     const auto raw_lsrec = dir / "raw16_tail.lsrec";
 
     // Non-contiguous mask 0xA5 (CH1, CH3, CH6, CH8 = 4 ch) with trailing_adc_words!
+    constexpr int CORPUS_BLOCKS = 30;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 300;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::MixedChannels;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0xA5;
-    spec.total_blocks = 30;
-    spec.points_per_channel_override = 300;
+    spec.channel_mask = SPARSE_CHANNEL_MASK;
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     spec.include_trailing_adc_words = true;
     ASSERT_TRUE(generate_synthetic_lsrec(raw_lsrec, spec));
     const auto orig_bytes = read_bytes(raw_lsrec);
 
+    constexpr int TEST_TARGET_CHUNK_BYTES = 16 * 1024;
     ContainerBuildStats st{};
 
     // Arch B
@@ -211,7 +249,7 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
     {
         const auto p_c = dir / "out_c.zst";
         const auto p_dec = dir / "dec_c.lsrec";
-        ASSERT_TRUE(compress_file_arch_c(raw_lsrec, p_c, 1, 16 * 1024, true, st));
+        ASSERT_TRUE(compress_file_arch_c(raw_lsrec, p_c, 1, TEST_TARGET_CHUNK_BYTES, true, st));
         ArchCReader rc;
         ASSERT_TRUE(rc.open(p_c, false));
         EXPECT_TRUE(rc.used_seek_table());
@@ -221,10 +259,12 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         EXPECT_EQ(read_bytes(p_dec), orig_bytes);
 
         // Cross-frame byte range read
+        constexpr int CROSS_FRAME_READ_START_BYTES = TEST_TARGET_CHUNK_BYTES - 128;
+        constexpr int CROSS_FRAME_READ_BYTES = 512;
         std::vector<uint8_t> slice;
-        ASSERT_TRUE(rc.read_range(16 * 1024 - 128, 512, slice));
+        ASSERT_TRUE(rc.read_range(CROSS_FRAME_READ_START_BYTES, CROSS_FRAME_READ_BYTES, slice));
         ASSERT_EQ(slice.size(), 512U);
-        EXPECT_EQ(std::memcmp(slice.data(), orig_bytes.data() + 16 * 1024 - 128, 512), 0);
+        EXPECT_EQ(std::memcmp(slice.data(), orig_bytes.data() + CROSS_FRAME_READ_START_BYTES, CROSS_FRAME_READ_BYTES), 0);
 
         // Sample window seek across frame boundary
         std::vector<core::SampleBatch> batches;
@@ -244,7 +284,7 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
     {
         const auto p_d = dir / "out_d.zst";
         const auto p_dec = dir / "dec_d.lsrec";
-        ASSERT_TRUE(compress_file_arch_d(raw_lsrec, p_d, 1, 16 * 1024, 2, true, st));
+        ASSERT_TRUE(compress_file_arch_d(raw_lsrec, p_d, 1, TEST_TARGET_CHUNK_BYTES, 2, true, st));
         ArchDReader rd;
         ASSERT_TRUE(rd.open(p_d));
         EXPECT_TRUE(rd.session_meta().has_value());
@@ -271,7 +311,7 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         opts.codec = CodecId::Zstd;
         opts.level = 1;
         opts.raw_filter = RawFilter::Delta1ByteShuffle;
-        opts.target_chunk_bytes = 16 * 1024;
+        opts.target_chunk_bytes = TEST_TARGET_CHUNK_BYTES;
         ASSERT_TRUE(compress_file_arch_e(raw_lsrec, p_e, opts, st));
 
         ArchEReader re;
@@ -298,13 +338,15 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     const auto dir = make_temp_subdir("incomp");
     const auto rand_lsrec = dir / "rand.lsrec";
 
+    constexpr int CORPUS_BLOCKS = 12;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 1000;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::UniformAdc12;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0x0F;
-    spec.total_blocks = 12;
-    spec.points_per_channel_override = 1000;
+    spec.channel_mask = CONTIGUOUS_FOUR_CHANNEL_MASK;
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     ASSERT_TRUE(generate_synthetic_lsrec(rand_lsrec, spec));
 
     // Uniform 12-bit ADC packed into 12 bits/sample has 8.0 bits/byte entropy: Zstd expands slightly,
@@ -316,7 +358,8 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     opts.codec = CodecId::Zstd;
     opts.level = 1;
     opts.raw_filter = RawFilter::Pack12;
-    opts.target_chunk_bytes = 32 * 1024;
+    constexpr int FALLBACK_TARGET_CHUNK_BYTES = 32 * 1024;
+    opts.target_chunk_bytes = FALLBACK_TARGET_CHUNK_BYTES;
     opts.allow_raw_fallback = true;
     // Note: Pack12 shrinks 16-bit -> 12-bit (0.75x) BEFORE Zstd, so Zstd(Pack12) is ~0.75x < raw_sample_bytes!
     // Use RawFilter::None with CodecId::Zlib level 0 or Zstd on a uniform-byte stream directly to verify Raw_Block,
@@ -327,21 +370,23 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     // Full-entropy random uint32_t payloads inside Float32 LSREC guarantees Zstd expands (+frame header) -> raw fallback!
     const auto full_rand_lsrec = dir / "full_rand.lsrec";
     {
+        constexpr int FLOAT_FIXTURE_BLOCKS = 8;
+        constexpr int FLOAT_FIXTURE_SAMPLES_PER_CHANNEL = 500;
+        constexpr double FLOAT_FIXTURE_RATE_HZ = 200'000.0;
         recording::CaptureWriter w;
-        ASSERT_TRUE(w.open(full_rand_lsrec, 200'000.0, 0x0F, recording::SampleStorageFormat::Float32_Volts, 200'000.0));
+        ASSERT_TRUE(w.open(full_rand_lsrec, FLOAT_FIXTURE_RATE_HZ, 0x0F,
+                           recording::SampleStorageFormat::Float32_Volts, FLOAT_FIXTURE_RATE_HZ));
         uint64_t rng = 0xDEADBEEFCAFEBABEULL;
-        for (size_t b = 0; b < 8; ++b) {
+        for (size_t b = 0; b < FLOAT_FIXTURE_BLOCKS; ++b) {
             core::SampleBatch batch{};
             batch.sequence_id = b;
-            batch.sample_rate_hz = 200'000.0;
+            batch.sample_rate_hz = FLOAT_FIXTURE_RATE_HZ;
             for (size_t ch = 0; ch < 4; ++ch) {
-                batch.channels[ch].resize(500);
-                for (size_t i = 0; i < 500; ++i) {
-                    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
-                    uint32_t word =
-                        static_cast<uint32_t>(rng) &
-                        0x7FBFFFFFU; // valid non-NaN/arbitrary bit pattern
-                    std::memcpy(&batch.channels[ch][i], &word, 4);
+                batch.channels[ch].resize(FLOAT_FIXTURE_SAMPLES_PER_CHANNEL);
+                for (auto& sample : batch.channels[ch]) {
+                    // Keep the exact bit pattern, including any non-finite values.
+                    const uint32_t word = static_cast<uint32_t>(next_fixture_random_word(rng)) & 0x7FBFFFFFU;
+                    std::memcpy(&sample, &word, sizeof(word));
                 }
             }
             ASSERT_TRUE(w.write_batch(batch));
@@ -361,11 +406,11 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     EXPECT_EQ(read_bytes(p_dec), read_bytes(full_rand_lsrec));
 
     // Inspect RFC 8878 internal blocks on full-entropy random bytes -> Zstd emits Raw_Block!
-    std::vector<uint8_t> raw_bytes(32 * 1024);
+    constexpr int RAW_ENTROPY_FIXTURE_BYTES = 32 * 1024;
+    std::vector<uint8_t> raw_bytes(RAW_ENTROPY_FIXTURE_BYTES);
     uint64_t rng = 0x123456789ABCDEF0ULL;
     for (auto& byte : raw_bytes) {
-        rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
-        byte = static_cast<uint8_t>(rng >> 24);
+        byte = static_cast<uint8_t>(next_fixture_random_word(rng) >> 24);
     }
     CodecContext ctx;
     std::vector<uint8_t> comp;
@@ -379,21 +424,24 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
     const auto dir = make_temp_subdir("recovery");
     const auto src_lsrec = dir / "src.lsrec";
 
+    constexpr int CORPUS_BLOCKS = 60;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 500;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::Sine;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0x0F;
-    spec.total_blocks = 60;
-    spec.points_per_channel_override = 500;
+    spec.channel_mask = CONTIGUOUS_FOUR_CHANNEL_MASK;
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     ASSERT_TRUE(generate_synthetic_lsrec(src_lsrec, spec));
 
     ContainerBuildStats st{};
+    constexpr int RECOVERY_TARGET_CHUNK_BYTES = 32 * 1024;
 
     // 1. Arch C: Truncated EOF / Missing Seek Table -> fallback scan recovers prefix frames
     {
         const auto p_c = dir / "c.zst";
-        ASSERT_TRUE(compress_file_arch_c(src_lsrec, p_c, 1, 32 * 1024, true, st));
+        ASSERT_TRUE(compress_file_arch_c(src_lsrec, p_c, 1, RECOVERY_TARGET_CHUNK_BYTES, true, st));
         auto bytes = read_bytes(p_c);
         ASSERT_GE(st.chunk_count, 4U);
         // Truncate last 30% (destroys seek table + truncates final frame)
@@ -423,7 +471,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
     // 2. Arch D: Mid-frame corruption -> prefix AND posterior chunks remain recoverable
     {
         const auto p_d = dir / "d.zst";
-        ASSERT_TRUE(compress_file_arch_d(src_lsrec, p_d, 1, 32 * 1024, 2, true, st));
+        ASSERT_TRUE(compress_file_arch_d(src_lsrec, p_d, 1, RECOVERY_TARGET_CHUNK_BYTES, 2, true, st));
         ArchDReader rd_orig;
         ASSERT_TRUE(rd_orig.open(p_d));
         ASSERT_GE(rd_orig.chunks().size(), 4U);
@@ -452,7 +500,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
         opts.codec = CodecId::Zstd;
         opts.level = 1;
         opts.raw_filter = RawFilter::Delta1ByteShuffle;
-        opts.target_chunk_bytes = 32 * 1024;
+        opts.target_chunk_bytes = RECOVERY_TARGET_CHUNK_BYTES;
         ASSERT_TRUE(compress_file_arch_e(src_lsrec, p_e, opts, st));
 
         ArchEReader re_orig;
@@ -554,13 +602,15 @@ TEST(LsrecCompressionTest, ColumnarMetadataNonMonotonicTsAndCrcReconstruct) {
 
     // Rule §8: Pre-existing corrupt CRC must NEVER be silently hidden under OmitVerifiedReconstruct
     const auto bad_src = dir / "precorrupt.lsrec";
+    constexpr int CORPUS_BLOCKS = 8;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 200;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::Sine;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0x0F;
-    spec.total_blocks = 8;
-    spec.points_per_channel_override = 200;
+    spec.channel_mask = CONTIGUOUS_FOUR_CHANNEL_MASK;
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     ASSERT_TRUE(generate_synthetic_lsrec(bad_src, spec));
     auto bad_bytes = read_bytes(bad_src);
     bad_bytes[bad_bytes.size() - 120] ^=
@@ -613,16 +663,19 @@ TEST(LsrecCompressionTest, ChannelGroupingAndSelectiveReplay) {
     const auto dir = make_temp_subdir("ch_sel");
     const auto src = dir / "noncontig.lsrec";
 
+    constexpr int CORPUS_BLOCKS = 16;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 400;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::MixedChannels;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0xA5; // CH1(0), CH3(2), CH6(5), CH8(7)
-    spec.total_blocks = 16;
-    spec.points_per_channel_override = 400;
+    spec.channel_mask = SPARSE_CHANNEL_MASK; // CH1(0), CH3(2), CH6(5), CH8(7)
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     spec.include_trailing_adc_words = true;
     ASSERT_TRUE(generate_synthetic_lsrec(src, spec));
     const auto orig_bytes = read_bytes(src);
+    constexpr int GROUPED_TARGET_CHUNK_BYTES = 16 * 1024;
 
     for (auto grp : {ChannelGrouping::Combined, ChannelGrouping::PerChannel, ChannelGrouping::Group2, ChannelGrouping::Group4}) {
         ArchEV2Options opts;
@@ -631,7 +684,7 @@ TEST(LsrecCompressionTest, ChannelGroupingAndSelectiveReplay) {
         opts.raw_filter = RawFilter::Delta1ByteShuffle;
         opts.dir_layout = DirLayout::SoAConstHoisted;
         opts.channel_grouping = grp;
-        opts.target_chunk_bytes = 16 * 1024;
+        opts.target_chunk_bytes = GROUPED_TARGET_CHUNK_BYTES;
         opts.sync_on_close = false;
 
         const auto v2p = dir / ("grp_" + std::to_string(int(grp)) + ".lsrecx");
@@ -698,25 +751,21 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
 
     // Create 2 huge 128 KiB blocks (4ch Raw16 * 16384 pts = 128 KiB/blk) and split into 16 KiB target chunks!
     {
+        constexpr int SPIKE_SAMPLE_INDEX = 7777;
+        constexpr int SPIKE_ADC_COUNT = 4095;
         recording::CaptureWriter w;
-        ASSERT_TRUE(w.open(big_src, 800'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16, 200'000.0));
+        ASSERT_TRUE(w.open(big_src, 800'000.0, CONTIGUOUS_FOUR_CHANNEL_MASK, recording::SampleStorageFormat::RawAdc12_Int16, SPLIT_FIXTURE_SAMPLE_RATE_HZ));
         w.enable_completion_trailer(true);
         std::vector<uint16_t> tmp;
         for (size_t b = 0; b < 2; ++b) {
-            core::SampleBatch batch{};
-            batch.sequence_id = b;
-            batch.sample_rate_hz = 200'000.0;
-            generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, 16384, b * 16384, 77, tmp);
-            for (size_t c = 0; c < 4; ++c) {
-                batch.raw_channels[c].assign(tmp.data() + c * 16384, tmp.data() + (c + 1) * 16384);
-            }
+            auto batch = make_split_fixture_batch(b, tmp);
             if (b == 0) {
-                batch.raw_channels[0][7777] =
-                    4095; // Narrow 1-sample spike transient!
+                batch.raw_channels[0][SPIKE_SAMPLE_INDEX] =
+                    SPIKE_ADC_COUNT; // Narrow 1-sample spike transient!
             }
             if (b == 1) {
                 batch.trailing_adc_words = {111, 222};
-                batch.physical_scan_width = 4;
+                batch.physical_scan_width = SPLIT_FIXTURE_CHANNELS;
             }
             ASSERT_TRUE(w.write_batch(batch));
         }
@@ -728,7 +777,7 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     split_opts.level = 1;
     split_opts.raw_filter = RawFilter::Delta1ByteShuffle;
     split_opts.dir_layout = DirLayout::SoAConstHoisted;
-    split_opts.target_chunk_bytes = 16 * 1024;
+    split_opts.target_chunk_bytes = SPLIT_FIXTURE_TARGET_CHUNK_BYTES;
     split_opts.oversized_policy = OversizedPolicy::SplitLogicalBlock;
     split_opts.write_envelopes = true;
     split_opts.sync_on_close = false;
@@ -753,9 +802,10 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
               4094.5F); // Narrow spike preserved in overview envelope!
 
     // Exercise every byte-budgeted CacheUnit under tight budget
+    constexpr int CACHE_BUDGET_BYTES = 32 * 1024;
     for (auto cu : {CacheUnit::CompressedChunk, CacheUnit::DecompressedChunk,
                     CacheUnit::BlockDirectory, CacheUnit::ChannelGroupFrames, CacheUnit::SampleWindow}) {
-        rd.set_cache_policy(cu, 32 * 1024);
+        rd.set_cache_policy(cu, CACHE_BUDGET_BYTES);
         std::vector<core::SampleBatch> sb;
         for (int q = 0; q < 4; ++q) {
             EXPECT_TRUE(rd.read_sample_window((q % 2) * 4096ULL, 2000, sb));
@@ -776,24 +826,28 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     EXPECT_TRUE(split_audit.original_crcs_verified);
 
     // Real monotonic host deadline test while idle (no new blocks arriving)
+    constexpr auto IDLE_CHUNK_DEADLINE = std::chrono::milliseconds(50);
+    constexpr auto WAIT_PAST_IDLE_DEADLINE = std::chrono::milliseconds(70);
+    constexpr int IDLE_TARGET_CHUNK_BYTES = 64 * 1024;
+    constexpr double IDLE_SAMPLE_RATE_HZ = 400.0;
     ArchEV2Options dl_opts;
-    dl_opts.max_chunk_duration = std::chrono::milliseconds(50);
-    dl_opts.target_chunk_bytes = 64 * 1024;
+    dl_opts.max_chunk_duration = IDLE_CHUNK_DEADLINE;
+    dl_opts.target_chunk_bytes = IDLE_TARGET_CHUNK_BYTES;
     dl_opts.sync_on_close = false;
     ExperimentalChunkWriter ew;
     const auto dl_path = dir / "deadline.lsrecx";
-    ASSERT_TRUE(ew.open(dl_path, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16,
-                        400.0, 0, recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, dl_opts));
+    ASSERT_TRUE(ew.open(dl_path, IDLE_SAMPLE_RATE_HZ, 0x01, recording::SampleStorageFormat::RawAdc12_Int16,
+                        IDLE_SAMPLE_RATE_HZ, 0, recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, dl_opts));
     core::SampleBatch b0{};
     b0.sequence_id = 0;
-    b0.sample_rate_hz = 400.0;
+    b0.sample_rate_hz = IDLE_SAMPLE_RATE_HZ;
     b0.raw_channels[0] = {100, 101, 102, 103};
     ASSERT_TRUE(ew.append_batch(b0));
     EXPECT_EQ(ew.pending_blocks(), 1U);
     auto pol0 = ew.poll_deadline();
     ASSERT_TRUE(pol0.has_value());
     EXPECT_FALSE(*pol0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(70));
+    std::this_thread::sleep_for(WAIT_PAST_IDLE_DEADLINE);
     auto pol1 = ew.poll_deadline();
     ASSERT_TRUE(pol1.has_value());
     EXPECT_TRUE(*pol1);
@@ -805,14 +859,17 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
 TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaults) {
     const auto dir = make_temp_subdir("v2_recovery_faults");
     const auto src = dir / "src.lsrec";
+    constexpr int CORPUS_BLOCKS = 24;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 600;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::MixedChannels;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0x0F;
-    spec.total_blocks = 24;
-    spec.points_per_channel_override = 600;
+    spec.channel_mask = CONTIGUOUS_FOUR_CHANNEL_MASK;
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     ASSERT_TRUE(generate_synthetic_lsrec(src, spec));
+    constexpr int RECOVERY_TARGET_CHUNK_BYTES = 20 * 1024;
 
     ArchEV2Options opts;
     opts.codec = CodecId::Zstd;
@@ -820,7 +877,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
     opts.raw_filter = RawFilter::Delta1ByteShuffle;
     opts.dir_layout = DirLayout::SoAConstHoisted;
     opts.channel_grouping = ChannelGrouping::PerChannel;
-    opts.target_chunk_bytes = 20 * 1024;
+    opts.target_chunk_bytes = RECOVERY_TARGET_CHUNK_BYTES;
     opts.sync_on_close = false;
     const auto base_p = dir / "base.lsrecx";
     WriterTimingBreakdown st{};
@@ -887,22 +944,26 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
     }
 
     // 4. Writer fault injection matrix & ExperimentalRotatingWriter
+    constexpr double FAULT_CHANNEL_RATE_HZ = 100'000.0;
+    constexpr int FAULT_BLOCK_SAMPLES_PER_CHANNEL = 3000;
+    constexpr int FAULT_BLOCKS = 6;
     for (auto fp : {WriterFaultPoint::WriteChunk, WriterFaultPoint::PartialWriteChunk,
                     WriterFaultPoint::DiskFullOnWrite, WriterFaultPoint::FlushError,
                     WriterFaultPoint::SyncError, WriterFaultPoint::WriteFooterError}) {
         ExperimentalChunkWriter ew;
         const auto p = dir / ("fault_" + std::to_string(int(fp)) + ".lsrecx");
         opts.sync_on_close = true;
-        ASSERT_TRUE(ew.open(p, 400'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16,
-                            100'000.0, 0, recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, opts));
+        ASSERT_TRUE(ew.open(p, 400'000.0, CONTIGUOUS_FOUR_CHANNEL_MASK,
+                            recording::SampleStorageFormat::RawAdc12_Int16, FAULT_CHANNEL_RATE_HZ, 0,
+                            recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, opts));
         ew.set_fault_injection({fp, 1});
         core::SampleBatch bt{};
-        bt.sample_rate_hz = 100'000.0;
+        bt.sample_rate_hz = FAULT_CHANNEL_RATE_HZ;
         for (size_t c = 0; c < 4; ++c) {
-            bt.raw_channels[c].assign(3000, static_cast<uint16_t>(1000 + c));
+            bt.raw_channels[c].assign(FAULT_BLOCK_SAMPLES_PER_CHANNEL, static_cast<uint16_t>(1000 + c));
         }
         bool saw_err = false;
-        for (uint64_t seq = 0; seq < 6; ++seq) {
+        for (uint64_t seq = 0; seq < FAULT_BLOCKS; ++seq) {
             bt.sequence_id = seq;
             if (!ew.append_batch(bt)) { saw_err = true; break; }
         }
@@ -924,21 +985,28 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
     }
 
     // 5. ExperimentalRotatingWriter multi-segment test
+    constexpr int ROTATION_SEGMENT_BUDGET_BYTES = 8 * 1024;
+    constexpr double ROTATION_CHANNEL_RATE_HZ = 100'000.0;
+    constexpr int ROTATION_BLOCKS = 16;
+    constexpr int ROTATION_SAMPLES_PER_CHANNEL = 2500;
+    constexpr int ROTATION_SIGNAL_SEED = 1234;
     recording::RotationPolicy rpol;
-    rpol.max_segment_bytes = 8 * 1024;
+    rpol.max_segment_bytes = ROTATION_SEGMENT_BUDGET_BYTES;
     rpol.sync_segments = false;
     ExperimentalRotatingWriter rw;
     const auto rbase = dir / "rot_v2";
-    ASSERT_TRUE(rw.open(rbase, 400'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16,
-                        100'000.0, rpol, opts));
+    ASSERT_TRUE(rw.open(rbase, 400'000.0, CONTIGUOUS_FOUR_CHANNEL_MASK, recording::SampleStorageFormat::RawAdc12_Int16,
+                        ROTATION_CHANNEL_RATE_HZ, rpol, opts));
     core::SampleBatch bt{};
-    bt.sample_rate_hz = 100'000.0;
+    bt.sample_rate_hz = ROTATION_CHANNEL_RATE_HZ;
     std::vector<uint16_t> rot_tmp;
-    for (uint64_t seq = 0; seq < 16; ++seq) {
+    for (uint64_t seq = 0; seq < ROTATION_BLOCKS; ++seq) {
         bt.sequence_id = seq;
-        generate_synthetic_samples_raw16(SyntheticSignalKind::UniformAdc12, 4, 2500, seq * 2500, 1234 + seq, rot_tmp);
+        generate_synthetic_samples_raw16(SyntheticSignalKind::UniformAdc12, 4, ROTATION_SAMPLES_PER_CHANNEL,
+                                         seq * ROTATION_SAMPLES_PER_CHANNEL, ROTATION_SIGNAL_SEED + seq, rot_tmp);
         for (size_t c = 0; c < 4; ++c) {
-            bt.raw_channels[c].assign(rot_tmp.data() + c * 2500, rot_tmp.data() + (c + 1) * 2500);
+            bt.raw_channels[c].assign(rot_tmp.data() + c * ROTATION_SAMPLES_PER_CHANNEL,
+                                      rot_tmp.data() + (c + 1) * ROTATION_SAMPLES_PER_CHANNEL);
         }
         ASSERT_TRUE(rw.write_batch(bt));
     }
@@ -950,22 +1018,25 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
 TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArchP) {
     const auto dir = make_temp_subdir("v2_hardened");
     const auto src = dir / "src.lsrec";
+    constexpr int CORPUS_BLOCKS = 12;
+    constexpr int CORPUS_SAMPLES_PER_CHANNEL = 500;
     SyntheticCorpusSpec spec{};
     spec.signal = SyntheticSignalKind::Sine;
     spec.cadence = SyntheticCadence::TriggeredMedium;
     spec.format = recording::SampleStorageFormat::RawAdc12_Int16;
-    spec.channel_mask = 0x0F;
-    spec.total_blocks = 12;
-    spec.points_per_channel_override = 500;
+    spec.channel_mask = CONTIGUOUS_FOUR_CHANNEL_MASK;
+    spec.total_blocks = CORPUS_BLOCKS;
+    spec.points_per_channel_override = CORPUS_SAMPLES_PER_CHANNEL;
     ASSERT_TRUE(generate_synthetic_lsrec(src, spec));
 
+    constexpr int VALIDATION_TARGET_CHUNK_BYTES = 12 * 1024;
     ArchEV2Options opts;
     opts.codec = CodecId::Zstd;
     opts.level = 1;
     opts.compress_index = false;
     opts.write_envelopes = false;
     opts.sync_on_close = false;
-    opts.target_chunk_bytes = 12 * 1024;
+    opts.target_chunk_bytes = VALIDATION_TARGET_CHUNK_BYTES;
     const auto base_p = dir / "valid.lsrecx";
     WriterTimingBreakdown st{};
     ASSERT_TRUE(compress_file_arch_e_v2(src, base_p, opts, st));
@@ -1080,26 +1151,32 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
 
 TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
     const auto dir = make_temp_subdir("v3_deadline_policy");
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 400.0;
+    constexpr auto FIXTURE_START_NS = 1'000'000'000ULL;
+    constexpr auto FIXTURE_BLOCK_PERIOD_NS = 100'000'000ULL;
     auto make_block = [](uint64_t seq) {
         core::SampleBatch b{};
         b.sequence_id = seq;
-        b.sample_rate_hz = 400.0;
-        b.host_timestamp_ns = 1'000'000'000ULL + seq * 100'000'000ULL; // 10 blocks/s
+        b.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
+        b.host_timestamp_ns = FIXTURE_START_NS + seq * FIXTURE_BLOCK_PERIOD_NS; // 10 blocks/s
         b.raw_channels[0] = {static_cast<uint16_t>(seq % 4096), 7, 8, 9};
         return b;
     };
 
     // Block-timestamp clock: 25 blocks 100 ms apart, 1 s deadline -> spans [0,1.0] [1.1,2.1] [2.2,2.4].
     {
+        constexpr auto TIMESTAMP_CHUNK_DEADLINE = std::chrono::milliseconds(1000);
+        constexpr int TIMESTAMP_FIXTURE_BLOCKS = 25;
         ArchEV2Options o;
         o.deadline_clock = DeadlineClock::BlockTimestamp;
-        o.max_chunk_duration = std::chrono::milliseconds(1000);
+        o.max_chunk_duration = TIMESTAMP_CHUNK_DEADLINE;
         o.sync_on_close = false;
         ExperimentalChunkWriter ew;
         const auto p = dir / "ts_clock.lsrecx";
-        ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
+        ASSERT_TRUE(ew.open(p, FIXTURE_SAMPLE_RATE_HZ, 0x01, recording::SampleStorageFormat::RawAdc12_Int16,
+                            FIXTURE_SAMPLE_RATE_HZ, 0,
                             recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
-        for (uint64_t s = 0; s < 25; ++s) {
+        for (uint64_t s = 0; s < TIMESTAMP_FIXTURE_BLOCKS; ++s) {
             ASSERT_TRUE(ew.append_batch(make_block(s)));
         }
         EXPECT_FALSE(*ew.poll_deadline()); // The host clock plays no part.
@@ -1116,12 +1193,17 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
 
     // Live: the open chunk reaches the file within deadline + flush interval although input stopped.
     {
+        constexpr auto LIVE_CHUNK_DEADLINE = std::chrono::milliseconds(200);
+        constexpr auto QUEUE_FLUSH_INTERVAL = std::chrono::milliseconds(50);
+        constexpr auto WAIT_FOR_IDLE_FLUSH = std::chrono::milliseconds(600);
+        constexpr int QUEUE_CAPACITY_BLOCKS = 64;
         ArchEV2Options o;
-        o.max_chunk_duration = std::chrono::milliseconds(200);
+        o.max_chunk_duration = LIVE_CHUNK_DEADLINE;
         o.sync_on_close = false;
         ExperimentalChunkWriter ew;
         const auto p = dir / "idle.lsrecx";
-        ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
+        ASSERT_TRUE(ew.open(p, FIXTURE_SAMPLE_RATE_HZ, 0x01, recording::SampleStorageFormat::RawAdc12_Int16,
+                            FIXTURE_SAMPLE_RATE_HZ, 0,
                             recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
         // Query the open file itself. Windows path metadata can lag until the
         // writer closes, even when another stream can already read the bytes.
@@ -1139,13 +1221,13 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
                     }
                     return ew.flush(false);
                 },
-                recording::QueueOverflowPolicy::StopOnOverflow, 64,
-                std::chrono::milliseconds(50),
+                recording::QueueOverflowPolicy::StopOnOverflow, QUEUE_CAPACITY_BLOCKS,
+                QUEUE_FLUSH_INTERVAL,
                 [&] { return ew.pending_blocks() > 0; });
             for (uint64_t s = 0; s < 3; ++s) {
                 ASSERT_TRUE(q.submit(make_block(s)));
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(600));
+            std::this_thread::sleep_for(WAIT_FOR_IDLE_FLUSH);
             EXPECT_GT(visible_file_size(), size_after_open);
             q.finish();
         }
@@ -1154,22 +1236,25 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
     }
 
     // fsync cadence: flush() fsyncs only once the interval elapsed and new bytes exist.
-    for (const int interval_ms : {0, 20}) {
+    constexpr int FSYNC_ENABLED_INTERVAL_MS = 20;
+    constexpr auto FSYNC_TEST_WAIT = std::chrono::milliseconds{40};
+    for (const int interval_ms : {0, FSYNC_ENABLED_INTERVAL_MS}) {
         ArchEV2Options o;
         o.fsync_interval = std::chrono::milliseconds(interval_ms);
         o.sync_on_close = false;
         ExperimentalChunkWriter ew;
         const auto p = dir / "fsync.lsrecx";
-        ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
+        ASSERT_TRUE(ew.open(p, FIXTURE_SAMPLE_RATE_HZ, 0x01, recording::SampleStorageFormat::RawAdc12_Int16,
+                            FIXTURE_SAMPLE_RATE_HZ, 0,
                             recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
         ASSERT_TRUE(ew.append_batch(make_block(0)));
         ASSERT_TRUE(ew.flush(true));
         EXPECT_EQ(ew.stats().fsync_count,
                   0U); // Interval not yet elapsed (or disabled).
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        std::this_thread::sleep_for(FSYNC_TEST_WAIT);
         ASSERT_TRUE(ew.flush(false));
         EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1U : 0U);
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        std::this_thread::sleep_for(FSYNC_TEST_WAIT);
         ASSERT_TRUE(ew.flush(false)); // Nothing new since the last fsync.
         EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1U : 0U);
         ASSERT_TRUE(ew.finalize());
@@ -1189,15 +1274,7 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
         w.enable_completion_trailer(true);
         std::vector<uint16_t> tmp;
         for (size_t b = 0; b < 2; ++b) {
-            core::SampleBatch batch{};
-            batch.sequence_id = b;
-            batch.sample_rate_hz = 200'000.0;
-            generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, pts, b * pts, 77, tmp);
-            for (size_t c = 0; c < 4; ++c) {
-                batch.raw_channels[c].assign(tmp.data() + c * pts,
-                                             tmp.data() + (c + 1) * pts);
-            }
-            ASSERT_TRUE(w.write_batch(batch));
+            ASSERT_TRUE(w.write_batch(make_split_fixture_batch(b, tmp)));
         }
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
     }
@@ -1206,7 +1283,7 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
     o.level = 1;
     o.raw_filter = RawFilter::Delta1ByteShuffle;
     o.dir_layout = DirLayout::SoAConstHoisted;
-    o.target_chunk_bytes = 16 * 1024;
+    o.target_chunk_bytes = SPLIT_FIXTURE_TARGET_CHUNK_BYTES;
     o.oversized_policy = OversizedPolicy::SplitLogicalBlock;
     o.sync_on_close = false;
     const auto packed = dir / "split.lsrecx";
@@ -1276,7 +1353,7 @@ TEST(LsrecCompressionTest, CacheBudgetCountsPerBatchOverheadOfSmallBlocks) {
             core::SampleBatch batch{};
             batch.sequence_id = b;
             batch.sample_rate_hz = 100.0;
-            for (size_t c = 0; c < 8; ++c) {
+            for (size_t c = 0; c < batch.raw_channels.size(); ++c) {
                 batch.raw_channels[c].assign(
                     2, static_cast<uint16_t>(2048 + b % 7 + c));
             }
@@ -1294,10 +1371,11 @@ TEST(LsrecCompressionTest, CacheBudgetCountsPerBatchOverheadOfSmallBlocks) {
     WriterTimingBreakdown st{};
     ASSERT_TRUE(compress_file_arch_e_v2(src, packed, o, st));
 
+    constexpr unsigned CACHE_BUDGET_BYTES = 256U << 20;
     for (const auto unit : {CacheUnit::DecompressedChunk, CacheUnit::SampleWindow}) {
         ArchEV2Reader rd;
         ASSERT_TRUE(rd.open(packed));
-        rd.set_cache_policy(unit, 256U << 20);
+        rd.set_cache_policy(unit, CACHE_BUDGET_BYTES);
         size_t batches = 0;
         if (unit == CacheUnit::DecompressedChunk) {
             for (size_t i = 0; i < rd.index_entries().size(); ++i) {
@@ -1447,22 +1525,13 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
 TEST(LsrecCompressionTest, MissingSplitStartKeepsTrailerOutAndClassification) {
     const auto dir = make_temp_subdir("split_missing_start");
     const auto src = dir / "big.lsrec";
-    constexpr size_t pts = 16384;
     {
         recording::CaptureWriter w;
         ASSERT_TRUE(w.open(src, 800'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16, 200'000.0));
         w.enable_completion_trailer(true);
         std::vector<uint16_t> tmp;
         for (size_t b = 0; b < 3; ++b) {
-            core::SampleBatch batch{};
-            batch.sequence_id = b;
-            batch.sample_rate_hz = 200'000.0;
-            generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, pts, b * pts, 77, tmp);
-            for (size_t c = 0; c < 4; ++c) {
-                batch.raw_channels[c].assign(tmp.data() + c * pts,
-                                             tmp.data() + (c + 1) * pts);
-            }
-            ASSERT_TRUE(w.write_batch(batch));
+            ASSERT_TRUE(w.write_batch(make_split_fixture_batch(b, tmp)));
         }
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
     }
@@ -1472,7 +1541,7 @@ TEST(LsrecCompressionTest, MissingSplitStartKeepsTrailerOutAndClassification) {
         o.level = 1;
         o.raw_filter = RawFilter::Delta1ByteShuffle;
         o.dir_layout = DirLayout::SoAConstHoisted;
-        o.target_chunk_bytes = 16 * 1024;
+        o.target_chunk_bytes = SPLIT_FIXTURE_TARGET_CHUNK_BYTES;
         o.oversized_policy = OversizedPolicy::SplitLogicalBlock;
         o.crc_strategy = crc;
         o.sync_on_close = false;
@@ -1529,7 +1598,10 @@ TEST(LsrecCompressionTest, MissingSplitStartKeepsTrailerOutAndClassification) {
 TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     const auto dir = make_temp_subdir("comparing_sink");
     const auto file = dir / "expected.bin";
-    std::vector<uint8_t> data(200'000);
+    constexpr int REFERENCE_BYTES = 200'000;
+    constexpr int FIRST_WRITE_BYTES = 100'000;
+    constexpr int MISMATCH_BYTE_INDEX = 123'456;
+    std::vector<uint8_t> data(REFERENCE_BYTES);
     for (size_t i = 0; i < data.size(); ++i) {
         data[i] = static_cast<uint8_t>(i * 31U);
     }
@@ -1537,8 +1609,8 @@ TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     const std::span<const uint8_t> all(data);
     {
         ComparingByteSink s(file);
-        EXPECT_TRUE(s.write(all.first(100'000)));
-        EXPECT_TRUE(s.write(all.subspan(100'000)));
+        EXPECT_TRUE(s.write(all.first(FIRST_WRITE_BYTES)));
+        EXPECT_TRUE(s.write(all.subspan(FIRST_WRITE_BYTES)));
         EXPECT_TRUE(s.finish());
         EXPECT_EQ(s.bytes_compared(), data.size());
     }
@@ -1557,7 +1629,7 @@ TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     }
     {
         auto changed = data;
-        changed[123'456] ^= 1U;
+        changed[MISMATCH_BYTE_INDEX] ^= 1U;
         ComparingByteSink s(file);
         EXPECT_FALSE(s.write(changed));
         EXPECT_TRUE(s.mismatch());
@@ -1706,16 +1778,20 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
     const auto dir = make_temp_subdir("archp_source_audit");
     const auto good = dir / "good.lsrec";
     {
+        constexpr double AUDIT_CHANNEL_RATE_HZ = 100'000.0;
+        constexpr int AUDIT_BLOCKS = 20;
+        constexpr int AUDIT_SAMPLES_PER_CHANNEL = 500;
         recording::CaptureWriter w;
-        ASSERT_TRUE(w.open(good, 400'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16, 100'000.0));
+        ASSERT_TRUE(w.open(good, 400'000.0, CONTIGUOUS_FOUR_CHANNEL_MASK,
+                           recording::SampleStorageFormat::RawAdc12_Int16, AUDIT_CHANNEL_RATE_HZ));
         w.enable_completion_trailer(true);
-        for (uint64_t seq = 0; seq < 20; ++seq) {
+        for (uint64_t seq = 0; seq < AUDIT_BLOCKS; ++seq) {
             core::SampleBatch b{};
             b.sequence_id = seq;
-            b.sample_rate_hz = 100'000.0;
+            b.sample_rate_hz = AUDIT_CHANNEL_RATE_HZ;
             for (size_t c = 0; c < 4; ++c) {
-                b.raw_channels[c].assign(500,
-                                         static_cast<uint16_t>(1000 + seq + c));
+                b.raw_channels[c].assign(AUDIT_SAMPLES_PER_CHANNEL,
+                                        static_cast<uint16_t>(1000 + seq + c));
             }
             ASSERT_TRUE(w.write_batch(b));
         }

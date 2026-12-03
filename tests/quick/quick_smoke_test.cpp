@@ -50,7 +50,8 @@ using namespace hantek;
 static bool settle(QQuickWindow* window) {
     QSignalSpy swapped(window, &QQuickWindow::frameSwapped);
     window->update();
-    return swapped.wait(2000);
+    constexpr int FRAME_SWAP_TIMEOUT_MS = 2000;
+    return swapped.wait(FRAME_SWAP_TIMEOUT_MS);
 }
 
 // window->size() changes as soon as resize() is called, but the scene (and every
@@ -69,7 +70,8 @@ static bool resize_scene(QQuickWindow* window, QSize size) {
 // whatever size the platform granted.
 static bool resize_scene_up_to(QQuickWindow* window, QSize size) {
     window->resize(size);
-    (void)QTest::qWaitFor([&] { return window->size() == size; }, 1000);
+    constexpr int REQUESTED_WINDOW_SIZE_WAIT_MS = 1000;
+    (void)QTest::qWaitFor([&] { return window->size() == size; }, REQUESTED_WINDOW_SIZE_WAIT_MS);
     return QTest::qWaitFor([&] {
         return window->contentItem()->size() == QSizeF(window->size());
     }) && settle(window);
@@ -81,6 +83,13 @@ static int smoke_failure(int line) {
 }
 
 static int run_quick_smoke(int argc, char* argv[]) {
+    constexpr QSize TOUCH_KIOSK_VIEWPORT{800, 480};
+    constexpr QSize COMPACT_VIEWPORT{1024, 600};
+    constexpr auto EVENT_PUMP_INTERVAL = std::chrono::milliseconds{25};
+    constexpr int SMOKE_FONT_POINTS = 9;
+    constexpr int MIN_TOUCH_TARGET_PX = 44;
+    constexpr int TOUCH_PRESS_TIMEOUT_MS = 500;
+
     std::cout << "=== Hantek 1008C - Qt Quick Scene Graph Visual Smoke Test ===\n" << std::flush;
 
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
@@ -93,10 +102,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) {
         QFontDatabase::addApplicationFont("C:/Windows/Fonts/segoeui.ttf");
-        app.setFont(QFont("Segoe UI", 9));
+        app.setFont(QFont("Segoe UI", SMOKE_FONT_POINTS));
     } else if (std::filesystem::exists("C:/Windows/Fonts/arial.ttf")) {
         QFontDatabase::addApplicationFont("C:/Windows/Fonts/arial.ttf");
-        app.setFont(QFont("Arial", 9));
+        app.setFont(QFont("Arial", SMOKE_FONT_POINTS));
     }
 
     qmlRegisterType<qml::WaveformSceneGraphItem>("HantekQml", 1, 0, "WaveformSceneGraphItem");
@@ -139,17 +148,21 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     const auto args = app.arguments();
     if (args.contains("--compact-workflow")) {
-        window->resize(1024, 600);
+        window->resize(COMPACT_VIEWPORT);
         if (!settle(window)) {
             return smoke_failure(__LINE__);
         }
     }
     if (args.contains("--exercise-start-local-service")) {
+        constexpr int SERVICE_UNAVAILABLE_TIMEOUT_MS = 5000;
+        constexpr int SERVICE_STARTUP_TIMEOUT_MS = 12000;
         scope_ctrl.set_mode(2);
         auto* button = window->findChild<QQuickItem*>("startLocalServiceButton");
-        if (!button || !QTest::qWaitFor([&] { return !scope_ctrl.service_error().isEmpty(); }, 5000) ||
+        if (!button || !QTest::qWaitFor(
+                           [&] { return !scope_ctrl.service_error().isEmpty(); },
+                           SERVICE_UNAVAILABLE_TIMEOUT_MS) ||
             !button->isVisible() || !QMetaObject::invokeMethod(button, "clicked") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.service_ready(); }, 12000)) {
+            !QTest::qWaitFor([&] { return scope_ctrl.service_ready(); }, SERVICE_STARTUP_TIMEOUT_MS)) {
             std::cerr << scope_ctrl.service_status().toStdString() << '\n';
             return smoke_failure(__LINE__);
         }
@@ -157,6 +170,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     const auto maintenanceArg = args.indexOf("--exercise-capture-maintenance");
     if (maintenanceArg >= 0) {
+        constexpr int MAINTENANCE_STEP_TIMEOUT_MS = 5000;
         if (maintenanceArg + 3 >= args.size()) {
             return smoke_failure(__LINE__);
         }
@@ -174,31 +188,34 @@ static int run_quick_smoke(int argc, char* argv[]) {
                    QMetaObject::invokeMethod(button, "clicked");
         };
         if (!activate("inspectCaptureButton") ||
-            !QTest::qWaitFor([&] { return !maintenance.busy(); }, 5000) ||
+            !QTest::qWaitFor([&] { return !maintenance.busy(); }, MAINTENANCE_STEP_TIMEOUT_MS) ||
             !maintenance.message().contains("Blocos validados:") ||
             !activate(args.contains("--rebuild-session")
                           ? "prepareSessionButton"
                           : "prepareCopyButton") ||
-            !QTest::qWaitFor([&] { return maintenance.canSave(); }, 5000)) {
+            !QTest::qWaitFor([&] { return maintenance.canSave(); }, MAINTENANCE_STEP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         maintenance.save(destination);
         if (!QTest::qWaitFor(
-                [&] { return maintenance.savedFile() == destination; }, 5000) ||
+                [&] { return maintenance.savedFile() == destination; }, MAINTENANCE_STEP_TIMEOUT_MS) ||
             !activate("openRecoveredCaptureButton") ||
             !QTest::qWaitFor(
                 [&] {
                     return scope_ctrl.replay().position_text() == "Bloco 0";
                 },
-                5000) ||
+                MAINTENANCE_STEP_TIMEOUT_MS) ||
             !scope_ctrl.replay().exportCsv(csv.toString(), "sample") ||
             !QTest::qWaitFor([&] { return QFile::exists(csv.toLocalFile()); },
-                             5000)) {
+                             MAINTENANCE_STEP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-generator-readback")) {
+        constexpr int READBACK_STEP_TIMEOUT_MS = 5000;
+        constexpr int READBACK_PATTERN_POSITIONS = 1440;
+        constexpr int READBACK_DIGITAL_TRACKS = 8;
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("generatorDialog");
         if (!dialog || !QMetaObject::invokeMethod(dialog, "open")) {
@@ -212,21 +229,21 @@ static int run_quick_smoke(int argc, char* argv[]) {
                     return scope_ctrl.service_ready() &&
                            read->property("enabled").toBool();
                 },
-                5000) ||
+                READBACK_STEP_TIMEOUT_MS) ||
             !QMetaObject::invokeMethod(read, "clicked") ||
             !QTest::qWaitFor(
                 [&] {
                     return !scope_ctrl.generator_output().request_pending() &&
                            scope_ctrl.generator_output().state_origin() ==
                                "device_reported" &&
-                           gen_ctrl.pattern().point_count() == 1440;
+                           gen_ctrl.pattern().point_count() == READBACK_PATTERN_POSITIONS;
                 },
-                5000)) {
+                READBACK_STEP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
-        for (size_t i = 0; i < 1440; ++i) {
+        for (size_t i = 0; i < READBACK_PATTERN_POSITIONS; ++i) {
             const auto expected = (73 * i + 19 * (i / 256)) & 255;
-            for (size_t bit = 0; bit < 8; ++bit) {
+            for (size_t bit = 0; bit < READBACK_DIGITAL_TRACKS; ++bit) {
                 if (gen_ctrl.pattern().get_bit(i, bit) !=
                     ((expected >> bit) & 1U)) {
                     return smoke_failure(__LINE__);
@@ -237,6 +254,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     const auto recoveredReplay = args.indexOf("--exercise-recovered-replay");
     if (recoveredReplay >= 0) {
+        constexpr int REPLAY_STEP_TIMEOUT_MS = 5000;
+        constexpr int TERMINAL_REPLAY_BLOCK_SAMPLES = 4000;
         if (recoveredReplay + 1 >= args.size()) {
             return smoke_failure(__LINE__);
         }
@@ -251,7 +270,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 [&] {
                     return scope_ctrl.replay().position_text() == "Bloco 0";
                 },
-                5000)) {
+                REPLAY_STEP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         scope_ctrl.single();
@@ -260,25 +279,27 @@ static int run_quick_smoke(int argc, char* argv[]) {
                     return scope_ctrl.replay().position_text().startsWith(
                         "Bloco 1");
                 },
-                5000)) {
+                REPLAY_STEP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         const auto last = scope_ctrl.get_channel_data_copy(0);
         scope_ctrl.single();
-        if (last.size() != 4000 ||
+        if (last.size() != TERMINAL_REPLAY_BLOCK_SAMPLES ||
             !QTest::qWaitFor(
                 [&] {
                     return status->isVisible() &&
                            status->property("text").toString().contains(
                                "Lacuna no fim da sessão");
                 },
-                5000) ||
+                REPLAY_STEP_TIMEOUT_MS) ||
             scope_ctrl.get_channel_data_copy(0) != last) {
             return smoke_failure(__LINE__);
         }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-preview")) {
+        constexpr int PREVIEW_SETUP_TIMEOUT_MS = 5000;
+        constexpr int PREVIEW_TRANSITION_TIMEOUT_MS = 8000;
         scope_ctrl.set_mode(2);
         auto* preview = window->findChild<QQuickItem*>("previewButton");
         auto* run = window->findChild<QQuickItem*>("runButton");
@@ -294,7 +315,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                            preview->x() > 0 &&
                            run->property("text").toString() == "Gravar";
                 },
-                5000)) {
+                PREVIEW_SETUP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
@@ -306,7 +327,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                            scope_ctrl.service_status() == "acquiring" &&
                            !scope_ctrl.get_channel_data_copy(0).empty();
                 },
-                8000)) {
+                PREVIEW_TRANSITION_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         if (scope_ctrl.is_recording() ||
@@ -322,12 +343,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 [&] {
                     return !scope_ctrl.is_running() && preview->isVisible();
                 },
-                8000)) {
+                PREVIEW_TRANSITION_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-single")) {
+        constexpr int SINGLE_SETUP_TIMEOUT_MS = 5000;
+        constexpr int SINGLE_COMPLETION_TIMEOUT_MS = 8000;
         scope_ctrl.set_mode(2);
         auto* single = window->findChild<QQuickItem*>("singleButton");
         if (!single ||
@@ -338,7 +361,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                            !scope_ctrl.service_settings().isEmpty() &&
                            single->isVisible() && single->isEnabled();
                 },
-                5000)) {
+                SINGLE_SETUP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         bool armed = false;
@@ -352,7 +375,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                            scope_ctrl.acquisition_state() == "completed" &&
                            !scope_ctrl.get_channel_data_copy(0).empty();
                 },
-                8000)) {
+                SINGLE_COMPLETION_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         const auto report = args.indexOf("--save-live-reference-report");
@@ -383,6 +406,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-recording")) {
+        constexpr int RECORDING_SETUP_TIMEOUT_MS = 5000;
+        constexpr int RECORDING_TRANSITION_TIMEOUT_MS = 8000;
+        constexpr int RECORDING_FLUSH_INTERVAL_MS = 175;
         const bool retryWriteFailure = args.contains("--retry-recording-write-failure");
         const auto directoryArg = args.indexOf("--recording-directory");
         if (directoryArg >= 0 && directoryArg + 1 >= args.size()) {
@@ -397,7 +423,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                     return scope_ctrl.service_ready() &&
                            scope_ctrl.service_channel_mask() == 3;
                 },
-                5000) ||
+                RECORDING_SETUP_TIMEOUT_MS) ||
             !QMetaObject::invokeMethod(dialog, "open")) {
             return smoke_failure(__LINE__);
         }
@@ -412,16 +438,16 @@ static int run_quick_smoke(int argc, char* argv[]) {
             !seconds->setProperty("value", retryWriteFailure ? 0 : 1) ||
             (retryWriteFailure &&
              (!segment || !segment->setProperty("value", 0))) ||
-            !flush || !flush->setProperty("value", 175) ||
+            !flush || !flush->setProperty("value", RECORDING_FLUSH_INTERVAL_MS) ||
             !dialog->setProperty("selectedMask", 1) ||
             !QMetaObject::invokeMethod(dialog, "accept")) {
             return smoke_failure(__LINE__);
         }
-        if (scope_ctrl.recording().property("flushMs").toInt() != 175) {
+        if (scope_ctrl.recording().property("flushMs").toInt() != RECORDING_FLUSH_INTERVAL_MS) {
             return smoke_failure(__LINE__);
         }
         if (!QTest::qWaitFor(
-                [&] { return scope_ctrl.service_channel_mask() == 1; }, 5000)) {
+                [&] { return scope_ctrl.service_channel_mask() == 1; }, RECORDING_SETUP_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         const auto click_run = [&] {
@@ -445,7 +471,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                                scope_ctrl.service_status().contains(
                                    "Espaco livre abaixo da reserva");
                     },
-                    8000)) {
+                    RECORDING_TRANSITION_TIMEOUT_MS)) {
                 return smoke_failure(__LINE__);
             }
             if (!QMetaObject::invokeMethod(dialog, "open") ||
@@ -463,7 +489,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                                scope_ctrl.service_status().contains(
                                    "I/O error");
                     },
-                    8000)) {
+                    RECORDING_TRANSITION_TIMEOUT_MS)) {
                 return smoke_failure(__LINE__);
             }
             if (!retryWriteFailure) {
@@ -490,7 +516,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                            read_manifest().value("segments").toArray().size() >=
                                2;
                 },
-                8000)) {
+                RECORDING_TRANSITION_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         click_run();
@@ -499,7 +525,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                     return scope_ctrl.service_status() == "finished" &&
                            read_manifest().value("final").toBool();
                 },
-                8000)) {
+                RECORDING_TRANSITION_TIMEOUT_MS)) {
             return smoke_failure(__LINE__);
         }
         if (directoryArg >= 0) {
@@ -515,7 +541,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                         return scope_ctrl.replay().position_text().startsWith(
                             "Bloco ");
                     },
-                    5000)) {
+                    RECORDING_SETUP_TIMEOUT_MS)) {
                 return smoke_failure(__LINE__);
             }
         }
@@ -526,6 +552,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (replayBench + 1 >= args.size()) {
             return smoke_failure(__LINE__);
         }
+        constexpr int FIRST_REPLAY_BLOCK_TIMEOUT_MS = 30000;
+        constexpr int REPLAY_SEEK_TIMEOUT_MS = 5000;
+        constexpr int RANDOM_SEEK_SEED = 42;
+        constexpr int RANDOM_SEEK_ATTEMPTS = 128;
         using Clock = std::chrono::steady_clock;
         const auto measure_block = [&](int block, int timeout_ms, auto request) -> std::optional<double> {
             QEventLoop loop;
@@ -553,7 +583,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
             }
             return std::chrono::duration<double, std::milli>(*delivered - start).count();
         };
-        const auto opened = measure_block(1, 30000, [&] {
+        const auto opened = measure_block(1, FIRST_REPLAY_BLOCK_TIMEOUT_MS, [&] {
             return scope_ctrl.replay().loadManifest(args[replayBench + 1]);
         });
         if (!opened) {
@@ -565,15 +595,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
             scope_ctrl.replay().overview_bins().isEmpty()) {
             return smoke_failure(__LINE__);
         }
-        std::mt19937 random(42);
+        std::mt19937 random(RANDOM_SEEK_SEED);
         const auto count = scope_ctrl.replay().block_count();
         std::vector<double> timings;
-        for (int i = 0; i < 128; ++i) {
+        for (int i = 0; i < RANDOM_SEEK_ATTEMPTS; ++i) {
             const int block = 1 + random() % count;
             if (block == scope_ctrl.replay().block_number()) {
                 continue;
             }
-            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.replay().seekBlock(block); });
+            const auto elapsed = measure_block(block, REPLAY_SEEK_TIMEOUT_MS, [&] {
+                return scope_ctrl.replay().seekBlock(block);
+            });
             if (!elapsed) {
                 return smoke_failure(__LINE__);
             }
@@ -594,12 +626,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 return smoke_failure(__LINE__);
             }
             if (scope_ctrl.replay().block_number() == block &&
-                !measure_block(block - 1, 5000, [&] {
+                !measure_block(block - 1, REPLAY_SEEK_TIMEOUT_MS, [&] {
                     return scope_ctrl.replay().seekBlock(block - 1);
                 })) {
                 return smoke_failure(__LINE__);
             }
-            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.replay().seekBlock(block); });
+            const auto elapsed = measure_block(block, REPLAY_SEEK_TIMEOUT_MS, [&] {
+                return scope_ctrl.replay().seekBlock(block);
+            });
             auto* next = window->findChild<QQuickItem*>("gapNeighborButton");
             if (!elapsed || !next || !QTest::qWaitFor([&] {
                     return next->isVisible() && next->isEnabled();
@@ -621,6 +655,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         const auto exportArg = args.indexOf("--benchmark-replay-export");
         if (exportArg >= 0) {
             const bool displayed = args.contains("--benchmark-replay-displayed-block");
+            constexpr int EXPORT_PROGRESS_TIMEOUT_MS = 30000;
+            constexpr int EXPORT_COMPLETION_TIMEOUT_MS = 120000;
             QEventLoop completion;
             QTimer timeout;
             timeout.setSingleShot(true);
@@ -647,13 +683,13 @@ static int run_quick_smoke(int argc, char* argv[]) {
                             return status.startsWith("Escrevendo CSV (") &&
                                    status != "Escrevendo CSV (0%)";
                         },
-                        30000)) {
+                        EXPORT_PROGRESS_TIMEOUT_MS)) {
                     return smoke_failure(__LINE__);
                 }
                 scope_ctrl.replay().cancelExport();
             }
             if (scope_ctrl.replay().export_busy()) {
-                timeout.start(120000);
+                timeout.start(EXPORT_COMPLETION_TIMEOUT_MS);
                 completion.exec();
             }
             if (scope_ctrl.replay().export_busy() ||
@@ -671,12 +707,13 @@ static int run_quick_smoke(int argc, char* argv[]) {
     // Bench mode attaches to an already running recorder on LIBRESCOPE_ENDPOINT.
     if (app.arguments().contains("--observe-service")) {
         const auto started = std::chrono::steady_clock::now();
+        constexpr auto SERVICE_PREVIEW_POLL_INTERVAL = std::chrono::milliseconds{10};
         scope_ctrl.set_mode(2);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
         while (std::chrono::steady_clock::now() < deadline) {
             app.processEvents();
             const int mask = scope_ctrl.service_channel_mask();
-            if (mask == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); continue; }
+            if (mask == 0) { std::this_thread::sleep_for(SERVICE_PREVIEW_POLL_INTERVAL); continue; }
             const int channel = std::countr_zero(static_cast<unsigned>(mask));
             const auto samples = scope_ctrl.get_channel_data_copy(channel);
             if (scope_ctrl.service_status() == "recording" && !samples.empty()) {
@@ -723,7 +760,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                           << " ms; to verified frame grab: " << Milliseconds(frame_ready - started).count() << " ms\n";
                 return window->close() ? 0 : 1;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(SERVICE_PREVIEW_POLL_INTERVAL);
         }
         std::cerr << "No recording preview: " << scope_ctrl.service_status().toStdString() << "\n";
         return smoke_failure(__LINE__);
@@ -746,11 +783,19 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     const auto framesBench = args.indexOf("--benchmark-frames");
     if (framesBench >= 0) {
-        int benchmarkSeconds = 5;
+        constexpr int DEFAULT_FRAME_BENCHMARK_SECONDS = 5;
+        constexpr int MAX_FRAME_BENCHMARK_SECONDS = 120;
+        constexpr int FRAME_BENCHMARK_WARMUP_MS = 1000;
+        constexpr int FRAME_RESERVE_PER_SECOND = 120;
+        constexpr int MILLISECONDS_PER_SECOND = 1000;
+        constexpr double P50 = 0.5;
+        constexpr double P95 = 0.95;
+        constexpr double P99 = 0.99;
+        int benchmarkSeconds = DEFAULT_FRAME_BENCHMARK_SECONDS;
         if (const auto duration = args.indexOf("--benchmark-seconds"); duration >= 0) {
             bool valid = false;
             benchmarkSeconds = args.value(duration + 1).toInt(&valid);
-            if (!valid || benchmarkSeconds < 1 || benchmarkSeconds > 120) {
+            if (!valid || benchmarkSeconds < 1 || benchmarkSeconds > MAX_FRAME_BENCHMARK_SECONDS) {
                 return smoke_failure(__LINE__);
             }
         }
@@ -767,11 +812,11 @@ static int run_quick_smoke(int argc, char* argv[]) {
             std::mutex mutex;
             std::vector<Clock::time_point> swaps;
         };
-        QSize benchmarkSize(800, 480);
+        QSize benchmarkSize = TOUCH_KIOSK_VIEWPORT;
         if (const auto sizeArg = args.indexOf("--benchmark-size"); sizeArg >= 0) {
             const auto size = args.value(sizeArg + 1);
             if (size == "1024x600") {
-                benchmarkSize = QSize(1024, 600);
+                benchmarkSize = COMPACT_VIEWPORT;
             } else if (size != "800x480") {
                 return smoke_failure(__LINE__);
             }
@@ -817,20 +862,20 @@ static int run_quick_smoke(int argc, char* argv[]) {
             })) {
             return smoke_failure(__LINE__);
         }
-        QTest::qWait(1000);
+        QTest::qWait(FRAME_BENCHMARK_WARMUP_MS);
         if (analysis) {
             std::cout << "FFT input samples: " << fftPoints
                       << ", MATH samples: "
                       << scope_ctrl.math().samples_copy().size() << '\n';
         }
         const auto times = std::make_shared<FrameTimes>();
-        times->swaps.reserve(static_cast<size_t>(benchmarkSeconds) * 120);
+        times->swaps.reserve(static_cast<size_t>(benchmarkSeconds) * FRAME_RESERVE_PER_SECOND);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
             const auto swap = Clock::now();
             std::scoped_lock lock(times->mutex);
             times->swaps.push_back(swap);
         }, Qt::DirectConnection);
-        QTest::qWait(benchmarkSeconds * 1000);
+        QTest::qWait(benchmarkSeconds * MILLISECONDS_PER_SECOND);
         QObject::disconnect(connection);
         std::vector<Clock::time_point> swaps;
         {
@@ -852,12 +897,15 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return intervals[static_cast<size_t>(std::ceil(intervals.size() * rank)) - 1];
         };
         std::cout << "Frame swaps: " << swaps.size() << ", FPS: " << intervals.size() / seconds
-                  << ", interval P50/P95/P99 (ms): " << percentile(0.5) << " / " << percentile(0.95)
-                  << " / " << percentile(0.99) << ", window: " << window->width() << "x" << window->height()
+                  << ", interval P50/P95/P99 (ms): " << percentile(P50) << " / " << percentile(P95)
+                  << " / " << percentile(P99) << ", window: " << window->width() << "x" << window->height()
                   << ", source: " << (service ? "recording service" : "local simulator")
                   << ", FFT and MATH: " << (analysis ? "on" : "off")
                   << ", channels: " << channelCount << '\n';
         if (args.contains("--benchmark-touch")) {
+            constexpr int BENCHMARK_TAP_COUNT = 12;
+            constexpr int BENCHMARK_TAP_INTERVAL_MS = 400;
+            constexpr int PANEL_LAYOUT_TIMEOUT_MS = 1000;
             auto* toggle = window->findChild<QQuickItem*>("channelPanelToggle");
             auto* waveform = window->findChild<QQuickItem*>("waveformItem");
             if (!toggle || !waveform) {
@@ -865,8 +913,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
             }
             auto* touch = QTest::createTouchDevice();
             std::vector<double> latency;
-            for (int tap = 0; tap < 12; ++tap) {
-                QTest::qWait(400);
+            for (int tap = 0; tap < BENCHMARK_TAP_COUNT; ++tap) {
+                QTest::qWait(BENCHMARK_TAP_INTERVAL_MS);
                 if (!toggle->isVisible()) {
                     return smoke_failure(__LINE__);
                 }
@@ -876,7 +924,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 QTest::touchEvent(window, touch).press(0, position, window);
                 if (!QTest::qWaitFor(
                         [&] { return toggle->property("pressed").toBool(); },
-                        500)) {
+                        TOUCH_PRESS_TIMEOUT_MS)) {
                     return smoke_failure(__LINE__);
                 }
                 const auto started = Clock::now();
@@ -889,7 +937,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                                         ? waveform->width() < oldWidth
                                         : waveform->width() > oldWidth);
                         },
-                        1000)) {
+                        PANEL_LAYOUT_TIMEOUT_MS)) {
                     return smoke_failure(__LINE__);
                 }
                 latency.push_back(std::chrono::duration<double, std::milli>(Clock::now() - started).count());
@@ -897,7 +945,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
             std::ranges::sort(latency);
             std::cout << "Touch release to waveform layout, samples: " << latency.size()
                       << ", P50/P95 (ms): " << latency[(latency.size() - 1) / 2]
-                      << " / " << latency[static_cast<size_t>(std::ceil(latency.size() * 0.95)) - 1] << '\n';
+                      << " / " << latency[static_cast<size_t>(std::ceil(latency.size() * P95)) - 1] << '\n';
         }
         if (!service) {
             scope_ctrl.stop();
@@ -1052,7 +1100,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (diagDialog) {
         QMetaObject::invokeMethod(diagDialog, "open");
         for (int i = 0; i < 12; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabDiag = window->grabWindow();
@@ -1075,14 +1123,19 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     {
+        constexpr int FULL_PATTERN_POSITIONS = 1440;
+        constexpr int LAST_PATTERN_POSITION = FULL_PATTERN_POSITIONS - 1;
+        constexpr int LAST_DIGITAL_TRACK = 7;
+        constexpr double INITIAL_PATTERN_STEP_US = 25.0;
+        constexpr double EDITED_PATTERN_STEP_US = 50.0;
         QTemporaryDir files;
         if (!files.isValid()) {
             return smoke_failure(__LINE__);
         }
         const auto fixture = files.filePath("pattern input.squ");
         const auto saved = files.filePath("pattern output.squ");
-        generator::DigitalPatternModel pattern(1440, 25.0);
-        if (!pattern.set_bit(1439, 7, true) ||
+        generator::DigitalPatternModel pattern(FULL_PATTERN_POSITIONS, INITIAL_PATTERN_STEP_US);
+        if (!pattern.set_bit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK, true) ||
             !pattern.save_squ_file(QFileInfo(fixture).filesystemFilePath())) {
             return smoke_failure(__LINE__);
         }
@@ -1091,9 +1144,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (!QMetaObject::invokeMethod(
                 genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
                 Q_ARG(QVariant, QUrl::fromLocalFile(fixture).toString())) ||
-            !result.toBool() || gen_ctrl.pattern().point_count() != 1440 ||
-            !gen_ctrl.pattern().get_bit(1439, 7) ||
-            gen_ctrl.pattern().step_us() != 25.0) {
+            !result.toBool() || gen_ctrl.pattern().point_count() != FULL_PATTERN_POSITIONS ||
+            !gen_ctrl.pattern().get_bit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK) ||
+            gen_ctrl.pattern().step_us() != INITIAL_PATTERN_STEP_US) {
             return smoke_failure(__LINE__);
         }
         if (!QMetaObject::invokeMethod(
@@ -1101,11 +1154,11 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 Q_ARG(QVariant, files.filePath("missing.squ"))) ||
             result.toBool() ||
             genDialog->property("fileError").toString().isEmpty() ||
-            !gen_ctrl.pattern().get_bit(1439, 7)) {
+            !gen_ctrl.pattern().get_bit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK)) {
             return smoke_failure(__LINE__);
         }
         const auto originalSize = window->size();
-        if (!resize_scene(window, QSize(800, 480))) {
+        if (!resize_scene(window, TOUCH_KIOSK_VIEWPORT)) {
             return smoke_failure(__LINE__);
         }
         QMetaObject::invokeMethod(genDialog, "open");
@@ -1137,11 +1190,11 @@ static int run_quick_smoke(int argc, char* argv[]) {
             QTest::qWait(35);
         };
         first->setProperty("value", 1436);
-        last->setProperty("value", 1439);
+        last->setProperty("value", LAST_PATTERN_POSITION);
         tap(high);
         const auto& edited = gen_ctrl.pattern();
         if (edited.get_bit(1434, 0) || !edited.get_bit(1435, 0) ||
-            !edited.get_bit(1438, 0) || edited.get_bit(1439, 0)) {
+            !edited.get_bit(1438, 0) || edited.get_bit(LAST_PATTERN_POSITION, 0)) {
             return smoke_failure(__LINE__);
         }
         first->setProperty("value", 1437);
@@ -1149,7 +1202,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         tap(low);
         if (!edited.get_bit(1435, 0) || edited.get_bit(1436, 0) ||
             edited.get_bit(1437, 0) || !edited.get_bit(1438, 0) ||
-            !edited.get_bit(1439, 7) || gen_ctrl.setRange(1439, 1440, 0, true)) {
+            !edited.get_bit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK) ||
+            gen_ctrl.setRange(LAST_PATTERN_POSITION, FULL_PATTERN_POSITIONS, 0, true)) {
             return smoke_failure(__LINE__);
         }
         QMetaObject::invokeMethod(genDialog, "close");
@@ -1159,7 +1213,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (!QMetaObject::invokeMethod(genDialog, "applyStep",
                                        Q_RETURN_ARG(QVariant, result),
                                        Q_ARG(QVariant, QString("50"))) ||
-            !result.toBool() || gen_ctrl.pattern().step_us() != 50.0) {
+            !result.toBool() || gen_ctrl.pattern().step_us() != EDITED_PATTERN_STEP_US) {
             return smoke_failure(__LINE__);
         }
         if (!QMetaObject::invokeMethod(
@@ -1170,9 +1224,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
         }
         const auto reloaded = generator::DigitalPatternModel::load_squ_file(
             QFileInfo(saved).filesystemFilePath());
-        if (!reloaded || reloaded->step_us() != 50.0 ||
+        if (!reloaded || reloaded->step_us() != EDITED_PATTERN_STEP_US ||
             !reloaded->get_bit(1435, 0) || reloaded->get_bit(1436, 0) ||
-            !reloaded->get_bit(1438, 0) || !reloaded->get_bit(1439, 7)) {
+            !reloaded->get_bit(1438, 0) ||
+            !reloaded->get_bit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK)) {
             return smoke_failure(__LINE__);
         }
 
@@ -1208,8 +1263,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
             !QMetaObject::invokeMethod(stopGenerator, "clicked") || scope_ctrl.generator_output().running()) {
             return smoke_failure(__LINE__);
         }
-        if (!gen_ctrl.setBit(1439, 7, false) ||
-            !QMetaObject::invokeMethod(read, "clicked") || !gen_ctrl.pattern().get_bit(1439, 7)) {
+        if (!gen_ctrl.setBit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK, false) ||
+            !QMetaObject::invokeMethod(read, "clicked") ||
+            !gen_ctrl.pattern().get_bit(LAST_PATTERN_POSITION, LAST_DIGITAL_TRACK)) {
             return smoke_failure(__LINE__);
         }
         panel->setProperty("checked", false);
@@ -1222,7 +1278,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         gen_ctrl.set_cursor2_percent(0.75);
         QMetaObject::invokeMethod(genDialog, "open");
         for (int i = 0; i < 15; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabGen = window->grabWindow();
@@ -1245,7 +1301,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (funcDialog) {
         QMetaObject::invokeMethod(funcDialog, "open");
         for (int i = 0; i < 10; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabFunc = window->grabWindow();
@@ -1322,7 +1378,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (analysisDialog) {
         QMetaObject::invokeMethod(analysisDialog, "open");
         for (int i = 0; i < 10; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabAnalysis = window->grabWindow();
@@ -1345,7 +1401,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.math().set_channel_a(0);
     scope_ctrl.math().set_channel_b(1);
     for (int i = 0; i < 10; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
     }
     QImage grabMathRef = window->grabWindow();
@@ -1358,7 +1414,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.xy().set_channel_x(0);
     scope_ctrl.xy().set_channel_y(1);
     for (int i = 0; i < 10; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
     }
     QImage grabXy = window->grabWindow();
@@ -1379,7 +1435,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (sessionDialog) {
         QMetaObject::invokeMethod(sessionDialog, "open");
         for (int i = 0; i < 10; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabSession = window->grabWindow();
@@ -1489,7 +1545,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (reportDialog) {
         QMetaObject::invokeMethod(reportDialog, "open");
         for (int i = 0; i < 10; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabReport = window->grabWindow();
@@ -1593,7 +1649,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (prefDialog) {
         QMetaObject::invokeMethod(prefDialog, "open");
         for (int i = 0; i < 10; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
             app.processEvents();
         }
         QImage grabPref = window->grabWindow();
@@ -1628,7 +1684,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     std::cout << "[RUN ] Dynamic Theme Switching & Palette Contrast (Light & High Contrast) ... " << std::flush;
     scope_ctrl.preferences().set_theme("light");
     for (int i = 0; i < 12; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
     }
     QImage grabLight = window->grabWindow();
@@ -1638,7 +1694,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     scope_ctrl.preferences().set_theme("high_contrast");
     for (int i = 0; i < 12; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
     }
     QImage grabHc = window->grabWindow();
@@ -1657,7 +1713,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.preferences().set_grid_style("crosshairs");
     scope_ctrl.preferences().set_grid_intensity(0.85);
     for (int i = 0; i < 10; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
     }
     QImage grabCrosshairs = window->grabWindow();
@@ -1692,7 +1748,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     scope_ctrl.preferences().set_language("en-US");
     for (int i = 0; i < 10; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::this_thread::sleep_for(EVENT_PUMP_INTERVAL);
         app.processEvents();
     }
     QString enMeas = scope_ctrl.getMeasurement(0, "vpp");
@@ -1711,14 +1767,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     std::cout << "OK (pt-BR: '" << ptMeas.toStdString() << "', en-US: '" << enMeas.toStdString() << "')\n" << std::flush;
 
-    if (!resize_scene(window, QSize(800, 480))) {
+    if (!resize_scene(window, TOUCH_KIOSK_VIEWPORT)) {
         return smoke_failure(__LINE__);
     }
     for (int i = 0; i < 30; ++i) {
         app.processEvents();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         auto* p = window->findChild<QQuickItem*>("channelPanel");
-        if (window->size() == QSize(800, 480) && p && p->height() <= 420) {
+        if (window->size() == TOUCH_KIOSK_VIEWPORT && p && p->height() <= 420) {
             break;
         }
     }
@@ -1732,13 +1788,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     auto* wave = window->findChild<QQuickItem*>("waveformItem");
     auto* panel = window->findChild<QQuickItem*>("channelPanel");
 
-    if (window->size() != QSize(800, 480)) {
+    if (window->size() != TOUCH_KIOSK_VIEWPORT) {
         std::cerr << "FAIL: compact control layout - window size mismatch (expected 800x480, got "
                   << window->width() << "x" << window->height() << ")\n";
         return smoke_failure(__LINE__);
     }
-    if (!zoomIn || !zoomIn->isVisible() || zoomIn->height() < 44) {
-        std::cerr << "FAIL: compact control layout - zoomInButton missing, invisible, or touch height < 44 (h="
+    if (!zoomIn || !zoomIn->isVisible() || zoomIn->height() < MIN_TOUCH_TARGET_PX) {
+        std::cerr << "FAIL: compact control layout - zoomInButton missing, invisible, or touch height < "
+                  << MIN_TOUCH_TARGET_PX << " (h="
                   << (zoomIn ? zoomIn->height() : 0) << ")\n";
         return smoke_failure(__LINE__);
     }
@@ -1807,7 +1864,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.setChannelOffset(0, 0);
     auto* touchscreen = QTest::createTouchDevice();
     auto* kioskToggle = window->findChild<QQuickItem*>("kioskToggleButton");
-    if (!kioskToggle || !kioskToggle->isVisible() || kioskToggle->height() < 44) {
+    if (!kioskToggle || !kioskToggle->isVisible() || kioskToggle->height() < MIN_TOUCH_TARGET_PX) {
         std::cerr << "FAIL: kiosk control unavailable in compact layout\n";
         return smoke_failure(__LINE__);
     }
@@ -1845,7 +1902,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
     const auto beforeZoom = traceImage();
     const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, center, window);
-    const bool zoomPressed = QTest::qWaitFor([&] { return zoomIn->property("pressed").toBool(); }, 500);
+    const bool zoomPressed = QTest::qWaitFor(
+        [&] { return zoomIn->property("pressed").toBool(); }, TOUCH_PRESS_TIMEOUT_MS);
     QTest::touchEvent(window, touchscreen).release(0, center, window);
     if (!zoomPressed || !QTest::qWaitFor([&] { return wave->property("zoom").toDouble() > initialZoom; })) {
         std::cerr << "FAIL: touchscreen zoom button (press delivered=" << zoomPressed << ")\n";
@@ -1904,7 +1962,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     QTest::qWait(150);
     auto* segmentTime = dialog->findChild<QQuickItem*>("recordingSegmentTime");
-    if (!segmentTime || segmentTime->height() < 44 ||
+    if (!segmentTime || segmentTime->height() < MIN_TOUCH_TARGET_PX ||
         segmentTime->property("value").toInt() != 0) {
         return smoke_failure(__LINE__);
     }
@@ -1918,7 +1976,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     auto* configScroll = dialog->findChild<QQuickItem*>("serviceConfigScroll");
     auto* flushInterval = dialog->findChild<QQuickItem*>("recordingFlush");
-    if (!configScroll || !flushInterval || flushInterval->height() < 44) {
+    if (!configScroll || !flushInterval || flushInterval->height() < MIN_TOUCH_TARGET_PX) {
         return smoke_failure(__LINE__);
     }
     const auto flushVisible = [&] {
@@ -1984,14 +2042,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     device->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(device, "activated", Q_ARG(int, 1));
     // Wait for the newly visible USB controls to be laid out before hit testing.
-    if (!QTest::qWaitFor([&] { return raw->width() > 0 && raw->height() >= 44; })) {
+    if (!QTest::qWaitFor([&] { return raw->width() > 0 && raw->height() >= MIN_TOUCH_TARGET_PX; })) {
         std::cerr << "FAIL: USB storage selector did not acquire touch geometry\n";
         return smoke_failure(__LINE__);
     }
     auto* source = dialog->findChild<QQuickItem*>("serviceTriggerSource");
     auto* position = dialog->findChild<QQuickItem*>("servicePreTrigger");
     auto* level = dialog->findChild<QQuickItem*>("serviceTriggerLevel");
-    if (!level || !level->isVisible() || level->height() < 44) {
+    if (!level || !level->isVisible() || level->height() < MIN_TOUCH_TARGET_PX) {
         return smoke_failure(__LINE__);
     }
     level->setProperty("text", "-");
@@ -2302,7 +2360,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.single();
     auto* neighbor = window->findChild<QQuickItem*>("gapNeighborButton");
     if (!neighbor || !QTest::qWaitFor([&] {
-            return neighbor->isVisible() && neighbor->height() >= 44;
+            return neighbor->isVisible() && neighbor->height() >= MIN_TOUCH_TARGET_PX;
         })) {
         return smoke_failure(__LINE__);
     }
@@ -2482,9 +2540,11 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (!QMetaObject::invokeMethod(sessionDialog, "open")) {
         return smoke_failure(__LINE__);
     }
+    constexpr int MIN_SESSION_ACTION_PX = 48;
     for (const auto* name : {"saveSessionButton", "restoreSessionButton", "resetSessionButton"}) {
         auto* action = sessionDialog->findChild<QQuickItem*>(name);
-        if (!action || !action->isVisible() || action->width() < 48 || action->height() < 48 ||
+        if (!action || !action->isVisible() || action->width() < MIN_SESSION_ACTION_PX ||
+            action->height() < MIN_SESSION_ACTION_PX ||
             !QRectF(window->contentItem()->boundingRect()).contains(action->mapRectToScene(action->boundingRect()))) {
             std::cerr << "Session action unavailable at 800x480: " << name << '\n';
             return smoke_failure(__LINE__);
@@ -2627,14 +2687,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Cursors.png)\n" << std::flush;
 
     // Resolução 1024x600 (Raspberry Pi Alvo Prioritário)
-    if (!resize_scene(window, QSize(1024, 600))) {
+    if (!resize_scene(window, COMPACT_VIEWPORT)) {
         return smoke_failure(__LINE__);
     }
     for (int i = 0; i < 8; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
     }
-    if (window->size() != QSize(1024, 600)) {
+    if (window->size() != COMPACT_VIEWPORT) {
         std::cerr << "FAIL: 1024x600 resize failed\n";
         return smoke_failure(__LINE__);
     }
@@ -2648,8 +2708,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (!settle(window)) {
             return false;
         }
-        if (!control || !control->isVisible() || control->width() < 44 ||
-            control->height() < 44) {
+        if (!control || !control->isVisible() || control->width() < MIN_TOUCH_TARGET_PX ||
+            control->height() < MIN_TOUCH_TARGET_PX) {
             return false;
         }
         const auto rect = control->mapRectToScene(control->boundingRect());
@@ -2658,7 +2718,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         }
         const auto position = rect.center().toPoint();
         QTest::touchEvent(window, touchscreen).press(0, position, window);
-        const bool pressed = QTest::qWaitFor([&] { return control->property("pressed").toBool(); }, 500);
+        const bool pressed = QTest::qWaitFor(
+            [&] { return control->property("pressed").toBool(); }, TOUCH_PRESS_TIMEOUT_MS);
         QTest::touchEvent(window, touchscreen).release(0, position, window);
         return pressed;
     };
@@ -2716,7 +2777,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
 
-    if (!resize_scene(window, QSize(800, 480))) {
+    if (!resize_scene(window, TOUCH_KIOSK_VIEWPORT)) {
         return smoke_failure(__LINE__);
     }
     if (!QTest::qWaitFor([&] {
@@ -2831,7 +2892,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         scope_ctrl.replay().seekBlock(3) || !blockSelector ||
         !QTest::qWaitFor([&] {
             return blockSelector->isVisible() &&
-                   blockSelector->height() >= 44 &&
+                   blockSelector->height() >= MIN_TOUCH_TARGET_PX &&
                    blockSelector->property("value").toInt() == 2;
         })) {
         return smoke_failure(__LINE__);
@@ -2969,7 +3030,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     const auto absoluteCsv = gapDir.filePath(QStringLiteral("sessao-host.csv"));
     const auto replayWindowSize = window->size();
-    if (!resize_scene(window, QSize(800, 480))) {
+    if (!resize_scene(window, TOUCH_KIOSK_VIEWPORT)) {
         return smoke_failure(__LINE__);
     }
     auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
@@ -2977,8 +3038,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
     auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
     const auto exportFitsBanner = [&] {
         if (!exportButton || !exportButton->isVisible() ||
-            !exportButton->parentItem() || exportButton->height() < 44 ||
-            exportButton->width() < 44) {
+            !exportButton->parentItem() || exportButton->height() < MIN_TOUCH_TARGET_PX ||
+            exportButton->width() < MIN_TOUCH_TARGET_PX) {
             return false;
         }
         const auto* row = exportButton->parentItem();
@@ -3114,7 +3175,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (!groupedManifest.rename(groupedManifestPath + ".moved")) {
         return smoke_failure(__LINE__);
     }
-    if (!resize_scene(window, QSize(800, 480))) {
+    if (!resize_scene(window, TOUCH_KIOSK_VIEWPORT)) {
         return smoke_failure(__LINE__);
     }
     auto* displayedItem = window->findChild<QQuickItem*>("replayExportDisplayedBlockItem");

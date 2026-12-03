@@ -5,8 +5,9 @@ namespace hantek::presentation {
 namespace api = service::api;
 
 AcquisitionClient::AcquisitionClient(QObject* parent) : QObject(parent) {
+    constexpr int PENDING_TIMEOUT_CHECK_INTERVAL_MS = 250;
     socket_.setReadBufferSize(0);
-    timer_.setInterval(250);
+    timer_.setInterval(PENDING_TIMEOUT_CHECK_INTERVAL_MS);
     connect(&timer_, &QTimer::timeout, this, &AcquisitionClient::check_timeouts);
     connect(&socket_, &QLocalSocket::connected, this, [this] {
         assembler_ = rpc::FrameAssembler{};

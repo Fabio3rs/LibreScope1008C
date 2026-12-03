@@ -1,4 +1,5 @@
 #include "hantek/backends/simulated_device.hpp"
+#include "hantek/protocol/digital_pattern.hpp"
 #include <array>
 #include <numbers>
 #include <random>
@@ -39,7 +40,9 @@ public:
         if (!timer_ || !stop_) {
             return false;
         }
-        using TimerTick = std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>;
+        // SetWaitableTimer takes signed counts of 100 ns intervals.
+        constexpr int WAITABLE_TIMER_TICKS_PER_SECOND = 10'000'000;
+        using TimerTick = std::chrono::duration<LONGLONG, std::ratio<1, WAITABLE_TIMER_TICKS_PER_SECOND>>;
         const auto ticks = std::chrono::ceil<TimerTick>(deadline - std::chrono::steady_clock::now()).count();
         if (ticks <= 0) {
             return true;
@@ -64,14 +67,16 @@ private:
 
 SimulatedDevice::SimulatedDevice() {
     // Inicialização padrão dos canais sintéticos
-    for (size_t i = 0; i < 8; ++i) {
+    constexpr float SYNTHETIC_CHANNEL_FREQUENCY_STEP_HZ = 50.0F;
+    constexpr float SYNTHETIC_CHANNEL_AMPLITUDE_STEP_V = 2.5F;
+    for (size_t i = 0; i < channels_config_.size(); ++i) {
         channels_config_[i].enabled = (i < 2); // Ch0 e Ch1 ativados por padrão
         channels_config_[i].range = core::VoltageRange::Range_20V;
         channels_config_[i].name = "CH" + std::to_string(i + 1);
 
         synthetic_params_[i].waveform = (i % 2 == 0) ? SyntheticWaveform::Sine : SyntheticWaveform::Square;
-        synthetic_params_[i].frequency_hz = 50.0F * static_cast<float>(i + 1);
-        synthetic_params_[i].amplitude_volts = 2.5F * static_cast<float>(i + 1);
+        synthetic_params_[i].frequency_hz = SYNTHETIC_CHANNEL_FREQUENCY_STEP_HZ * static_cast<float>(i + 1);
+        synthetic_params_[i].amplitude_volts = SYNTHETIC_CHANNEL_AMPLITUDE_STEP_V * static_cast<float>(i + 1);
         synthetic_params_[i].offset_volts = 0.0F;
     }
 }
@@ -106,8 +111,6 @@ std::expected<core::DeviceInfo, core::DeviceError> SimulatedDevice::get_device_i
         return std::unexpected(core::DeviceError::InvalidState);
     }
     core::DeviceInfo info{};
-    info.vid = 0x0783;
-    info.pid = 0x5725;
     info.manufacturer = "Hantek (Simulated)";
     info.product = "1008C Virtual DSO";
     info.serial_number = "SIM1008C202611";
@@ -116,7 +119,7 @@ std::expected<core::DeviceInfo, core::DeviceError> SimulatedDevice::get_device_i
 }
 
 std::expected<void, core::DeviceError> SimulatedDevice::configure_channel(uint8_t ch, const core::ChannelConfig& config) {
-    if (ch >= 8) {
+    if (ch >= static_cast<int>(channels_config_.size())) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
     std::scoped_lock lock(config_mutex_);
@@ -138,7 +141,7 @@ void SimulatedDevice::set_enabled_channels(uint8_t mask) {
 }
 
 std::expected<void, core::DeviceError> SimulatedDevice::configure_trigger(const core::TriggerConfig& trigger) {
-    if (trigger.channel >= 8) {
+    if (trigger.channel >= static_cast<int>(channels_config_.size())) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
     std::scoped_lock lock(config_mutex_);
@@ -194,7 +197,7 @@ std::expected<void, core::DeviceError> SimulatedDevice::configure_generator(uint
     if (!connected_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
-    if (period_us == 0 || pattern.empty() || pattern.size() > 1440) {
+    if (period_us == 0 || pattern.empty() || pattern.size() > protocol::DigitalPattern::editor_position_limit) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
     generator_period_us_ = period_us;
@@ -242,7 +245,7 @@ std::expected<void, core::ParseError> SimulatedDevice::load_amr_file(const std::
     synthetic_mode_ = false;
 
     // Habilita canais conforme presentes no arquivo
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < channels_config_.size(); ++i) {
         channels_config_[i].enabled = (i < replay_doc_.channel_count);
     }
 
@@ -250,7 +253,7 @@ std::expected<void, core::ParseError> SimulatedDevice::load_amr_file(const std::
 }
 
 void SimulatedDevice::set_synthetic_channel(uint8_t ch, const SyntheticChannelParams& params) {
-    if (ch >= 8) {
+    if (ch >= static_cast<int>(synthetic_params_.size())) {
         return;
     }
     std::scoped_lock lock(config_mutex_);
@@ -316,8 +319,8 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
     batch.timestamp_seconds = timestamp;
     batch.sample_rate_hz = sample_rate;
 
-    std::array<core::ChannelConfig, 8> local_cfg;
-    std::array<SyntheticChannelParams, 8> local_params;
+    decltype(channels_config_) local_cfg;
+    decltype(synthetic_params_) local_params;
     DataCallback local_callback = nullptr;
 
     {
@@ -331,12 +334,13 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
         return;
     }
 
-    static std::mt19937 rng(1337);
+    constexpr int SYNTHETIC_NOISE_SEED = 1337;
+    static std::mt19937 rng(SYNTHETIC_NOISE_SEED);
     std::normal_distribution<float> noise_dist(0.0F, 1.0F);
 
     const double dt = 1.0 / batch.sample_rate_hz;
 
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < local_cfg.size(); ++ch) {
         if (!local_cfg[ch].enabled) {
             continue;
         }
@@ -370,8 +374,9 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
                     break;
                 }
                 case SyntheticWaveform::Pulse: {
+                    constexpr double PULSE_DUTY_CYCLE = 0.2;
                     double phase = std::fmod(p.frequency_hz * t, 1.0);
-                    val = (phase < 0.2) ? p.amplitude_volts : 0.0F;
+                    val = (phase < PULSE_DUTY_CYCLE) ? p.amplitude_volts : 0.0F;
                     break;
                 }
                 case SyntheticWaveform::Noise:
@@ -414,7 +419,7 @@ size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t
 
         count = std::min(batch_size, static_cast<size_t>(total_points) - replay_cursor_);
         batch.has_discontinuity = seq != 0 && replay_cursor_ == 0;
-        for (size_t ch = 0; ch < std::min<size_t>(num_ch, 8); ++ch) {
+        for (size_t ch = 0; ch < std::min<size_t>(num_ch, batch.channels.size()); ++ch) {
             const auto first = replay_doc_.channels[ch].samples.begin() + replay_cursor_;
             batch.channels[ch].assign(first, first + count);
         }

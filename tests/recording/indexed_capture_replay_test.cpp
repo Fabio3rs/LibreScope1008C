@@ -40,15 +40,21 @@ void safe_remove(const std::filesystem::path& path) {
     std::filesystem::remove(path, ec);
 }
 
-core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_mask = 0xFF) {
+constexpr int DEFAULT_FIXTURE_BATCH_POINTS = 500;
+constexpr unsigned long long FIXTURE_HOST_BATCH_STEP_NS = 10'000'000ULL;
+
+core::SampleBatch make_batch(uint64_t seq, size_t points = DEFAULT_FIXTURE_BATCH_POINTS, uint8_t channel_mask = 0xFF) {
+    constexpr double BATCH_TIMESTAMP_STEP_S = 0.01;
+    constexpr unsigned long long FIRST_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 50'000.0;
     core::SampleBatch b;
     b.sequence_id = seq;
-    b.timestamp_seconds = static_cast<double>(seq) * 0.01;
-    b.host_timestamp_ns = 1'000'000'000ULL + seq * 10'000'000ULL;
-    b.sample_rate_hz = 50'000.0;
+    b.timestamp_seconds = static_cast<double>(seq) * BATCH_TIMESTAMP_STEP_S;
+    b.host_timestamp_ns = FIRST_HOST_TIMESTAMP_NS + seq * FIXTURE_HOST_BATCH_STEP_NS;
+    b.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HardwareClock;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < b.channels.size(); ++ch) {
         if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
@@ -305,12 +311,16 @@ void test_raw_transform_extension() {
 
 void test_window_crosses_multiple_recorded_gaps() {
     constexpr uint64_t start_ns = 9'007'199'254'740'993ULL;
+    constexpr int BLOCK_SAMPLES = 128;
+    constexpr int WINDOW_START_SAMPLE = 126;
+    constexpr int WINDOW_SAMPLES = 260;
+    constexpr int EXPORT_CHUNK_SAMPLES = 258; // The second gap is exactly at the chunk boundary.
     const auto path = IndexedCaptureReplayTest_temp_dir() / "window_multiple_gaps.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50'000, 1)));
     for (uint64_t seq = 0; seq < 4; ++seq) {
-        auto batch = make_batch(seq, 128, 1);
-        batch.host_timestamp_ns = start_ns + seq * 10'000'000ULL;
+        auto batch = make_batch(seq, BLOCK_SAMPLES, 1);
+        batch.host_timestamp_ns = start_ns + seq * FIXTURE_HOST_BATCH_STEP_NS;
         batch.has_discontinuity = seq == 1 || seq == 3;
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
     }
@@ -319,7 +329,7 @@ void test_window_crosses_multiple_recorded_gaps() {
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(path)));
     std::vector<CaptureWindowSpan> spans;
-    const auto data = reader.read_window(126, 260, 0, &spans, 1);
+    const auto data = reader.read_window(WINDOW_START_SAMPLE, WINDOW_SAMPLES, 0, &spans, 1);
     EXPECT_TRUE(static_cast<bool>(data && data->has_discontinuity));
     EXPECT_TRUE(static_cast<bool>(data->sample_rate_hz == 0.0));
     EXPECT_TRUE(static_cast<bool>(data->time_quality == core::TimeQuality::Unknown));
@@ -332,12 +342,12 @@ void test_window_crosses_multiple_recorded_gaps() {
     EXPECT_TRUE(static_cast<bool>(spans[0].sample_rate_hz == 50'000 && spans[3].sample_rate_hz == 50'000));
     EXPECT_TRUE(static_cast<bool>(data->host_timestamp_ns == start_ns + 2'520'000ULL));
     EXPECT_TRUE(static_cast<bool>(spans[3].estimated_host_time_ns(1) == start_ns + 30'020'000ULL));
-    const auto after_gap = reader.read_window(128, 128);
+    const auto after_gap = reader.read_window(BLOCK_SAMPLES, BLOCK_SAMPLES);
     EXPECT_TRUE(static_cast<bool>(after_gap && after_gap->has_discontinuity && after_gap->sample_rate_hz == 50'000));
 
-    const auto display = reader.read_window(126, 260, 260, nullptr, 1);
+    const auto display = reader.read_window(WINDOW_START_SAMPLE, WINDOW_SAMPLES, WINDOW_SAMPLES, nullptr, 1);
     EXPECT_TRUE(static_cast<bool>(display && display->channels[0].size() == 260));
-    for (size_t sample = 0; sample < 260; ++sample) {
+    for (size_t sample = 0; sample < WINDOW_SAMPLES; ++sample) {
         if (sample == 2 || sample == 258) {
             EXPECT_TRUE(static_cast<bool>(std::isfinite(data->channels[0][sample])));
             EXPECT_TRUE(static_cast<bool>(std::isnan(display->channels[0][sample])));
@@ -347,9 +357,9 @@ void test_window_crosses_multiple_recorded_gaps() {
     }
 
     ExportOptions options;
-    options.start_sample = 126;
-    options.sample_count = 260;
-    options.chunk_samples = 258;
+    options.start_sample = WINDOW_START_SAMPLE;
+    options.sample_count = WINDOW_SAMPLES;
+    options.chunk_samples = EXPORT_CHUNK_SAMPLES;
     for (const auto reference : {TimeReference::AbsoluteTimestamp, TimeReference::RelativeSeconds}) {
         const bool absolute = reference == TimeReference::AbsoluteTimestamp;
         const auto csv = IndexedCaptureReplayTest_temp_dir() /
@@ -365,7 +375,7 @@ void test_window_crosses_multiple_recorded_gaps() {
                 continue;
             }
             EXPECT_TRUE(static_cast<bool>(row < 260));
-            const size_t sample = 126 + row;
+            const size_t sample = WINDOW_START_SAMPLE + row;
             const auto expected_ns = absolute
                 ? start_ns + (sample / 128) * 10'000'000ULL + (sample % 128) * 20'000ULL
                 : row * 20'000ULL;
@@ -531,6 +541,7 @@ void test_indexed_terminal_gap_and_trailer() {
 
 // 1. Indexacao de arquivo unico
 void test_indexing_single_file() {
+    constexpr int BLOCK_COUNT = 50;
     const std::filesystem::path file_path = IndexedCaptureReplayTest_temp_dir() / "test_idx_single.lsrec";
     safe_remove(file_path);
 
@@ -538,7 +549,7 @@ void test_indexing_single_file() {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(file_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
         writer.enable_completion_trailer(true);
-        for (uint64_t i = 0; i < 50; ++i) {
+        for (uint64_t i = 0; i < BLOCK_COUNT; ++i) {
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 400)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
@@ -580,14 +591,18 @@ void test_indexing_single_file() {
 
 // 2. Latencia de busca aleatoria (seek < 5 ms)
 void test_random_seek_latency() {
+    constexpr int BLOCK_COUNT = 100;
+    constexpr int BLOCK_SAMPLES = 200;
+    constexpr int SEEK_COUNT = 1000;
+    constexpr int SEEK_STRIDE_SAMPLES = 17;
     const std::filesystem::path file_path = IndexedCaptureReplayTest_temp_dir() / "test_seek_latency.lsrec";
     safe_remove(file_path);
 
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(file_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 100; ++i) {
-            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 200)).has_value()));
+        for (uint64_t i = 0; i < BLOCK_COUNT; ++i) {
+            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, BLOCK_SAMPLES)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
     }
@@ -595,10 +610,10 @@ void test_random_seek_latency() {
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(file_path).has_value()));
 
-    // Executa 1000 seeks aleatórios medindo latência
+    // Percorre o dataset em uma sequência determinística que não segue a ordem do arquivo.
     const auto t0 = std::chrono::steady_clock::now();
-    for (size_t iter = 0; iter < 1000; ++iter) {
-        uint64_t target_sample = (iter * 17) % (100 * 200);
+    for (size_t iter = 0; iter < SEEK_COUNT; ++iter) {
+        uint64_t target_sample = (iter * SEEK_STRIDE_SAMPLES) % (BLOCK_COUNT * BLOCK_SAMPLES);
         auto block_idx = reader.seek_by_sample_index(target_sample);
         EXPECT_TRUE(static_cast<bool>(block_idx.has_value()));
         const auto& entry = reader.index_entry(*block_idx);
@@ -608,7 +623,7 @@ void test_random_seek_latency() {
     const auto total_elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - t0).count();
 
-    const double avg_us_per_seek = static_cast<double>(total_elapsed_us) / 1000.0;
+    const double avg_us_per_seek = static_cast<double>(total_elapsed_us) / static_cast<double>(SEEK_COUNT);
     std::cout << "[LATENCIA MEDIA SEEK: " << avg_us_per_seek << " us] ";
     // Critério: latência de seek < 5 ms (5000 us)
     EXPECT_TRUE(static_cast<bool>(avg_us_per_seek < 5000.0));
@@ -619,14 +634,18 @@ void test_random_seek_latency() {
 
 // 3. Cache LRU: Acertos (hits), erros (misses) e teto de memoria
 void test_lru_cache_hit_and_eviction() {
+    constexpr int CACHE_BUDGET_BYTES = 16 * 1024;
+    constexpr int BLOCK_COUNT = 20;
+    constexpr int BLOCK_SAMPLES = 1000;
+    constexpr int LAST_BLOCK_TO_FORCE_EVICTION = 6;
     const std::filesystem::path file_path = IndexedCaptureReplayTest_temp_dir() / "test_lru_cache.lsrec";
     safe_remove(file_path);
 
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 20; ++i) {
-            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 1000, 0x01)).has_value()));
+        for (uint64_t i = 0; i < BLOCK_COUNT; ++i) {
+            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, BLOCK_SAMPLES, 0x01)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
     }
@@ -634,8 +653,7 @@ void test_lru_cache_hit_and_eviction() {
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(file_path).has_value()));
 
-    // Limita o cache para ~16 KB (cabem aproximadamente 3-4 blocos de 1000 amostras)
-    reader.set_cache_memory_limit(16 * 1024);
+    reader.set_cache_memory_limit(CACHE_BUDGET_BYTES);
 
     // 1º acesso ao bloco 0: Cache Miss
     EXPECT_TRUE(static_cast<bool>(reader.cache_misses() == 0));
@@ -651,11 +669,11 @@ void test_lru_cache_hit_and_eviction() {
     EXPECT_TRUE(static_cast<bool>(reader.cache_misses() == 1));
 
     // Lê blocos 1, 2, 3, 4, 5, 6 forçando evicção LRU
-    for (size_t i = 1; i <= 6; ++i) {
+    for (size_t i = 1; i <= LAST_BLOCK_TO_FORCE_EVICTION; ++i) {
         EXPECT_TRUE(static_cast<bool>(reader.read_block(i).has_value()));
     }
     // O teto de memória configurado deve ser estritamente respeitado
-    EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() <= 16 * 1024));
+    EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() <= CACHE_BUDGET_BYTES));
 
     // O bloco 0 foi descartado pelo algoritmo LRU; novo acesso deve gerar Miss
     EXPECT_TRUE(static_cast<bool>(reader.read_block(0).has_value()));
@@ -663,7 +681,7 @@ void test_lru_cache_hit_and_eviction() {
 
     reader.set_cache_memory_limit(0);
     EXPECT_TRUE(static_cast<bool>(reader.read_block(0).has_value()));
-    const auto uncached = reader.read_window(0, 1000, 0);
+    const auto uncached = reader.read_window(0, BLOCK_SAMPLES, 0);
     EXPECT_TRUE(static_cast<bool>(uncached.has_value()));
     EXPECT_TRUE(static_cast<bool>(uncached->channels[0] == b0->channels[0]));
     EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() == 0));
@@ -705,20 +723,21 @@ void test_cache_budget_includes_partial_scan() {
 
 // 4. Visao geral do envelope da sessao (overview/mipmap) com zero carregamento de blocos na RAM
 void test_session_envelope_overview_zero_load() {
+    constexpr int BLOCK_COUNT = 30;
     const std::filesystem::path file_path = IndexedCaptureReplayTest_temp_dir() / "test_envelope_zero_load.lsrec";
     safe_remove(file_path);
 
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 30; ++i) {
-            auto batch = make_batch(i, 500, 0x01);
+        for (uint64_t i = 0; i < BLOCK_COUNT; ++i) {
+            auto batch = make_batch(i, DEFAULT_FIXTURE_BATCH_POINTS, 0x01);
             if (i == 0) {
-                batch.channels[0].assign(500, 2.0F);
+                batch.channels[0].assign(batch.channels[0].size(), 2.0F);
                 batch.channels[0][0] = std::numeric_limits<float>::infinity();
                 batch.channels[0][1] = -std::numeric_limits<float>::infinity();
             } else if (i == 1) {
-                batch.channels[0].assign(500, std::numeric_limits<float>::quiet_NaN());
+                batch.channels[0].assign(batch.channels[0].size(), std::numeric_limits<float>::quiet_NaN());
             }
             EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch).has_value()));
         }
@@ -739,7 +758,7 @@ void test_session_envelope_overview_zero_load() {
 
     EXPECT_TRUE(static_cast<bool>(min_v[0] == 2.0F && max_v[0] == 2.0F));
     EXPECT_TRUE(static_cast<bool>(std::isnan(min_v[1]) && std::isnan(max_v[1])));
-    for (size_t i = 2; i < 30; ++i) {
+    for (size_t i = 2; i < BLOCK_COUNT; ++i) {
         EXPECT_TRUE(static_cast<bool>(min_v[i] <= max_v[i]));
     }
     reader.get_session_envelope(1, min_v, max_v);
@@ -753,13 +772,17 @@ void test_session_envelope_overview_zero_load() {
 
 // 5. Leitura de janela arbitraria com decimacao por envelope min/max
 void test_overview_preserves_peaks_and_gaps_after_compaction() {
+    constexpr int BLOCK_COUNT_TO_FORCE_COMPACTION = 1025;
+    constexpr int NEGATIVE_PEAK_BLOCK = 511;
+    constexpr int POSITIVE_PEAK_BLOCK = 1024;
+    constexpr int GAP_BLOCK = 513;
     const auto path = IndexedCaptureReplayTest_temp_dir() / "compacted_overview.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50000, 0x01)));
-    for (uint64_t i = 0; i < 1025; ++i) {
+    for (uint64_t i = 0; i < BLOCK_COUNT_TO_FORCE_COMPACTION; ++i) {
         auto batch = make_batch(i, 1, 0x01);
-        batch.channels[0][0] = i == 511 ? -12.0F : i == 1024 ? 23.0F : 0.0F;
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch, i == 513 ? Flag_GapDetected : 0)));
+        batch.channels[0][0] = i == NEGATIVE_PEAK_BLOCK ? -12.0F : i == POSITIVE_PEAK_BLOCK ? 23.0F : 0.0F;
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch, i == GAP_BLOCK ? Flag_GapDetected : 0)));
     }
     EXPECT_TRUE(static_cast<bool>(writer.close()));
 
@@ -780,10 +803,11 @@ void test_overview_preserves_peaks_and_gaps_after_compaction() {
 }
 
 void test_dense_block_attributes_preserve_gap_locations() {
+    constexpr int BLOCK_COUNT_ACROSS_ATTRIBUTE_CHUNKS = 4200;
     const auto path = IndexedCaptureReplayTest_temp_dir() / "alternating-gaps.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50'000, 1)));
-    for (uint64_t i = 0; i < 4200; ++i) {
+    for (uint64_t i = 0; i < BLOCK_COUNT_ACROSS_ATTRIBUTE_CHUNKS; ++i) {
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(
             make_batch(i, 1, 1), i % 2 ? Flag_GapDetected : 0)));
     }
@@ -804,15 +828,20 @@ void test_dense_block_attributes_preserve_gap_locations() {
 }
 
 void test_windowed_read_and_decimation() {
+    constexpr int BLOCK_COUNT = 20;
+    constexpr int ENVELOPE_BUCKETS = 5;
+    constexpr int DISPLAY_POINT_BUDGET = 512;
+    constexpr int WINDOW_START_SAMPLE = 1200;
+    constexpr int WINDOW_SAMPLES = 2500;
     const std::filesystem::path file_path = IndexedCaptureReplayTest_temp_dir() / "test_window_decimate.lsrec";
     safe_remove(file_path);
 
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 20; ++i) {
+        for (uint64_t i = 0; i < BLOCK_COUNT; ++i) {
             const auto sequence = i >= 4 ? i + 1 : i;
-            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(sequence, 500, 0x01)).has_value()));
+            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(sequence, DEFAULT_FIXTURE_BATCH_POINTS, 0x01)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
     }
@@ -823,7 +852,7 @@ void test_windowed_read_and_decimation() {
     // Solicita uma fatia de 2500 amostras a partir do índice 1200 com decimação para 512 pontos de tela
     std::vector<float> minimum, maximum;
     std::vector<bool> gaps;
-    reader.get_session_envelope(0, minimum, maximum, 5, &gaps);
+    reader.get_session_envelope(0, minimum, maximum, ENVELOPE_BUCKETS, &gaps);
     EXPECT_TRUE(static_cast<bool>((gaps == std::vector<bool>{false, true, false, false, false})));
     EXPECT_TRUE(static_cast<bool>(std::isfinite(maximum[1])));
     EXPECT_TRUE(static_cast<bool>(reader.cache_misses() == 0));
@@ -834,22 +863,22 @@ void test_windowed_read_and_decimation() {
     const auto after_gap = overview.read_block(4);
     EXPECT_TRUE(static_cast<bool>(after_gap && after_gap->sequence_id == 5 && after_gap->has_discontinuity));
     std::vector<float> grouped_minimum, grouped_maximum;
-    overview.get_session_envelope(0, grouped_minimum, grouped_maximum, 5, &gaps);
+    overview.get_session_envelope(0, grouped_minimum, grouped_maximum, ENVELOPE_BUCKETS, &gaps);
     EXPECT_TRUE(static_cast<bool>((gaps == std::vector<bool>{false, true, false, false, false})));
     EXPECT_TRUE(static_cast<bool>(grouped_minimum == minimum));
     EXPECT_TRUE(static_cast<bool>(grouped_maximum == maximum));
     EXPECT_TRUE(static_cast<bool>(overview.cache_misses() == 1));
 
-    auto win_res = reader.read_window(1200, 2500, 512);
+    auto win_res = reader.read_window(WINDOW_START_SAMPLE, WINDOW_SAMPLES, DISPLAY_POINT_BUDGET);
     EXPECT_TRUE(static_cast<bool>(win_res.has_value()));
     const auto& win = *win_res;
 
     // A contagem de amostras da janela decimada respeita o orçamento de tela
-    EXPECT_TRUE(static_cast<bool>(win.channels[0].size() <= 512));
+    EXPECT_TRUE(static_cast<bool>(win.channels[0].size() <= DISPLAY_POINT_BUDGET));
     EXPECT_FALSE(win.channels[0].empty());
     EXPECT_TRUE(static_cast<bool>(std::ranges::any_of(win.channels[0], [](float value) { return std::isnan(value); })));
 
-    const auto display = reader.read_window(1998, 4, 512);
+    const auto display = reader.read_window(1998, 4, DISPLAY_POINT_BUDGET);
     EXPECT_TRUE(static_cast<bool>(display && display->has_discontinuity && !display->is_sample_rate_valid()));
     EXPECT_TRUE(static_cast<bool>(std::isnan(display->channels[0][2])));
     EXPECT_TRUE(static_cast<bool>(std::isfinite(display->channels[0][1]) && std::isfinite(display->channels[0][3])));
@@ -944,27 +973,30 @@ void test_manifest_relative_segment_path() {
 
 // 6. Navegacao multi-segmento transparente via session_manifest.json (G16)
 void test_multi_segment_session_navigation() {
+    constexpr int SEGMENT_LIMIT_BYTES = 4 * 1024;
+    constexpr int MIN_DISK_FREE_BYTES = 1024;
+    constexpr int BLOCK_SAMPLES = 200;
     const std::filesystem::path base = IndexedCaptureReplayTest_temp_dir() / "test_multi_seg_nav.lsrec";
 
     RotationPolicy policy;
-    policy.max_segment_bytes = 4 * 1024; // 4 KB para forçar 3+ segmentos
-    policy.min_disk_free_bytes = 1024;
+    policy.max_segment_bytes = SEGMENT_LIMIT_BYTES; // Force at least three segments.
+    policy.min_disk_free_bytes = MIN_DISK_FREE_BYTES;
 
     RotatingCaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(base, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value()));
 
     constexpr uint64_t total_blocks = 24;
     for (uint64_t i = 0; i < total_blocks; ++i) {
-        auto batch = make_batch(i, 200, 0x01);
-        batch.channels[0].assign(200, 0.0F);
+        auto batch = make_batch(i, BLOCK_SAMPLES, 0x01);
+        batch.channels[0].assign(BLOCK_SAMPLES, 0.0F);
         if (i == 0) {
             batch.channels[0][0] = 8.0F;
         }
         if (i == 11) {
-            batch.channels[0][199] = -9.0F;
+            batch.channels[0].back() = -9.0F;
         }
         if (i == 23) {
-            batch.channels[0][199] = 10.0F;
+            batch.channels[0].back() = 10.0F;
         }
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch).has_value()));
     }
@@ -1047,34 +1079,35 @@ void test_timestamp_seek_with_regression_across_word_boundary() {
     safe_remove(path);
 }
 
-// 7. Teto estrito de consumo de RAM (< 64 MB) sob leitura intensa de dataset
+// 7. Teto de memória do cache na leitura repetida do dataset.
 void test_ram_ceiling_under_large_replay() {
+    constexpr int BLOCK_COUNT = 40;
+    constexpr int CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
+    constexpr int READ_COUNT = 200;
+    constexpr int READ_STRIDE_BLOCKS = 13;
     const std::filesystem::path file_path = IndexedCaptureReplayTest_temp_dir() / "test_ram_ceiling.lsrec";
     safe_remove(file_path);
 
     {
         CaptureWriter writer;
         EXPECT_TRUE(static_cast<bool>(writer.open(file_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value()));
-        for (uint64_t i = 0; i < 40; ++i) {
-            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 500, 0xFF)).has_value()));
+        for (uint64_t i = 0; i < BLOCK_COUNT; ++i) {
+            EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i)).has_value()));
         }
         EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));
     }
 
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(file_path).has_value()));
-    // Teto de 32 MB para o cache de blocos
-    reader.set_cache_memory_limit(32 * 1024 * 1024);
+    reader.set_cache_memory_limit(CACHE_BUDGET_BYTES);
 
-    // Faz 200 leituras aleatórias pelo dataset
-    for (size_t iter = 0; iter < 200; ++iter) {
-        size_t blk = (iter * 13) % 40;
+    for (size_t iter = 0; iter < READ_COUNT; ++iter) {
+        size_t blk = (iter * READ_STRIDE_BLOCKS) % BLOCK_COUNT;
         auto b = reader.read_block(blk);
         EXPECT_TRUE(static_cast<bool>(b.has_value()));
     }
 
-    // Garante que o consumo de memória do cache respeita estritamente o teto < 64 MB (<= 32 MB)
-    EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() <= 32 * 1024 * 1024));
+    EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() <= CACHE_BUDGET_BYTES));
 
     reader.close();
     safe_remove(file_path);

@@ -20,6 +20,9 @@ using core::DeviceError;
 using namespace std::chrono_literals;
 
 namespace {
+constexpr auto KEEPALIVE_INTERVAL = 30ms;
+constexpr int GENERATOR_OUTPUT_TRACKS = protocol::DigitalPattern::TRACK_SLOTS;
+
 // A data callback may request a stop without joining its own thread.
 thread_local UsbDevice* delivering_device = nullptr;
 
@@ -35,7 +38,8 @@ struct FirstPollTimer {
 
     bool wait() const {
         LARGE_INTEGER due{};
-        due.QuadPart = -50'000; // Relative time in 100 ns units: 5 ms.
+        constexpr int RELATIVE_FIRST_POLL_DUE_100NS = -50'000; // 5 ms.
+        due.QuadPart = RELATIVE_FIRST_POLL_DUE_100NS;
         return handle && SetWaitableTimer(handle, &due, 0, nullptr, nullptr, FALSE) &&
                WaitForSingleObject(handle, INFINITE) == WAIT_OBJECT_0;
     }
@@ -90,7 +94,7 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
     }
     if (!written) {
         if (!command.empty()) {
-            failed_exchange_ = 0x100 | command.front();
+            failed_exchange_ = FAILED_EXCHANGE_OUT_FLAG | command.front();
         }
         note_error(written.error());
         return std::unexpected(written.error());
@@ -104,7 +108,7 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
     if (!read || *read < minimum_size || *read > reply.size()) {
         const auto error = read ? DeviceError::CommunicationFailed : read.error();
         if (!command.empty()) {
-            failed_exchange_ = 0x200 | command.front();
+            failed_exchange_ = FAILED_EXCHANGE_IN_FLAG | command.front();
         }
         note_error(error);
         return std::unexpected(error);
@@ -113,7 +117,7 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
 }
 
 UsbDevice::Result UsbDevice::acknowledge(std::span<const uint8_t> command) {
-    std::array<uint8_t, 64> reply{};
+    std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
     auto read = exchange(command, reply, 1);
     if (!read) {
         return std::unexpected(read.error());
@@ -171,7 +175,7 @@ UsbDevice::Result UsbDevice::open_session(bool apply_configuration) {
         }
         return result;
     }
-    next_keepalive_ = transport_->monotonic_now() + 30ms;
+    next_keepalive_ = transport_->monotonic_now() + KEEPALIVE_INTERVAL;
     connected_ = true;
     watchdog_ = std::jthread([this](std::stop_token stop) { watchdog_loop(stop); });
     return {};
@@ -210,7 +214,7 @@ UsbDevice::Result UsbDevice::keepalive_if_due() {
 UsbDevice::Result UsbDevice::ping() {
     auto result = acknowledge(protocol::encode_watchdog_ping());
     if (result) {
-        next_keepalive_ = transport_->monotonic_now() + 30ms;
+        next_keepalive_ = transport_->monotonic_now() + KEEPALIVE_INTERVAL;
     }
     return result;
 }
@@ -306,7 +310,8 @@ UsbDevice::Result UsbDevice::configure_sample_rate(core::SampleRateCode rate) {
 }
 
 UsbDevice::Result UsbDevice::configure_trigger(const core::TriggerConfig& trigger) {
-    if (trigger.channel >= 8 || trigger.pre_trigger_percent > 100 ||
+    if (trigger.channel >= protocol::ANALOG_INPUT_CHANNELS ||
+        trigger.pre_trigger_percent > core::TriggerConfig::MAX_PRE_TRIGGER_PERCENT ||
         (trigger.slope != core::TriggerSlope::Rising &&
          trigger.slope != core::TriggerSlope::Falling)) {
         return std::unexpected(DeviceError::InvalidParameter);
@@ -326,8 +331,8 @@ void UsbDevice::set_data_callback(DataCallback callback) {
 
 UsbDevice::Result UsbDevice::sync_hardware_configuration() {
     uint8_t active_count = 0;
-    std::array<bool, 8> mask{};
-    std::array<core::VoltageRange, 8> ranges{};
+    std::array<bool, protocol::ANALOG_INPUT_CHANNELS> mask{};
+    std::array<core::VoltageRange, protocol::ANALOG_INPUT_CHANNELS> ranges{};
     for (size_t i = 0; i < mask.size(); ++i) {
         mask[i] = channels_config_[i].enabled;
         ranges[i] = channels_config_[i].range;
@@ -405,7 +410,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     if (mode == AcquisitionMode::Triggered &&
         (!channels_config_[trigger_config_.channel].enabled ||
          (sample_rate_ == core::SampleRateCode::Rate_2_4MSa &&
-          trigger_config_.pre_trigger_percent != 50))) {
+          trigger_config_.pre_trigger_percent != protocol::PEAK_RATE_PRE_TRIGGER_PERCENT))) {
         return std::unexpected(DeviceError::InvalidParameter);
     }
     if (!applied_ || mode != configuration_mode_) {
@@ -499,12 +504,13 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
         return {};
     }
 
-    auto timing = protocol::encode_generator_time(static_cast<double>(period_us), 8);
+    auto timing = protocol::encode_generator_time(static_cast<double>(period_us), GENERATOR_OUTPUT_TRACKS);
     if (!timing) {
         return std::unexpected(timing.error());
     }
     // Scope uses B9 alone for a timing change within the long-interval mode.
-    if (same_pattern && generator_period_us_ >= 20 && period_us >= 20) {
+    if (same_pattern && generator_period_us_ >= protocol::B9_LONG_INTERVAL_MIN_US &&
+        period_us >= protocol::B9_LONG_INTERVAL_MIN_US) {
         generator_configured_ = false;
         if (const auto ack = acknowledge(*timing); !ack) {
             return ack;
@@ -565,7 +571,7 @@ UsbDevice::Result UsbDevice::start_generator() {
     }
 
     // 2. Habilita saída no hardware (8 trilhas, enable = true)
-    auto out_ack = acknowledge(protocol::encode_generator_output(8, true));
+    auto out_ack = acknowledge(protocol::encode_generator_output(GENERATOR_OUTPUT_TRACKS, true));
     if (!out_ack) {
         return std::unexpected(out_ack.error());
     }
@@ -588,7 +594,7 @@ UsbDevice::Result UsbDevice::stop_generator() {
         return std::unexpected(slot_ack.error());
     }
 
-    auto out_ack = acknowledge(protocol::encode_generator_output(8, false));
+    auto out_ack = acknowledge(protocol::encode_generator_output(GENERATOR_OUTPUT_TRACKS, false));
     if (!out_ack) {
         return std::unexpected(out_ack.error());
     }
@@ -613,37 +619,37 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_gener
     }
 
     // 2. Consulta readback BA
-    std::array<uint8_t, 64> first_reply{};
+    std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> first_reply{};
     auto query = protocol::encode_generator_readback_query();
-    auto ex_res = exchange(query, first_reply, 2);
+    auto ex_res = exchange(query, first_reply, protocol::GENERATOR_READBACK_COUNT_BYTES);
     if (!ex_res) {
         return std::unexpected(ex_res.error());
     }
 
     const size_t count = first_reply[0] | (size_t{first_reply[1]} << 8);
-    constexpr size_t first_capacity = 62;
     if (count == 0 || count > protocol::DigitalPattern::editor_position_limit ||
-        *ex_res < 2 + std::min(count, first_capacity)) {
+        *ex_res < protocol::GENERATOR_READBACK_COUNT_BYTES +
+            std::min(count, protocol::GENERATOR_FIRST_REPLY_POSITIONS)) {
         note_error(DeviceError::CommunicationFailed);
         return std::unexpected(DeviceError::CommunicationFailed);
     }
 
-    std::vector<std::array<uint8_t, 64>> replies;
+    std::vector<std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES>> replies;
     replies.push_back(first_reply);
 
-    constexpr size_t continuation_capacity = 64;
-    const size_t first_count = std::min(count, first_capacity);
+    const size_t first_count = std::min(count, protocol::GENERATOR_FIRST_REPLY_POSITIONS);
     const size_t remaining = count - first_count;
-    const size_t continuation_chunks = (remaining + continuation_capacity - 1) / continuation_capacity;
+    const size_t continuation_chunks = (remaining + protocol::USB_BULK_PACKET_BYTES - 1) / protocol::USB_BULK_PACKET_BYTES;
 
     // Some firmware waits for another BA instead of streaming the next packet.
     // Once the fallback works, use that mode for the rest of this readback.
+    constexpr int STREAMED_READBACK_TIMEOUT_MS = 500;
     bool request_continuation = false;
     for (size_t i = 0; i < continuation_chunks; ++i) {
-        std::array<uint8_t, 64> continuation{};
-        const auto required = std::min(remaining - i * continuation_capacity, continuation_capacity);
+        std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> continuation{};
+        const auto required = std::min(remaining - i * protocol::USB_BULK_PACKET_BYTES, protocol::USB_BULK_PACKET_BYTES);
         auto read = request_continuation ? exchange(query, continuation, required)
-                                         : transport_->read_bulk(continuation, 500);
+                                         : transport_->read_bulk(continuation, STREAMED_READBACK_TIMEOUT_MS);
         if (!request_continuation && (!read || *read < 1)) {
             read = exchange(query, continuation, required);
             request_continuation = true;
@@ -670,7 +676,7 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_gener
 
 std::expected<bool, core::DeviceError> UsbDevice::append_bank(
         uint8_t bank, std::vector<uint8_t>& bytes, std::stop_token stop) {
-    std::array<uint8_t, 64> reply{};
+    std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
     auto n = exchange(protocol::encode_query_bank_length(bank), reply, 2);
     if (!n) {
         return std::unexpected(n.error());
@@ -691,7 +697,7 @@ std::expected<bool, core::DeviceError> UsbDevice::append_bank(
         const size_t received = std::min(*n, wanted);
         bytes.insert(bytes.end(), reply.begin(), reply.begin() + received);
         if (received < wanted) {
-            failed_exchange_ = 0x200 | command.front();
+            failed_exchange_ = FAILED_EXCHANGE_IN_FLAG | command.front();
             note_error(DeviceError::CommunicationFailed);
             return std::unexpected(DeviceError::CommunicationFailed);
         }
@@ -716,23 +722,27 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
                 return result;
             }
         }
-        const auto auto_deadline = transport_->monotonic_now() + 500ms;
+        constexpr auto AUTO_TRIGGER_DELAY = 500ms;
+        constexpr auto TRIGGER_POLL_INTERVAL = 5ms;
+        constexpr int TRIGGER_POLL_TIMEOUT_MS = 200;
+        const auto auto_deadline = transport_->monotonic_now() + AUTO_TRIGGER_DELAY;
         bool force_sent = false;
 #if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
         bool first_wait = true;
 #endif
         while (!stop.stop_requested() && acquiring_) {
-            std::array<uint8_t, 64> reply{};
+            std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
             {
                 std::scoped_lock io(io_mutex_);
                 if (auto ping = keepalive_if_due(); !ping) {
                     return ping;
                 }
-                auto size = exchange(protocol::encode_poll_capture(), reply, 2, 200);
+                auto size = exchange(protocol::encode_poll_capture(), reply, protocol::CAPTURE_POLL_REPLY_BYTES, TRIGGER_POLL_TIMEOUT_MS);
                 if (!size) {
                     return std::unexpected(size.error());
                 }
-                if (*size != 2 || reply[0] != 0xA5) {
+                if (*size != protocol::CAPTURE_POLL_REPLY_BYTES ||
+                    reply[0] != static_cast<uint8_t>(protocol::CommandOpcode::PollCapture)) {
                     return std::unexpected(DeviceError::CommunicationFailed);
                 }
                 if (reply[1] == 0 && trigger_config_.auto_trigger && !force_sent &&
@@ -746,7 +756,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
                 }
             }
             if (protocol::decode_poll_capture_response(
-                    std::span(reply).first(2))) {
+                    std::span(reply).first(protocol::CAPTURE_POLL_REPLY_BYTES))) {
                 break;
             }
 #if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
@@ -755,7 +765,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
                 continue;
             }
 #endif
-            std::this_thread::sleep_for(5ms);
+            std::this_thread::sleep_for(TRIGGER_POLL_INTERVAL);
         }
         if (stop.stop_requested() || !acquiring_) {
             break;
@@ -804,7 +814,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
     return {};
 }
 
-UsbDevice::Result UsbDevice::apply_position(const std::array<uint8_t, 9>& position) {
+UsbDevice::Result UsbDevice::apply_position(const std::array<uint8_t, protocol::HORIZONTAL_TRIGGER_COMMAND_BYTES>& position) {
     if (applied_position_ == position) {
         return {};
     }
@@ -817,7 +827,7 @@ UsbDevice::Result UsbDevice::apply_position(const std::array<uint8_t, 9>& positi
 
 UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_token stop) {
     const bool scan = mode == AcquisitionMode::Scan;
-    std::array<uint8_t, 64> reply{};
+    std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
     {
         std::scoped_lock io(io_mutex_);
         Result result{};
@@ -825,7 +835,8 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
             result = apply_position(protocol::encode_set_h_trig_pos(0, 1, 1));
         }
         if (!scan) {
-            std::this_thread::sleep_for(10ms);
+            constexpr auto ROLL_STARTUP_SETTLE = 10ms;
+            std::this_thread::sleep_for(ROLL_STARTUP_SETTLE);
         }
         if (result) {
             result = ping();
@@ -836,11 +847,11 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
         if (result && scan) {
             result = acknowledge(protocol::encode_start_temperature());
             if (result) {
-                auto n = exchange(protocol::encode_read_temperature(), reply, 10);
+                auto n = exchange(protocol::encode_read_temperature(), reply, protocol::TEMPERATURE_REPLY_BYTES);
                 if (!n) {
                     return std::unexpected(n.error());
                 }
-                if (*n != 10) {
+                if (*n != protocol::TEMPERATURE_REPLY_BYTES) {
                     return std::unexpected(DeviceError::CommunicationFailed);
                 }
             }
@@ -855,22 +866,25 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
     if (scan) {
         // The original sends C2 about 1.87 s after C0 even when A5 still
         // reports zero. See the Scan startup trace in usb-protocol.md.
-        const auto deadline = std::chrono::steady_clock::now() + 1870ms;
+        constexpr auto SCAN_FORCE_TRIGGER_DELAY = 1870ms;
+        constexpr auto SCAN_STARTUP_POLL_INTERVAL = 10ms;
+        const auto deadline = std::chrono::steady_clock::now() + SCAN_FORCE_TRIGGER_DELAY;
         while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline) {
             {
                 std::scoped_lock io(io_mutex_);
                 if (auto result = ping(); !result) {
                     return result;
                 }
-                auto n = exchange(protocol::encode_poll_capture(), reply, 2);
+                auto n = exchange(protocol::encode_poll_capture(), reply, protocol::CAPTURE_POLL_REPLY_BYTES);
                 if (!n) {
                     return std::unexpected(n.error());
                 }
-                if (*n != 2 || reply[0] != 0xA5) {
+                if (*n != protocol::CAPTURE_POLL_REPLY_BYTES ||
+                    reply[0] != static_cast<uint8_t>(protocol::CommandOpcode::PollCapture)) {
                     return std::unexpected(DeviceError::CommunicationFailed);
                 }
             }
-            std::this_thread::sleep_for(10ms);
+            std::this_thread::sleep_for(SCAN_STARTUP_POLL_INTERVAL);
         }
     }
     if (stop.stop_requested()) {
@@ -889,14 +903,15 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     const auto query = scan ? protocol::encode_query_scan_count() : protocol::encode_query_roll_count();
     const auto drain = scan ? protocol::encode_drain_scan_chunk() : protocol::encode_drain_roll_chunk();
     const auto start = std::chrono::steady_clock::now();
+    constexpr int CONTINUOUS_TRANSFER_TIMEOUT_MS = 200;
     const auto measure_exchange = [&](auto command, auto &reply, size_t minimum,
                                       std::atomic<uint64_t> &count,
                                       std::atomic<uint64_t> &maximum) {
         if (!usb_timing_enabled_) {
-            return exchange(command, reply, minimum, 200);
+            return exchange(command, reply, minimum, CONTINUOUS_TRANSFER_TIMEOUT_MS);
         }
         const auto began = std::chrono::steady_clock::now();
-        auto result = exchange(command, reply, minimum, 200);
+        auto result = exchange(command, reply, minimum, CONTINUOUS_TRANSFER_TIMEOUT_MS);
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - began).count());
         if (elapsed > maximum.load(std::memory_order_relaxed)) {
@@ -920,19 +935,19 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     bool scan_has_data = false;
     while (!stop.stop_requested() && acquiring_) {
         size_t announced = 0;
-        constexpr size_t reply_packet_bytes = 64;
         {
             std::scoped_lock io(io_mutex_);
-            std::array<uint8_t, 64> reply{};
+            std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
             if (auto result = ping(); !result) {
                 return result;
             }
             if (scan && !scan_has_data) {
-                auto n = exchange(protocol::encode_poll_capture(), reply, 2, 200);
+                auto n = exchange(protocol::encode_poll_capture(), reply, protocol::CAPTURE_POLL_REPLY_BYTES, CONTINUOUS_TRANSFER_TIMEOUT_MS);
                 if (!n) {
                     return std::unexpected(n.error());
                 }
-                if (*n != 2 || reply[0] != 0xA5) {
+                if (*n != protocol::CAPTURE_POLL_REPLY_BYTES ||
+                    reply[0] != static_cast<uint8_t>(protocol::CommandOpcode::PollCapture)) {
                     return std::unexpected(DeviceError::CommunicationFailed);
                 }
             }
@@ -950,7 +965,8 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             if (scan && remaining > reply.size()) {
                 last_oversize_scan_count_ = static_cast<uint16_t>(remaining);
                 // The vendor DLL bounds a Scan window at 8000 bytes.
-                if (remaining > 8000) {
+                constexpr int MAX_SCAN_WINDOW_BYTES = 8000;
+                if (remaining > MAX_SCAN_WINDOW_BYTES) {
                     return std::unexpected(DeviceError::BufferOverflow);
                 }
                 // The observed 0x0BB0 startup indication cleared on one CA.
@@ -1002,10 +1018,12 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
         // than we poll. Waiting 30 ms before the next poll halved CPU and USB
         // round trips on a Pi 4 (indexes 8-10) with identical delivered rates.
         // Larger counts are drained back to back so a fast stream never waits.
+        constexpr auto SCAN_OR_EMPTY_STREAM_POLL_INTERVAL = 10ms;
+        constexpr auto ROLL_LOW_BACKLOG_POLL_INTERVAL = 30ms;
         if ((scan || !complete) && !stop.stop_requested() && acquiring_) {
-            std::this_thread::sleep_for(10ms);
-        } else if (announced <= reply_packet_bytes && !stop.stop_requested() && acquiring_) {
-            std::this_thread::sleep_for(30ms);
+            std::this_thread::sleep_for(SCAN_OR_EMPTY_STREAM_POLL_INTERVAL);
+        } else if (announced <= protocol::USB_BULK_PACKET_BYTES && !stop.stop_requested() && acquiring_) {
+            std::this_thread::sleep_for(ROLL_LOW_BACKLOG_POLL_INTERVAL);
         }
     }
     return {};
@@ -1015,9 +1033,9 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
         AcquisitionMode mode, std::chrono::steady_clock::time_point start) {
     const auto arrival = std::chrono::steady_clock::now();
     core::SampleBatch batch{};
-    std::array<uint8_t, 8> active_indices{};
+    std::array<uint8_t, protocol::ANALOG_INPUT_CHANNELS> active_indices{};
     size_t active_count = 0;
-    std::array<core::ChannelConfig, 8> config;
+    std::array<core::ChannelConfig, protocol::ANALOG_INPUT_CHANNELS> config;
     core::SampleRateCode rate;
     {
         std::scoped_lock io(io_mutex_);
@@ -1110,11 +1128,19 @@ std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factor
     FactoryCalibration calibration;
     const auto offsets = std::span(calibration.offset_bytes);
     const auto amplitude = std::span(calibration.amplitude_bytes);
-    const std::array<std::span<uint8_t>, 5> blocks{
-        offsets.first<64>(), offsets.last<64>(), amplitude.first<64>(),
-        amplitude.subspan<64, 64>(), amplitude.last<56>()
+    using protocol::CommandOpcode;
+    constexpr std::array commands{
+        static_cast<uint8_t>(CommandOpcode::ReadCalDataBank1),
+        static_cast<uint8_t>(CommandOpcode::ReadCalDataBank2),
+        static_cast<uint8_t>(CommandOpcode::ReadAmpCalBank1),
+        static_cast<uint8_t>(CommandOpcode::ReadAmpCalBank2),
+        static_cast<uint8_t>(CommandOpcode::ReadAmpCalBank3),
     };
-    constexpr std::array<uint8_t, 5> commands{0xb5, 0xb6, 0xf7, 0xf8, 0xfa};
+    constexpr auto PACKET_BYTES = protocol::USB_BULK_PACKET_BYTES;
+    const std::array<std::span<uint8_t>, commands.size()> blocks{
+        offsets.first<PACKET_BYTES>(), offsets.last<PACKET_BYTES>(), amplitude.first<PACKET_BYTES>(),
+        amplitude.subspan<PACKET_BYTES, PACKET_BYTES>(), amplitude.last<protocol::AMPLITUDE_TAIL_READ_BYTES>()
+    };
     for (size_t index = 0; index < commands.size(); ++index) {
         const auto result = exchange(std::span(commands).subspan(index, 1), blocks[index], blocks[index].size());
         if (!result) {
@@ -1133,7 +1159,7 @@ std::expected<double, DeviceError> UsbDevice::read_temperature() {
     if (!ack) {
         return std::unexpected(ack.error());
     }
-    std::array<uint8_t, 10> reply{};
+    std::array<uint8_t, protocol::TEMPERATURE_REPLY_BYTES> reply{};
     auto n = exchange(protocol::encode_read_temperature(), reply, reply.size());
     if (!n) {
         return std::unexpected(n.error());
@@ -1146,8 +1172,8 @@ std::expected<protocol::ArmVersion, DeviceError> UsbDevice::read_arm_version() {
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
-    std::array<uint8_t, 64> reply{};
-    auto n = exchange(protocol::encode_get_arm_version(), reply, 2);
+    std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
+    auto n = exchange(protocol::encode_get_arm_version(), reply, protocol::ARM_VERSION_REPLY_BYTES);
     if (!n) {
         return std::unexpected(n.error());
     }

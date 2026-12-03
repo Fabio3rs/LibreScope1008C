@@ -36,8 +36,7 @@ public:
         sig.volts.assign(num_points, voltage);
         sig.raw_adc.resize(num_points);
         for (size_t i = 0; i < num_points; ++i) {
-            sig.raw_adc[i] = static_cast<int16_t>(
-                std::clamp((voltage / 20.0F) * 2047.0F, -2048.0F, 2047.0F));
+            sig.raw_adc[i] = fixture_adc_code(voltage);
         }
         sig.expected_vpp = 0.0;
         sig.expected_vmax = voltage;
@@ -61,7 +60,7 @@ public:
             double t = static_cast<double>(i) / fs;
             double v = offset_v + amplitude_v * std::sin(2.0 * std::numbers::pi * freq * t);
             sig.volts[i] = static_cast<float>(v);
-            sig.raw_adc[i] = static_cast<int16_t>(std::clamp((v / 20.0) * 2047.0, -2048.0, 2047.0));
+            sig.raw_adc[i] = fixture_adc_code(v);
         }
         sig.expected_vpp = 2.0 * amplitude_v;
         sig.expected_vmax = offset_v + amplitude_v;
@@ -84,8 +83,7 @@ public:
         for (size_t i = 0; i < num_points; ++i) {
             float v = v_start + step * static_cast<float>(i);
             sig.volts[i] = v;
-            sig.raw_adc[i] = static_cast<int16_t>(
-                std::clamp((v / 20.0F) * 2047.0F, -2048.0F, 2047.0F));
+            sig.raw_adc[i] = fixture_adc_code(v);
         }
         sig.expected_vpp = v_end - v_start;
         sig.expected_vmax = v_end;
@@ -108,8 +106,7 @@ public:
         for (size_t i = 0; i < num_points; ++i) {
             float v = v_start + step * static_cast<float>(i);
             sig.volts[i] = v;
-            sig.raw_adc[i] = static_cast<int16_t>(
-                std::clamp((v / 20.0F) * 2047.0F, -2048.0F, 2047.0F));
+            sig.raw_adc[i] = fixture_adc_code(v);
         }
         sig.expected_vpp = v_start - v_end;
         sig.expected_vmax = v_start;
@@ -136,8 +133,7 @@ public:
             for (size_t i = 0; i < samples_per_cycle; ++i) {
                 float v = (i < high_samples) ? static_cast<float>(v_high) : static_cast<float>(v_low);
                 sig.volts.push_back(v);
-                sig.raw_adc.push_back(static_cast<int16_t>(
-                    std::clamp((v / 20.0F) * 2047.0F, -2048.0F, 2047.0F)));
+                sig.raw_adc.push_back(fixture_adc_code(v));
             }
         }
         sig.expected_vpp = v_high - v_low;
@@ -164,7 +160,7 @@ public:
             double v = nominal_amplitude_v * std::sin(2.0 * std::numbers::pi * freq * t);
             v = std::clamp(v, -clip_limit_v, clip_limit_v);
             sig.volts[i] = static_cast<float>(v);
-            sig.raw_adc[i] = static_cast<int16_t>(std::clamp((v / 20.0) * 2047.0, -2048.0, 2047.0));
+            sig.raw_adc[i] = fixture_adc_code(v);
         }
         sig.expected_vpp = 2.0 * clip_limit_v;
         sig.expected_vmax = clip_limit_v;
@@ -191,6 +187,16 @@ public:
         sig.expected_freq_hz = 0.0; // Insuficiente para frequência
         sig.expected_duty_cycle_percent = 0.0;
         return sig;
+    }
+
+private:
+    template <typename T>
+    static int16_t fixture_adc_code(T voltage) {
+        constexpr T FULL_SCALE_V = 20;
+        constexpr T MIN_SIGNED_ADC_CODE = -2048;
+        constexpr T MAX_SIGNED_ADC_CODE = 2047;
+        return static_cast<int16_t>(std::clamp(
+            (voltage / FULL_SCALE_V) * MAX_SIGNED_ADC_CODE, MIN_SIGNED_ADC_CODE, MAX_SIGNED_ADC_CODE));
     }
 };
 

@@ -55,7 +55,7 @@ public:
 
     std::expected<void, core::DeviceError> write_bulk(
         std::span<const uint8_t> data,
-        [[maybe_unused]] uint32_t timeout_ms = 1000
+        [[maybe_unused]] uint32_t timeout_ms = DEFAULT_BULK_TIMEOUT_MS
     ) override {
         if (simulate_disconnect_) {
             return std::unexpected(core::DeviceError::DeviceNotFound);
@@ -105,7 +105,7 @@ public:
 
     std::expected<size_t, core::DeviceError> read_bulk(
         std::span<uint8_t> buffer,
-        [[maybe_unused]] uint32_t timeout_ms = 1000
+        [[maybe_unused]] uint32_t timeout_ms = DEFAULT_BULK_TIMEOUT_MS
     ) override {
         if (simulate_disconnect_) {
             return std::unexpected(core::DeviceError::DeviceNotFound);

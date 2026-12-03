@@ -73,7 +73,7 @@ void OscilloscopeController::wire_replay() {
         emit currentAmrFileChanged(current_amr_file_);
     };
     display.show_channels = [this](uint8_t mask) {
-        for (int ch = 0; ch < 8; ++ch) {
+        for (int ch = 0; ch < ANALOG_CHANNEL_COUNT; ++ch) {
             channels_[ch].active = (mask & (1U << ch)) != 0;
             emit channelConfigChanged(ch);
         }
@@ -167,7 +167,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     emit modeChanged(mode_);
     emit currentAmrFileChanged(current_amr_file_);
 
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < channels_.size(); ++i) {
         bool active = (i < doc->channel_count);
         channels_[i].active = active;
         emit channelConfigChanged(static_cast<int>(i));
@@ -199,7 +199,7 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
     }
 
     out << "SampleIndex";
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         if (batch.has_voltage_samples(ch)) {
             const auto u = core::to_string(batch.transforms[ch].unit);
             out << ",CH" << (ch + 1) << "_" << (u.empty() ? "Value" : u);
@@ -209,7 +209,7 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
 
     for (size_t i = 0; i < n_points; ++i) {
         out << i;
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             if (batch.has_voltage_samples(ch)) {
                 out << ",";
                 if (i < batch.channels[ch].size()) {

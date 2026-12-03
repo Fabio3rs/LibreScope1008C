@@ -8,17 +8,19 @@ namespace hantek::dsp {
 
 static std::pair<std::string_view, float> base_unit_factor(core::PhysicalUnit unit) {
     using core::PhysicalUnit;
+    constexpr float MILLI_TO_BASE = 1e-3F;
+    constexpr float KILO_TO_BASE = 1e3F;
     switch (unit) {
         case PhysicalUnit::Volts:
             return {"V", 1.0F};
         case PhysicalUnit::Millivolts:
-            return {"V", 1e-3F};
+            return {"V", MILLI_TO_BASE};
         case PhysicalUnit::Kilovolts:
-            return {"V", 1e3F};
+            return {"V", KILO_TO_BASE};
         case PhysicalUnit::Amperes:
             return {"A", 1.0F};
         case PhysicalUnit::Milliamperes:
-            return {"A", 1e-3F};
+            return {"A", MILLI_TO_BASE};
         case PhysicalUnit::Celsius:
             return {"°C", 1.0F};
         case PhysicalUnit::Hertz:
@@ -143,7 +145,8 @@ float divide_sample(float numerator, float denominator, MathResult& result) {
     if (!std::isfinite(numerator) || !std::isfinite(denominator)) {
         return invalid;
     }
-    if (std::abs(denominator) < 1e-7F) {
+    constexpr float MIN_DIVISOR_MAGNITUDE = 1e-7F;
+    if (std::abs(denominator) < MIN_DIVISOR_MAGNITUDE) {
         result.division_by_zero_occurred = true;
         return invalid;
     }

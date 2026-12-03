@@ -53,6 +53,8 @@ concept WireArithmetic = (std::integral<T> || std::floating_point<T>) && !std::s
                          (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
 
 namespace detail {
+inline constexpr int WIRE_BITS_PER_BYTE = 8;
+
 template <class T> using Bits = std::conditional_t<sizeof(T) == 1, std::uint8_t,
     std::conditional_t<sizeof(T) == 2, std::uint16_t, std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>>;
 
@@ -73,7 +75,7 @@ public:
         detail::Bits<T> bits = 0;
         for (std::size_t i = 0; i < sizeof(T); ++i) {
             bits |= static_cast<detail::Bits<T>>(
-                static_cast<detail::Bits<T>>(bytes_[offset_ + i]) << (8 * i));
+                static_cast<detail::Bits<T>>(bytes_[offset_ + i]) << (detail::WIRE_BITS_PER_BYTE * i));
         }
         offset_ += sizeof(T);
         return detail::from_bits<T>(bits);
@@ -146,7 +148,7 @@ public:
         reserve_more(sizeof(T));
         const auto bits = detail::to_bits(value);
         for (std::size_t i = 0; i < sizeof(T); ++i) {
-            buffer().push_back(static_cast<std::uint8_t>(bits >> (8 * i)));
+            buffer().push_back(static_cast<std::uint8_t>(bits >> (detail::WIRE_BITS_PER_BYTE * i)));
         }
     }
 
@@ -186,7 +188,7 @@ public:
     void patch_u32(std::size_t offset, std::uint32_t value) {
         for (std::size_t i = 0; i < 4; ++i) {
             buffer().at(offset + i) =
-                static_cast<std::uint8_t>(value >> (8 * i));
+                static_cast<std::uint8_t>(value >> (detail::WIRE_BITS_PER_BYTE * i));
         }
     }
 

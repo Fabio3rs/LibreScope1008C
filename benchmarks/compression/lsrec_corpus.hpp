@@ -13,6 +13,9 @@
 
 namespace hantek::experimental {
 
+// Bound the header reads performed by the experimental LSREC tools.
+inline constexpr int MAX_EMBEDDED_LSREC_HEADER_BYTES = 4096;
+
 struct DistributionStats {
     double min{0.0};
     double p50{0.0};
@@ -95,14 +98,19 @@ enum class SyntheticCadence : uint8_t {
 }
 
 struct SyntheticCorpusSpec {
+    static constexpr auto DEFAULT_CHANNEL_MASK = 0x0F;
+    static constexpr double DEFAULT_CHANNEL_RATE_HZ = 200'000.0;
+    static constexpr int DEFAULT_BLOCKS = 200;
+    static constexpr auto DEFAULT_SEED = 0x4C535245433031ULL;
+
     SyntheticSignalKind signal{SyntheticSignalKind::MixedChannels};
     SyntheticCadence cadence{SyntheticCadence::TriggeredMedium};
     recording::SampleStorageFormat format{recording::SampleStorageFormat::RawAdc12_Int16};
-    uint8_t channel_mask{0x0F};
-    double channel_rate_hz{200'000.0};
-    size_t total_blocks{200};
+    uint8_t channel_mask{DEFAULT_CHANNEL_MASK};
+    double channel_rate_hz{DEFAULT_CHANNEL_RATE_HZ};
+    size_t total_blocks{DEFAULT_BLOCKS};
     size_t points_per_channel_override{0}; // 0 = auto from cadence
-    uint64_t seed{0x4C535245433031ULL};
+    uint64_t seed{DEFAULT_SEED};
     bool include_trailing_adc_words{false};
 };
 

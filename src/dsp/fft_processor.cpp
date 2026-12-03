@@ -146,25 +146,27 @@ FftResult FftProcessor::compute(
         return result;
     }
 
-    if (slice.size() < 16 || !std::isfinite(sample_rate) || sample_rate <= 0.0) {
+    if (slice.size() < MIN_INPUT_SAMPLES || !std::isfinite(sample_rate) || sample_rate <= 0.0) {
         return result;
     }
 
+    constexpr int MIN_REQUESTED_FFT_SAMPLES = 16;
+    constexpr int MIN_AUTO_FFT_SAMPLES = 256;
     size_t n = target_size;
-    if (n < 16 || (n & (n - 1)) != 0) {
+    if (n < MIN_REQUESTED_FFT_SAMPLES || (n & (n - 1)) != 0) {
         n = next_power_of_two(slice.size());
-        if (n < 256) {
-            n = 256;
+        if (n < MIN_AUTO_FFT_SAMPLES) {
+            n = MIN_AUTO_FFT_SAMPLES;
         }
-        if (n > 65536) {
-            n = 65536;
+        if (n > MAX_FFT_SAMPLES) {
+            n = MAX_FFT_SAMPLES;
         }
     } else {
-        if (n < 16) {
-            n = 16;
+        if (n < MIN_REQUESTED_FFT_SAMPLES) {
+            n = MIN_REQUESTED_FFT_SAMPLES;
         }
-        if (n > 65536) {
-            n = 65536;
+        if (n > MAX_FFT_SAMPLES) {
+            n = MAX_FFT_SAMPLES;
         }
     }
 
@@ -231,7 +233,11 @@ FftResult FftProcessor::compute(
     // Escala unilateral de pico. DC e Nyquist têm peso unitário.
     const double norm = 1.0 / (window_sum * 0.5);
 
-    double max_mag = -1e9;
+    constexpr double NEAR_ZERO_MAGNITUDE_V = 1e-12;
+    constexpr double NEAR_ZERO_DISPLAY_DB = -120.0;
+    constexpr double AMPLITUDE_DECIBEL_FACTOR = 20.0;
+    constexpr double PEAK_SEARCH_INITIAL_MAGNITUDE = -1e9;
+    double max_mag = PEAK_SEARCH_INITIAL_MAGNITUDE;
     size_t max_idx = 0;
 
     for (size_t k = 0; k < num_bins; ++k) {
@@ -243,18 +249,18 @@ FftResult FftProcessor::compute(
 
         if (scale == FftScaleType::Decibels) {
             // Referência de 1 V pico, com valor de exibição definido para bins quase nulos.
-            if (mag <= 1e-12) {
-                mag = -120.0;
+            if (mag <= NEAR_ZERO_MAGNITUDE_V) {
+                mag = NEAR_ZERO_DISPLAY_DB;
             } else {
-                mag = 20.0 * std::log10(mag);
+                mag = AMPLITUDE_DECIBEL_FACTOR * std::log10(mag);
             }
         } else if (scale == FftScaleType::DecibelsRms) {
             // Padrão dBV referenciado a 1 V RMS (senoide V_rms = V_peak / sqrt(2) para AC)
             double mag_rms = edge_bin ? mag : (mag / std::numbers::sqrt2);
-            if (mag_rms <= 1e-12) {
-                mag = -120.0;
+            if (mag_rms <= NEAR_ZERO_MAGNITUDE_V) {
+                mag = NEAR_ZERO_DISPLAY_DB;
             } else {
-                mag = 20.0 * std::log10(mag_rms);
+                mag = AMPLITUDE_DECIBEL_FACTOR * std::log10(mag_rms);
             }
         } else if (scale == FftScaleType::LinearRms) {
             // Escala linear RMS (V_rms = V_peak / sqrt(2) para componentes AC)

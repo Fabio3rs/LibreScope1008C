@@ -475,8 +475,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     } catch (const std::exception&) {
         return std::unexpected(core::DeviceError::IoError);
     }
-    session_uuid_[6] = (session_uuid_[6] & 0x0f) | 0x40;
-    session_uuid_[8] = (session_uuid_[8] & 0x3f) | 0x80;
+    constexpr int UUID_VERSION_OFFSET_BYTES = 6;
+    constexpr int UUID_VARIANT_OFFSET_BYTES = 8;
+    session_uuid_[UUID_VERSION_OFFSET_BYTES] = (session_uuid_[UUID_VERSION_OFFSET_BYTES] & 0x0f) | 0x40;
+    session_uuid_[UUID_VARIANT_OFFSET_BYTES] = (session_uuid_[UUID_VARIANT_OFFSET_BYTES] & 0x3f) | 0x80;
     max_rotation_ns_.store(0, std::memory_order_relaxed);
     durability_.reset();
     if (policy_.sync_segments && policy_.background_sync) {
@@ -602,7 +604,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     ++global_total_blocks_;
 
     size_t batch_pts = 0;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (channel_mask_ & (1U << ch)) {
             batch_pts = batch.sample_count(ch);
             break;
@@ -707,7 +709,7 @@ std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool fina
     for (size_t i = 0; i < completed_segments_.size(); ++i) {
         const auto& seg = completed_segments_[i];
         std::ostringstream crc_hex;
-        crc_hex << "0x" << std::hex << std::setfill('0') << std::setw(8) << seg.file_crc32;
+        crc_hex << MANIFEST_CRC32_PREFIX << std::hex << std::setfill('0') << std::setw(MANIFEST_CRC32_HEX_DIGITS) << seg.file_crc32;
 
         Json::object obj;
         obj["index"] = static_cast<int>(seg.index);

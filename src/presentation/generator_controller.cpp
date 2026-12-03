@@ -117,13 +117,17 @@ void GeneratorController::set_cursor2_percent(double p) {
 }
 
 void GeneratorController::update_readout() {
-    const double period_s = pattern_.total_period_us() / 1'000'000.0;
-    const double t1_deg = cursor1_percent_ * 720.0;
-    const double t1_ms = cursor1_percent_ * period_s * 1000.0;
-    const double t2_deg = cursor2_percent_ * 720.0;
-    const double t2_ms = cursor2_percent_ * period_s * 1000.0;
+    constexpr double MICROSECONDS_PER_SECOND = 1'000'000.0;
+    constexpr double MILLISECONDS_PER_SECOND = 1000.0;
+    constexpr double HERTZ_PER_KILOHERTZ = 1000.0;
+    constexpr double PATTERN_AXIS_SPAN_DEGREES = 720.0;
+    const double period_s = pattern_.total_period_us() / MICROSECONDS_PER_SECOND;
+    const double t1_deg = cursor1_percent_ * PATTERN_AXIS_SPAN_DEGREES;
+    const double t1_ms = cursor1_percent_ * period_s * MILLISECONDS_PER_SECOND;
+    const double t2_deg = cursor2_percent_ * PATTERN_AXIS_SPAN_DEGREES;
+    const double t2_ms = cursor2_percent_ * period_s * MILLISECONDS_PER_SECOND;
     readout_text_ = QString("Freq = %1 kHz   T1 = %2° (%3 ms)   T2 = %4° (%5 ms)   ΔT = %6° (%7 ms)")
-        .arg(pattern_.frequency_hz() / 1000.0, 0, 'f', 3)
+        .arg(pattern_.frequency_hz() / HERTZ_PER_KILOHERTZ, 0, 'f', 3)
         .arg(t1_deg, 0, 'f', 0)
         .arg(t1_ms, 0, 'f', 3)
         .arg(t2_deg, 0, 'f', 0)

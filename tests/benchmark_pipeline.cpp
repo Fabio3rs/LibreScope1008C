@@ -5,6 +5,8 @@
 #include <charconv>
 #include <ctime>
 #include <numeric>
+#include <numbers>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <algorithm>
@@ -38,8 +40,13 @@
 #include "hantek/dsp/xy_plot.hpp"
 #include "hantek/service/acquisition.hpp"
 #include "tests/support/temp_directory.hpp"
+#include "tools/benchmark_units.hpp"
 
 namespace {
+
+constexpr int FULL_CHANNEL_COUNT = static_cast<int>(hantek::core::SampleBatch::CHANNEL_SLOTS);
+constexpr double DSP_SYNTHETIC_SAMPLE_RATE_HZ = 200000.0;
+constexpr float DEFAULT_SYNTHETIC_FREQUENCY_HZ = 1000.0F;
 
 constexpr std::string_view target_architecture() noexcept {
 #if defined(__x86_64__) || defined(_M_X64)
@@ -91,12 +98,16 @@ struct BenchmarkStats {
         double min_v = times_us.front();
         double max_v = times_us.back();
         double med_v = (n % 2 == 0) ? (times_us[n / 2 - 1] + times_us[n / 2]) * 0.5 : times_us[n / 2];
-        double p95_v = times_us[static_cast<size_t>(std::ceil(n * 0.95)) - 1];
-        double p99_v = times_us[static_cast<size_t>(std::ceil(n * 0.99)) - 1];
+        constexpr double P95_FRACTION = 0.95;
+        constexpr double P99_FRACTION = 0.99;
+        double p95_v = times_us[static_cast<size_t>(std::ceil(n * P95_FRACTION)) - 1];
+        double p99_v = times_us[static_cast<size_t>(std::ceil(n * P99_FRACTION)) - 1];
 
-        double total_sec = sum * operations_per_timing / 1'000'000.0;
-        double throughput_mbs = (total_sec > 0.0 && total_bytes > 0) ? (total_bytes / (1024.0 * 1024.0)) / total_sec : 0.0;
-        double rate_ksas = (total_sec > 0.0 && total_samples > 0) ? (total_samples / 1000.0) / total_sec : 0.0;
+        constexpr double MICROSECONDS_PER_SECOND = 1'000'000.0;
+        constexpr double SAMPLES_PER_KILOSAMPLE = 1000.0;
+        double total_sec = sum * operations_per_timing / MICROSECONDS_PER_SECOND;
+        double throughput_mbs = (total_sec > 0.0 && total_bytes > 0) ? (total_bytes / bench::BYTES_PER_MIB) / total_sec : 0.0;
+        double rate_ksas = (total_sec > 0.0 && total_samples > 0) ? (total_samples / SAMPLES_PER_KILOSAMPLE) / total_sec : 0.0;
 
         return BenchmarkStats{
             .name = name,
@@ -133,15 +144,19 @@ size_t get_current_rss_bytes() {
 #endif
 }
 
-std::vector<float> generate_synthetic_signal(size_t count, float freq = 1000.0F,
-                                             float rate_hz = 200000.0F) {
+std::vector<float> generate_synthetic_signal(size_t count, float freq = DEFAULT_SYNTHETIC_FREQUENCY_HZ,
+                                             float rate_hz = static_cast<float>(DSP_SYNTHETIC_SAMPLE_RATE_HZ)) {
+    constexpr float SYNTHETIC_SINE_PEAK_V = 2.5F;
+    constexpr int TRANSIENT_PERIOD_SAMPLES = 500;
+    constexpr int TRANSIENT_WIDTH_SAMPLES = 5;
+    constexpr float TRANSIENT_HEIGHT_V = 3.0F;
     std::vector<float> data(count);
     float dt = 1.0F / rate_hz;
     for (size_t i = 0; i < count; ++i) {
         float t = i * dt;
-        float v = 2.5F * std::sin(2.0F * 3.14159265F * freq * t);
-        if (i % 500 < 5) {
-            v += 3.0F; // spike transiente
+        float v = SYNTHETIC_SINE_PEAK_V * std::sin(2.0F * std::numbers::pi_v<float> * freq * t);
+        if (i % TRANSIENT_PERIOD_SAMPLES < TRANSIENT_WIDTH_SAMPLES) {
+            v += TRANSIENT_HEIGHT_V;
         }
         data[i] = v;
     }
@@ -153,11 +168,12 @@ std::vector<float> generate_synthetic_signal(size_t count, float freq = 1000.0F,
 int main(int argc, char** argv) {
     const char* json_path = nullptr;
     bool sync_on_close = false;
-    unsigned channel_count = 8;
+    unsigned channel_count = FULL_CHANNEL_COUNT;
     bool raw_samples = false;
     constexpr size_t mib = 1024 * 1024;
     std::optional<size_t> replay_cache_limit;
-    size_t history_budget_bytes = 32 * mib;
+    constexpr int DEFAULT_HISTORY_BUDGET_MIB = 32;
+    size_t history_budget_bytes = DEFAULT_HISTORY_BUDGET_MIB * mib;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--sync-on-close" && !sync_on_close) {
@@ -167,7 +183,7 @@ int main(int argc, char** argv) {
             json_path = argv[++i];
         } else if (arg == "--channels" && i + 1 < argc &&
                    (std::string_view(argv[i + 1]) == "1" || std::string_view(argv[i + 1]) == "8")) {
-            channel_count = argv[++i][0] == '1' ? 1 : 8;
+            channel_count = argv[++i][0] == '1' ? 1 : FULL_CHANNEL_COUNT;
         } else if (arg == "--raw16" && !raw_samples) {
             raw_samples = true;
         } else if (arg == "--no-replay-cache" && !replay_cache_limit) {
@@ -203,7 +219,7 @@ int main(int argc, char** argv) {
               << "========================================================================================\n";
 
     const size_t initial_rss = get_current_rss_bytes();
-    std::cout << " Baseline Process RSS Memory: " << (initial_rss / (1024.0 * 1024.0)) << " MB\n"
+    std::cout << " Baseline Process RSS Memory: " << (initial_rss / bench::BYTES_PER_MIB) << " MB\n"
               << " Synthetic and isolated stages: acquisition, recording, index, DSP and geometry\n"
               << "========================================================================================\n\n";
 
@@ -228,7 +244,7 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        for (uint8_t ch = 0; ch < 8; ++ch) {
+        for (uint8_t ch = 0; ch < FULL_CHANNEL_COUNT; ++ch) {
             hantek::core::ChannelConfig cfg{};
             cfg.enabled = ch < channel_count;
             cfg.range = hantek::core::VoltageRange::Range_20V;
@@ -262,7 +278,8 @@ int main(int argc, char** argv) {
         if (!sim.start_acquisition(hantek::core::AcquisitionMode::Triggered)) {
             return 1;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        constexpr std::chrono::milliseconds SIMULATOR_OBSERVATION_INTERVAL{300};
+        std::this_thread::sleep_for(SIMULATOR_OBSERVATION_INTERVAL);
         if (!sim.stop_acquisition()) {
             return 1;
         }
@@ -288,7 +305,7 @@ int main(int argc, char** argv) {
     constexpr size_t num_blocks = 1000;
     constexpr size_t samples_per_channel = 500;
     constexpr double channel_rate = 200'000.0;
-    std::array<std::vector<float>, 8> expected_block;
+    std::array<std::vector<float>, FULL_CHANNEL_COUNT> expected_block;
     {
         hantek::recording::CaptureWriter writer;
         const auto channel_mask =
@@ -298,9 +315,10 @@ int main(int argc, char** argv) {
         auto transforms = raw_samples
             ? std::optional(hantek::recording::CaptureTransformExtension{}) : std::nullopt;
         if (transforms) {
+            constexpr int CALIBRATION_OFFSET_DIVISOR = 8;
             for (size_t ch = 0; ch < channel_count; ++ch) {
                 transforms->channels[ch].cal_offset =
-                    static_cast<float>(ch + 1) / 8;
+                    static_cast<float>(ch + 1) / CALIBRATION_OFFSET_DIVISOR;
             }
         }
         const hantek::recording::CaptureSegmentIdentity identity{.session_uuid = {1}, .index = 1};
@@ -313,9 +331,11 @@ int main(int argc, char** argv) {
         writer.enable_completion_trailer();
         hantek::core::SampleBatch batch{};
         batch.sample_rate_hz = channel_rate;
+        constexpr float FIRST_RECORDED_TONE_HZ = 1000.0F;
+        constexpr float RECORDED_TONE_STEP_HZ = 100.0F;
         for (size_t ch = 0; ch < channel_count; ++ch) {
             auto signal = generate_synthetic_signal(samples_per_channel,
-                                                    1000.0F + ch * 100.0F);
+                FIRST_RECORDED_TONE_HZ + ch * RECORDED_TONE_STEP_HZ, static_cast<float>(channel_rate));
             if (raw_samples) {
                 batch.transforms[ch] = transforms->channels[ch].to_transform();
                 auto& raw = batch.raw_channels[ch];
@@ -336,9 +356,11 @@ int main(int argc, char** argv) {
         times_us.reserve(num_blocks);
         size_t total_bytes_written = 0;
 
+        constexpr auto FIRST_BLOCK_TIMESTAMP_NS = 1'000'000'000ULL;
+        constexpr auto BLOCK_INTERVAL_NS = 2'500'000ULL;
         for (size_t i = 0; i < num_blocks; ++i) {
             batch.sequence_id = i;
-            batch.host_timestamp_ns = 1'000'000'000ULL + i * 2'500'000ULL;
+            batch.host_timestamp_ns = FIRST_BLOCK_TIMESTAMP_NS + i * BLOCK_INTERVAL_NS;
             auto t0 = std::chrono::steady_clock::now();
             auto w_res = writer.write_batch(batch);
             auto t1 = std::chrono::steady_clock::now();
@@ -390,15 +412,21 @@ int main(int argc, char** argv) {
 
         const size_t total_samples = reader.total_samples_per_channel();
         const size_t seek_iterations = 500;
+        constexpr int SEEK_PROBE_STRIDE_SAMPLES = 7919;
+        constexpr int SEEK_END_RESERVE_SAMPLES = 2000;
+        constexpr int SEEK_WINDOW_SAMPLES = 1000;
+        constexpr int SEEK_DISPLAY_WIDTH_PX = 512;
+        const size_t seek_span = total_samples > SEEK_END_RESERVE_SAMPLES
+            ? total_samples - SEEK_END_RESERVE_SAMPLES : 1;
         std::vector<double> seek_times_us;
         seek_times_us.reserve(seek_iterations);
 
         for (const auto* pass : {"first pass", "repeat"}) {
             seek_times_us.clear();
             for (size_t i = 0; i < seek_iterations; ++i) {
-                size_t sample_offset = (i * 7919) % (total_samples > 2000 ? total_samples - 2000 : 1);
+                const size_t sample_offset = (i * SEEK_PROBE_STRIDE_SAMPLES) % seek_span;
                 auto t0 = std::chrono::steady_clock::now();
-                auto win = reader.read_window(sample_offset, 1000, 512);
+                auto win = reader.read_window(sample_offset, SEEK_WINDOW_SAMPLES, SEEK_DISPLAY_WIDTH_PX);
                 auto t1 = std::chrono::steady_clock::now();
                 if (!win) {
                     std::cerr << "Falha ao ler a janela na amostra " << sample_offset << '\n';
@@ -445,19 +473,23 @@ int main(int argc, char** argv) {
     {
         const size_t window_sizes[] = {4000, 20000, 100000, 250000};
         for (size_t ws : window_sizes) {
-            std::vector<std::vector<float>> channels(8);
-            for (size_t ch = 0; ch < 8; ++ch) {
+            std::vector<std::vector<float>> channels(FULL_CHANNEL_COUNT);
+            for (size_t ch = 0; ch < FULL_CHANNEL_COUNT; ++ch) {
                 channels[ch] = generate_synthetic_signal(ws, 100.0F * (ch + 1));
             }
 
-            const size_t iterations = (ws >= 250000) ? 25 : 100;
+            constexpr int LARGE_MEASUREMENT_WINDOW_SAMPLES = 250000;
+            constexpr int LARGE_WINDOW_ITERATIONS = 25;
+            constexpr int STANDARD_WINDOW_ITERATIONS = 100;
+            const size_t iterations = (ws >= LARGE_MEASUREMENT_WINDOW_SAMPLES)
+                ? LARGE_WINDOW_ITERATIONS : STANDARD_WINDOW_ITERATIONS;
             std::vector<double> times_us;
             times_us.reserve(iterations);
 
             for (size_t it = 0; it < iterations; ++it) {
                 auto t0 = std::chrono::steady_clock::now();
-                for (size_t ch = 0; ch < 8; ++ch) {
-                    auto stats = hantek::dsp::SignalProcessor::calculate_all_measurements(channels[ch], 200000.0);
+                for (size_t ch = 0; ch < FULL_CHANNEL_COUNT; ++ch) {
+                    auto stats = hantek::dsp::SignalProcessor::calculate_all_measurements(channels[ch], DSP_SYNTHETIC_SAMPLE_RATE_HZ);
                     if (stats.vpp_volts < 0.0F) {
                         std::cout << " ";
                     }
@@ -468,7 +500,7 @@ int main(int argc, char** argv) {
             }
 
             std::string name = "20 Automatic Measurements (8 channels x " + std::to_string(ws) + " Sa)";
-            auto stats = BenchmarkStats::compute(name, times_us, 0, ws * 8 * iterations);
+            auto stats = BenchmarkStats::compute(name, times_us, 0, ws * FULL_CHANNEL_COUNT * iterations);
             results.push_back(stats);
             std::cout << "  OK (" << ws << " Sa: " << stats.median_us
                       << " us | P95: " << stats.p95_us << " us)" << std::endl;
@@ -481,17 +513,25 @@ int main(int argc, char** argv) {
     std::cout << "[BENCH 5/8] Espectro FFT Cooley-Tukey Radix-2 (FftProcessor) ... " << std::flush;
     {
         const size_t fft_sizes[] = {1024, 2048, 4096, 8192, 16384, 32768, 65536};
-        auto raw_signal = generate_synthetic_signal(65536, 2500.0F);
+        constexpr float FFT_INPUT_FREQUENCY_HZ = 2500.0F;
+        auto raw_signal = generate_synthetic_signal(fft_sizes[std::size(fft_sizes) - 1], FFT_INPUT_FREQUENCY_HZ);
+        const auto first_fft_result = results.size();
 
         for (size_t n : fft_sizes) {
-            const size_t iterations = (n >= 32768) ? 25 : ((n >= 8192) ? 50 : 100);
+            constexpr int LARGE_FFT_SAMPLES = 32768;
+            constexpr int MEDIUM_FFT_SAMPLES = 8192;
+            constexpr int LARGE_FFT_ITERATIONS = 25;
+            constexpr int MEDIUM_FFT_ITERATIONS = 50;
+            constexpr int SMALL_FFT_ITERATIONS = 100;
+            const size_t iterations = (n >= LARGE_FFT_SAMPLES) ? LARGE_FFT_ITERATIONS :
+                ((n >= MEDIUM_FFT_SAMPLES) ? MEDIUM_FFT_ITERATIONS : SMALL_FFT_ITERATIONS);
             std::vector<double> times_us;
             times_us.reserve(iterations);
 
             for (size_t it = 0; it < iterations; ++it) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::FftProcessor::compute(
-                    raw_signal, 200000.0, hantek::dsp::FftWindowType::Hanning,
+                    raw_signal, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::dsp::FftWindowType::Hanning,
                     hantek::dsp::FftScaleType::Decibels, n);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
@@ -514,7 +554,7 @@ int main(int argc, char** argv) {
             for (size_t it = 0; it < iterations; ++it) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::FftProcessor::compute(
-                    raw_signal, 200000.0, hantek::dsp::FftWindowType::Hanning,
+                    raw_signal, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::dsp::FftWindowType::Hanning,
                     hantek::dsp::FftScaleType::LinearRms, n);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
@@ -524,8 +564,8 @@ int main(int argc, char** argv) {
             results.push_back(BenchmarkStats::compute("FFT Radix-2 LinearRms (16384 points)", times_us));
         }
 
-        std::cout << "OK (1024 pts: " << results[results.size() - 8].median_us << " us, 65536 pts: "
-                  << results[results.size() - 2].median_us << " us, 16k RMS: "
+        std::cout << "OK (1024 pts: " << results[first_fft_result].median_us << " us, 65536 pts: "
+                  << results[first_fft_result + std::size(fft_sizes) - 1].median_us << " us, 16k RMS: "
                   << results.back().median_us << " us)\n";
     }
 
@@ -534,10 +574,13 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     std::cout << "[BENCH 6/8] Canal Matematico e Plano X-Y (Math & XyProcessor) ... " << std::flush;
     {
-        auto sig_a = generate_synthetic_signal(50000, 1000.0F);
-        auto sig_b = generate_synthetic_signal(50000, 1000.0F);
-        auto deep_a = generate_synthetic_signal(250000, 1000.0F);
-        auto deep_b = generate_synthetic_signal(250000, 1000.0F);
+        constexpr int STANDARD_INPUT_SAMPLES = 50000;
+        constexpr int DEEP_INPUT_SAMPLES = 250000;
+        constexpr double XY_DESKEW_SECONDS = 0.00005;
+        auto sig_a = generate_synthetic_signal(STANDARD_INPUT_SAMPLES);
+        auto sig_b = generate_synthetic_signal(STANDARD_INPUT_SAMPLES);
+        auto deep_a = generate_synthetic_signal(DEEP_INPUT_SAMPLES);
+        auto deep_b = generate_synthetic_signal(DEEP_INPUT_SAMPLES);
 
         // Math A - B (50k Sa)
         {
@@ -548,8 +591,8 @@ int main(int argc, char** argv) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::MathProcessor::compute(
                     hantek::dsp::MathOperator::Subtract,
-                    sig_a, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    sig_b, 200000.0, hantek::core::PhysicalUnit::Volts);
+                    sig_a, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    sig_b, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
@@ -568,8 +611,8 @@ int main(int argc, char** argv) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::MathProcessor::compute(
                     hantek::dsp::MathOperator::Multiply,
-                    sig_a, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    sig_b, 200000.0, hantek::core::PhysicalUnit::Volts);
+                    sig_a, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    sig_b, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
@@ -588,8 +631,8 @@ int main(int argc, char** argv) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::MathProcessor::compute(
                     hantek::dsp::MathOperator::Subtract,
-                    deep_a, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    deep_b, 200000.0, hantek::core::PhysicalUnit::Volts);
+                    deep_a, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    deep_b, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
@@ -607,9 +650,9 @@ int main(int argc, char** argv) {
             for (size_t it = 0; it < iterations; ++it) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::XyProcessor::compute(
-                    sig_a, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    sig_b, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    0.00005); // 50 us deskew
+                    sig_a, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    sig_b, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    XY_DESKEW_SECONDS);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
@@ -626,9 +669,9 @@ int main(int argc, char** argv) {
             for (size_t it = 0; it < iterations; ++it) {
                 auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::XyProcessor::compute(
-                    deep_a, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    deep_b, 200000.0, hantek::core::PhysicalUnit::Volts,
-                    0.00005); // 50 us deskew
+                    deep_a, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    deep_b, DSP_SYNTHETIC_SAMPLE_RATE_HZ, hantek::core::PhysicalUnit::Volts,
+                    XY_DESKEW_SECONDS);
                 auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
@@ -649,10 +692,12 @@ int main(int argc, char** argv) {
     {
         const size_t num_samples = 100000;
         const size_t target_pixels = 1920; // 1080p
-        std::vector<std::vector<float>> channels(8);
-        for (size_t ch = 0; ch < 8; ++ch) {
+        constexpr float DECIMATION_TONE_STEP_HZ = 200.0F;
+        constexpr float OPTIMIZER_SENTINEL = 0.12345F;
+        std::vector<std::vector<float>> channels(FULL_CHANNEL_COUNT);
+        for (size_t ch = 0; ch < FULL_CHANNEL_COUNT; ++ch) {
             channels[ch] =
-                generate_synthetic_signal(num_samples, 200.0F * (ch + 1));
+                generate_synthetic_signal(num_samples, DECIMATION_TONE_STEP_HZ * (ch + 1));
         }
 
         const size_t iterations = 100;
@@ -663,7 +708,7 @@ int main(int argc, char** argv) {
             auto t0 = std::chrono::steady_clock::now();
             float accum = 0.0F;
 
-            for (size_t ch = 0; ch < 8; ++ch) {
+            for (size_t ch = 0; ch < FULL_CHANNEL_COUNT; ++ch) {
                 const auto& samples = channels[ch];
                 double samples_per_pixel = static_cast<double>(num_samples) / static_cast<double>(target_pixels);
 
@@ -684,7 +729,7 @@ int main(int argc, char** argv) {
                     accum += min_val + max_val;
                 }
             }
-            if (accum == 0.12345F) {
+            if (accum == OPTIMIZER_SENTINEL) {
                 std::cout << " ";
             }
             auto t1 = std::chrono::steady_clock::now();
@@ -703,21 +748,27 @@ int main(int argc, char** argv) {
     {
         // 8.1 Benchmark de SampleBatchPool: 50.000 ciclos de acquire e recycle
         {
-            hantek::core::SampleBatchPool pool(256, 1000);
-            const size_t iterations = 50000;
-            std::vector<double> times_us;
-            times_us.reserve(1000);
-
+            constexpr int POOL_SLOTS = 256;
+            constexpr int POOL_INITIAL_CHANNEL_CAPACITY_SAMPLES = 1000;
+            constexpr int RECYCLED_CHANNELS = 2;
+            constexpr int RECYCLED_SAMPLES_PER_CHANNEL = 500;
+            constexpr size_t RECYCLED_BATCH_BYTES =
+                RECYCLED_CHANNELS * RECYCLED_SAMPLES_PER_CHANNEL * sizeof(float);
+            hantek::core::SampleBatchPool pool(POOL_SLOTS, POOL_INITIAL_CHANNEL_CAPACITY_SAMPLES);
+            constexpr size_t iterations = 50000;
             constexpr size_t step = 50;
+            std::vector<double> times_us;
+            times_us.reserve(iterations / step);
+
             size_t total_recycled_bytes = 0;
             for (size_t i = 0; i < iterations; i += step) {
                 auto t0 = std::chrono::steady_clock::now();
                 for (size_t s = 0; s < step; ++s) {
                     auto batch = pool.acquire();
                     batch.sequence_id = i + s;
-                    batch.channels[0].resize(500, 1.23F);
-                    batch.channels[1].resize(500, -2.34F);
-                    total_recycled_bytes += 1000 * sizeof(float);
+                    batch.channels[0].resize(RECYCLED_SAMPLES_PER_CHANNEL, 1.23F);
+                    batch.channels[1].resize(RECYCLED_SAMPLES_PER_CHANNEL, -2.34F);
+                    total_recycled_bytes += RECYCLED_BATCH_BYTES;
                     pool.recycle(std::move(batch));
                 }
                 auto t1 = std::chrono::steady_clock::now();
@@ -737,25 +788,30 @@ int main(int argc, char** argv) {
             size_t total_history_bytes = 0;
 
             hantek::core::SampleBatch sample_batch{};
-            sample_batch.sample_rate_hz = 200000.0;
-            for (size_t ch = 0; ch < 8; ++ch) {
+            constexpr double HISTORY_SAMPLE_RATE_HZ = 200000.0;
+            constexpr float FIRST_HISTORY_TONE_HZ = 500.0F;
+            constexpr float HISTORY_TONE_STEP_HZ = 100.0F;
+            sample_batch.sample_rate_hz = HISTORY_SAMPLE_RATE_HZ;
+            for (size_t ch = 0; ch < sample_batch.channels.size(); ++ch) {
                 sample_batch.channels[ch] = generate_synthetic_signal(
-                    samples_per_ch, 500.0F + ch * 100.0F);
+                    samples_per_ch, FIRST_HISTORY_TONE_HZ + ch * HISTORY_TONE_STEP_HZ,
+                    static_cast<float>(HISTORY_SAMPLE_RATE_HZ));
             }
 
+            const size_t samples_per_batch = sample_batch.channels.size() * samples_per_ch;
             for (size_t i = 0; i < num_batches; ++i) {
                 sample_batch.sequence_id = i;
-                sample_batch.timestamp_seconds = static_cast<double>(i) * (samples_per_ch / 200000.0);
+                sample_batch.timestamp_seconds = static_cast<double>(i) * (samples_per_ch / HISTORY_SAMPLE_RATE_HZ);
                 auto t0 = std::chrono::steady_clock::now();
                 history.publish(sample_batch);
                 auto t1 = std::chrono::steady_clock::now();
                 push_times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
-                total_history_bytes += 8 * samples_per_ch * sizeof(float);
+                total_history_bytes += samples_per_batch * sizeof(float);
             }
 
             auto stats = BenchmarkStats::compute("AcquisitionHistory Streaming Ingestion & Eviction (" +
                                                  std::to_string(history_budget_bytes / mib) + " MiB Budget)",
-                                                 push_times_us, total_history_bytes, num_batches * samples_per_ch * 8);
+                                                 push_times_us, total_history_bytes, num_batches * samples_per_batch);
             results.push_back(stats);
 
             history_final_status = history.status();
@@ -772,8 +828,9 @@ int main(int argc, char** argv) {
             const uint64_t last_seq = history_final_status.last.value_or(0);
             const uint64_t valid_range = (last_seq > first_seq + span_blocks) ? (last_seq - first_seq - span_blocks) : 1;
 
+            constexpr int HISTORY_QUERY_STRIDE = 37;
             for (size_t q = 0; q < query_iterations; ++q) {
-                uint64_t query_first = first_seq + ((q * 37) % valid_range);
+                uint64_t query_first = first_seq + ((q * HISTORY_QUERY_STRIDE) % valid_range);
                 bool is_continuous = false;
                 auto t0 = std::chrono::steady_clock::now();
                 auto span = history.read_continuous_channel_span(gen, query_first, span_blocks, 0, is_continuous);
@@ -797,8 +854,8 @@ int main(int argc, char** argv) {
     }
 
     const size_t final_rss = get_current_rss_bytes();
-    std::cout << "\n Final Process RSS Memory: " << (final_rss / (1024.0 * 1024.0)) << " MB "
-              << "(Delta: " << ((static_cast<double>(final_rss) - initial_rss) / (1024.0 * 1024.0)) << " MB)\n\n";
+    std::cout << "\n Final Process RSS Memory: " << (final_rss / bench::BYTES_PER_MIB) << " MB "
+              << "(Delta: " << ((static_cast<double>(final_rss) - initial_rss) / bench::BYTES_PER_MIB) << " MB)\n\n";
 
     // -------------------------------------------------------------------------
     // Tabela Sumária de Resultados
@@ -870,8 +927,8 @@ int main(int argc, char** argv) {
 #else
                  << "    \"rss_measurement\": \"peak_rss\",\n"
 #endif
-                 << "    \"initial_rss_mb\": " << (initial_rss / (1024.0 * 1024.0)) << ",\n"
-                 << "    \"final_rss_mb\": " << (final_rss / (1024.0 * 1024.0)) << "\n"
+                 << "    \"initial_rss_mb\": " << (initial_rss / bench::BYTES_PER_MIB) << ",\n"
+                 << "    \"final_rss_mb\": " << (final_rss / bench::BYTES_PER_MIB) << "\n"
                  << "  },\n"
                  << "  \"sla_targets\": {\n"
                  << "    \"desktop_frametime_p95_ms\": 10.0,\n"

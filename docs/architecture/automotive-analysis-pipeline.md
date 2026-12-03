@@ -28,15 +28,15 @@ Processa o sinal da roda dentada do virabrequim:
 - **Classificação do Sensor (`sensor_type`):** Diferenciação entre "Indutivo (CA)" (tensão alternada simétrica) e "Hall (Digital)" (níveis lógicos 0V e 5V).
 - **Detecção de Falha de Dentes (`missing_tooth_detected`):** Localização do vão de sincronismo de referência do cilindro 1 em PMS.
 - **Reconhecimento de Padrão (`detected_pattern`):** Identificação matemática entre padrões comuns:
-  - `60-2`: Relação entre o intervalo da falha e o período mediano dos dentes $> 2.3$.
-  - `36-1`: Relação entre o intervalo da falha e o período mediano dos dentes $> 1.8$ e $\le 2.3$.
+  - `60-2`: Relação entre o intervalo da falha e o período mediano dos dentes $\ge 2{,}5$.
+  - `36-1`: Relação entre o intervalo da falha e o período mediano dos dentes $\ge 1{,}75$ e $< 2{,}5$.
   - `Regular`: Roda sem falha identificada.
 - **Cálculo de Rotação (`engine_rpm`):** Estimativa exata da rotação instantânea em RPM a partir da frequência de dentes e número de dentes por volta.
 
 ### 2.3 Correlação CKP x CMP (`CkpCmpCorrelation`)
 Avalia a sincronização mecânica entre a árvore de manivelas (CKP) e a árvore de comando de válvulas (CMP):
 - **Defasagem Angular (`phase_offset_deg`):** Posição angular da borda de fase em relação à falha da roda fônica, expressa em graus de virabrequim no ciclo completo de 4 tempos ($0^\circ$ a $720^\circ$).
-- **Defasagem em Dentes (`tooth_offset`):** Contagem de dentes da roda fônica entre a falha e a borda do comando.
+- **Defasagem em Dentes (`tooth_offset`):** Defasagem arredondada em unidades de 6°, usando 60 posições por volta como referência inclusive quando o CKP identifica uma roda 36-1.
 - **Tolerância Mecânica (`in_tolerance`):** Validação para verificação de corrente/correia dentada fora de ponto ou folgas em variadores de fase (VVT).
 
 ### 2.4 Eletroinjetor (`InjectorDiagnostic`)

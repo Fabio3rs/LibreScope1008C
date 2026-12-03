@@ -13,6 +13,7 @@
 #include <algorithm>
 
 #include "hantek/core/errors.hpp"
+#include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -83,13 +84,20 @@ static int run_export(int argc, char* argv[]) try {
     }
     const std::string_view operation = argv[1];
     if (operation == "--drc-csv" || operation == "--drc-session-csv") {
-        if (argc != 5 || (std::string_view(argv[3]) != "-o" && std::string_view(argv[3]) != "--output")) {
+        constexpr int INPUT_PATH_INDEX = 2;
+        constexpr int OUTPUT_OPTION_INDEX = 3;
+        constexpr int OUTPUT_PATH_INDEX = 4;
+        constexpr int DRC_ARGUMENT_COUNT = OUTPUT_PATH_INDEX + 1;
+        if (argc != DRC_ARGUMENT_COUNT ||
+            (std::string_view(argv[OUTPUT_OPTION_INDEX]) != "-o" &&
+             std::string_view(argv[OUTPUT_OPTION_INDEX]) != "--output")) {
             print_usage(argv[0]);
             return 1;
         }
         std::signal(SIGINT, signal_handler);
         std::signal(SIGTERM, signal_handler);
-        return export_drc_csv(hantek::service::argument_path(argv[2]), hantek::service::argument_path(argv[4]),
+        return export_drc_csv(hantek::service::argument_path(argv[INPUT_PATH_INDEX]),
+                              hantek::service::argument_path(argv[OUTPUT_PATH_INDEX]),
                               operation == "--drc-session-csv");
     }
 
@@ -97,7 +105,7 @@ static int run_export(int argc, char* argv[]) try {
     std::filesystem::path output_path;
     std::filesystem::path scope_template;
     hantek::recording::ExportOptions options;
-    constexpr size_t mib = 1024 * 1024;
+    constexpr size_t BYTES_PER_MIB = 1024 * 1024;
     size_t cache_limit = 0;
 
     const auto bad_argument = [](std::string_view name) {
@@ -136,7 +144,8 @@ static int run_export(int argc, char* argv[]) try {
                     size_t comma = chs.find(',', pos);
                     std::string token = chs.substr(pos, (comma == std::string::npos) ? std::string::npos : (comma - pos));
                     unsigned ch = 0;
-                    if (!parse_nonnegative(token, ch) || ch < 1 || ch > 8) {
+                    if (!parse_nonnegative(token, ch) || ch < 1 ||
+                        ch > static_cast<unsigned>(hantek::recording::CAPTURE_CHANNEL_SLOTS)) {
                         return bad_argument(arg);
                     }
                     mask |= static_cast<uint8_t>(1U << (ch - 1));
@@ -176,10 +185,10 @@ static int run_export(int argc, char* argv[]) try {
             const std::string_view value = i + 1 < argc ? argv[++i] : "";
             size_t count = 0;
             if (!parse_nonnegative(value, count) ||
-                count > std::numeric_limits<size_t>::max() / mib) {
+                count > std::numeric_limits<size_t>::max() / BYTES_PER_MIB) {
                 return bad_argument(arg);
             }
-            cache_limit = count * mib;
+            cache_limit = count * BYTES_PER_MIB;
         } else if (arg == "--precision" && i + 1 < argc) {
             if (!parse_nonnegative(argv[++i], options.float_precision)) {
                 return bad_argument(arg);
@@ -253,10 +262,10 @@ static int run_export(int argc, char* argv[]) try {
     hantek::recording::StreamingExporter exporter;
 
     auto progress_callback = [](const hantek::recording::ExportProgress& prog) -> bool {
-        const int bar_width = 40;
-        int filled = static_cast<int>(prog.progress_fraction * bar_width);
+        constexpr int PROGRESS_BAR_COLUMNS = 40;
+        int filled = static_cast<int>(prog.progress_fraction * PROGRESS_BAR_COLUMNS);
         std::cout << "\r[EXPORTANDO] [";
-        for (int i = 0; i < bar_width; ++i) {
+        for (int i = 0; i < PROGRESS_BAR_COLUMNS; ++i) {
             if (i < filled) {
                 std::cout << "=";
             } else if (i == filled) {

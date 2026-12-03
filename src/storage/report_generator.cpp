@@ -1,6 +1,7 @@
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/dsp/measurements.hpp"
 #include "hantek/core/staged_output.hpp"
+#include "hantek/presentation/waveform_grid.hpp"
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <cmath>
 #include <algorithm>
+#include <tuple>
 
 #include <QPainter>
 #include <QPdfWriter>
@@ -29,6 +31,9 @@
 namespace hantek::storage {
 
 namespace {
+
+constexpr int MIN_CHART_WIDTH_PX = 640;
+constexpr int MIN_CHART_HEIGHT_PX = 360;
 
 bool has_time_selection(double start, double end) {
     return start > 0.0 || end > start;
@@ -95,30 +100,37 @@ std::string get_current_timestamp_iso() {
 }
 
 QString format_time_value(double t_sec) {
+    constexpr double SECONDS_PER_MILLISECOND = 1e-3;
+    constexpr double SECONDS_PER_MICROSECOND = 1e-6;
+    constexpr double MILLISECONDS_PER_SECOND = 1e3;
+    constexpr double MICROSECONDS_PER_SECOND = 1e6;
+    constexpr double NANOSECONDS_PER_SECOND = 1e9;
     if (t_sec <= 0.0) {
         return "0.0 s";
     }
     if (t_sec >= 1.0) {
         return QString::number(t_sec, 'f', 3) + " s";
     }
-    if (t_sec >= 1e-3) {
-        return QString::number(t_sec * 1e3, 'f', 3) + " ms";
+    if (t_sec >= SECONDS_PER_MILLISECOND) {
+        return QString::number(t_sec * MILLISECONDS_PER_SECOND, 'f', 3) + " ms";
     }
-    if (t_sec >= 1e-6) {
-        return QString::number(t_sec * 1e6, 'f', 3) + " \xC2\xB5s";
+    if (t_sec >= SECONDS_PER_MICROSECOND) {
+        return QString::number(t_sec * MICROSECONDS_PER_SECOND, 'f', 3) + " \xC2\xB5s";
     }
-    return QString::number(t_sec * 1e9, 'f', 2) + " ns";
+    return QString::number(t_sec * NANOSECONDS_PER_SECOND, 'f', 2) + " ns";
 }
 
 QString format_frequency(double hz) {
+    constexpr double HZ_PER_MEGAHERTZ = 1e6;
+    constexpr double HZ_PER_KILOHERTZ = 1e3;
     if (!std::isfinite(hz) || hz <= 0.0) {
         return "Desconhecida";
     }
-    if (hz >= 1e6) {
-        return QString::number(hz / 1e6, 'f', 3) + " MHz";
+    if (hz >= HZ_PER_MEGAHERTZ) {
+        return QString::number(hz / HZ_PER_MEGAHERTZ, 'f', 3) + " MHz";
     }
-    if (hz >= 1e3) {
-        return QString::number(hz / 1e3, 'f', 3) + " kHz";
+    if (hz >= HZ_PER_KILOHERTZ) {
+        return QString::number(hz / HZ_PER_KILOHERTZ, 'f', 3) + " kHz";
     }
     return QString::number(hz, 'f', 2) + " Hz";
 }
@@ -128,11 +140,14 @@ QString format_voltage_value(double v, const std::string& unit) {
         return "---";
     }
     const QString suffix = unit.empty() ? QString{} : " " + QString::fromStdString(unit);
-    if (std::abs(v) < 1e-9) {
+    constexpr double ZERO_DISPLAY_THRESHOLD = 1e-9;
+    if (std::abs(v) < ZERO_DISPLAY_THRESHOLD) {
         return "0.00" + suffix;
     }
-    if (std::abs(v) < 0.1 && unit == "V") {
-        return QString::number(v * 1000.0, 'f', 2) + " mV";
+    constexpr double MILLIVOLT_DISPLAY_THRESHOLD_V = 0.1;
+    constexpr double MILLIVOLTS_PER_VOLT = 1000.0;
+    if (std::abs(v) < MILLIVOLT_DISPLAY_THRESHOLD_V && unit == "V") {
+        return QString::number(v * MILLIVOLTS_PER_VOLT, 'f', 2) + " mV";
     }
     return QString::number(v, 'f', 3) + suffix;
 }
@@ -200,10 +215,10 @@ ReportOptions ReportOptions::from_variant_map(const QVariantMap& map) {
         opt.end_time_s = map.value("end_time_s").toDouble();
     }
     if (map.contains("chart_width")) {
-        opt.chart_width = std::max(640, map.value("chart_width").toInt());
+        opt.chart_width = std::max(MIN_CHART_WIDTH_PX, map.value("chart_width").toInt());
     }
     if (map.contains("chart_height")) {
-        opt.chart_height = std::max(360, map.value("chart_height").toInt());
+        opt.chart_height = std::max(MIN_CHART_HEIGHT_PX, map.value("chart_height").toInt());
     }
 
     return opt;
@@ -241,8 +256,8 @@ QImage ReportGenerator::render_waveform_image(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    const int w = std::max(640, options.chart_width);
-    const int h = std::max(360, options.chart_height);
+    const int w = std::max(MIN_CHART_WIDTH_PX, options.chart_width);
+    const int h = std::max(MIN_CHART_HEIGHT_PX, options.chart_height);
     QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
 
     // Esquema de cores: Impressão clara (fundo branco) ou Tema Escuro
@@ -268,11 +283,13 @@ QImage ReportGenerator::render_waveform_image(
     const QRect plot_rect(margin_left, margin_top, w - margin_left - margin_right, h - margin_top - margin_bottom);
 
     // 1. Fundo da grade
-    p.fillRect(plot_rect, options.print_friendly ? QColor(0xFA, 0xFA, 0xFB) : QColor(0x08, 0x0B, 0x10));
+    constexpr QColor PRINT_PLOT_BACKGROUND{0xFA, 0xFA, 0xFB};
+    constexpr QColor DARK_PLOT_BACKGROUND{0x08, 0x0B, 0x10};
+    p.fillRect(plot_rect, options.print_friendly ? PRINT_PLOT_BACKGROUND : DARK_PLOT_BACKGROUND);
 
     // 2. Desenho do reticulado padrão (10 divisões horizontais x 8 divisões verticais)
-    const int num_div_x = 10;
-    const int num_div_y = 8;
+    constexpr int num_div_x = presentation::WAVEFORM_HORIZONTAL_DIVISIONS;
+    constexpr int num_div_y = presentation::WAVEFORM_VERTICAL_DIVISIONS;
 
     p.setPen(QPen(grid_color, 1.0, Qt::DashLine));
     for (int i = 1; i < num_div_x; ++i) {
@@ -285,18 +302,27 @@ QImage ReportGenerator::render_waveform_image(
     }
 
     // Eixos centrais mais destacados
-    p.setPen(QPen(center_axis_color, 1.5, Qt::SolidLine));
+    constexpr double CENTER_AXIS_WIDTH_PX = 1.5;
+    p.setPen(QPen(center_axis_color, CENTER_AXIS_WIDTH_PX, Qt::SolidLine));
     const int center_x = plot_rect.left() + plot_rect.width() / 2;
     const int center_y = plot_rect.top() + plot_rect.height() / 2;
     p.drawLine(center_x, plot_rect.top(), center_x, plot_rect.bottom());
     p.drawLine(plot_rect.left(), center_y, plot_rect.right(), center_y);
 
     // Borda do osciloscópio
-    p.setPen(QPen(border_color, 1.5));
+    constexpr double PLOT_BORDER_WIDTH_PX = 1.5;
+    p.setPen(QPen(border_color, PLOT_BORDER_WIDTH_PX));
     p.drawRect(plot_rect);
 
     // 3. Renderização das Formas de Onda
     p.setClipRect(plot_rect);
+    constexpr int BRIGHT_RGB_COMPONENT_THRESHOLD = 200;
+    constexpr int DIM_RGB_COMPONENT_THRESHOLD = 50;
+    constexpr QColor PRINT_YELLOW_TRACE{0xD9, 0x82, 0x00};
+    constexpr auto is_bright_yellow = [](const QColor& color) {
+        return color.red() > BRIGHT_RGB_COMPONENT_THRESHOLD &&
+               color.green() > BRIGHT_RGB_COMPONENT_THRESHOLD && color.blue() < DIM_RGB_COMPONENT_THRESHOLD;
+    };
 
     bool any_channel_rendered = false;
     size_t acquisition_points = 0;
@@ -318,11 +344,13 @@ QImage ReportGenerator::render_waveform_image(
 
         QColor trace_color(QString::fromStdString(ch.color));
         if (options.print_friendly) {
-            // Em fundo branco, clarear cores muito brilhantes como amarelo puro para melhorar legibilidade
-            if (trace_color.red() > 200 && trace_color.green() > 200 && trace_color.blue() < 50) {
-                trace_color = QColor(0xD9, 0x82, 0x00); // Ocre automotivo escurecido
-            } else if (trace_color.green() > 200 && trace_color.blue() > 200 && trace_color.red() < 50) {
-                trace_color = QColor(0x00, 0x8A, 0x99); // Teal escurecido
+            // Em fundo branco, escurecer amarelo e ciano muito claros para melhorar a legibilidade.
+            constexpr QColor PRINT_CYAN_TRACE{0x00, 0x8A, 0x99};
+            if (is_bright_yellow(trace_color)) {
+                trace_color = PRINT_YELLOW_TRACE;
+            } else if (trace_color.green() > BRIGHT_RGB_COMPONENT_THRESHOLD &&
+                       trace_color.blue() > BRIGHT_RGB_COMPONENT_THRESHOLD && trace_color.red() < DIM_RGB_COMPONENT_THRESHOLD) {
+                trace_color = PRINT_CYAN_TRACE;
             }
         }
 
@@ -341,7 +369,8 @@ QImage ReportGenerator::render_waveform_image(
         const int px_count = plot_rect.width();
         QVector<QPointF> points;
         points.reserve(px_count * 2);
-        p.setPen(QPen(trace_color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        constexpr double CHANNEL_TRACE_WIDTH_PX = 1.8;
+        p.setPen(QPen(trace_color, CHANNEL_TRACE_WIDTH_PX, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         const auto draw_segment = [&] {
             if (points.empty()) {
                 return;
@@ -408,7 +437,9 @@ QImage ReportGenerator::render_waveform_image(
         (!acquisition_points || known_ref_rate == has_known_sample_rate(data));
     if (show_reference) {
         const auto& ref = *data.reference_trace;
-        QColor ref_color = options.print_friendly ? QColor(0x7F, 0x56, 0xD9) : QColor(0xEE, 0xEE, 0xEE);
+        constexpr QColor PRINT_REFERENCE_TRACE{0x7F, 0x56, 0xD9};
+        constexpr QColor DARK_REFERENCE_TRACE{0xEE, 0xEE, 0xEE};
+        const QColor ref_color = options.print_friendly ? PRINT_REFERENCE_TRACE : DARK_REFERENCE_TRACE;
 
         const size_t n_ref = ref.samples.size();
         double reference_span = static_cast<double>(acquisition_points ? acquisition_points : n_ref);
@@ -423,7 +454,8 @@ QImage ReportGenerator::render_waveform_image(
         QVector<QPointF> ref_points;
         const int px_count = plot_rect.width();
         ref_points.reserve(px_count);
-        p.setPen(QPen(ref_color, 2.0, Qt::DashLine));
+        constexpr double REFERENCE_TRACE_WIDTH_PX = 2.0;
+        p.setPen(QPen(ref_color, REFERENCE_TRACE_WIDTH_PX, Qt::DashLine));
         const auto draw_reference_segment = [&] {
             if (ref_points.empty()) {
                 return;
@@ -461,13 +493,15 @@ QImage ReportGenerator::render_waveform_image(
     // 4. Mensagem para relatório vazio (Critério G33)
     if (!any_channel_rendered) {
         p.setPen(QPen(muted_text));
-        QFont empty_font("Segoe UI, Arial, sans-serif", 13, QFont::Bold);
+        constexpr int EMPTY_MESSAGE_FONT_PT = 13;
+        QFont empty_font("Segoe UI, Arial, sans-serif", EMPTY_MESSAGE_FONT_PT, QFont::Bold);
         p.setFont(empty_font);
         p.drawText(plot_rect, Qt::AlignCenter, "Nenhum sinal capturado no intervalo selecionado.");
     }
 
     // 5. Cabeçalho e Legendas na moldura
-    QFont label_font("Segoe UI, Arial, sans-serif", 9);
+    constexpr int CHART_LABEL_FONT_PT = 9;
+    QFont label_font("Segoe UI, Arial, sans-serif", CHART_LABEL_FONT_PT);
     p.setFont(label_font);
 
     // Linha superior: Base de Tempo e Disparo
@@ -481,16 +515,20 @@ QImage ReportGenerator::render_waveform_image(
             : "Eixo horizontal por índice de amostra";
     const QString timebase_info = horizontal_info + "  |  Taxa: " + format_frequency(axis_rate) +
                                   "  |  " + QString::fromStdString(data.trigger_description);
-    p.drawText(plot_rect.left(), margin_top - 12, timebase_info);
+    constexpr int TIMEBASE_BASELINE_ABOVE_PLOT_PX = 12;
+    p.drawText(plot_rect.left(), margin_top - TIMEBASE_BASELINE_ABOVE_PLOT_PX, timebase_info);
 
     // Linha inferior: Badges de canais ativos e suas escalas
+    constexpr int BADGE_HORIZONTAL_PADDING_PX = 8;
+    constexpr int BADGE_HEIGHT_PX = 20;
+    constexpr int BADGE_ROW_END_RESERVE_PX = 80;
     int badge_x = plot_rect.left();
     const int badge_y = plot_rect.bottom() + 18;
 
     const auto draw_badge = [&](const WaveformExportData::ChannelData& ch) {
         QColor ch_color(QString::fromStdString(ch.color));
-        if (options.print_friendly && ch_color.red() > 200 && ch_color.green() > 200 && ch_color.blue() < 50) {
-            ch_color = QColor(0xD9, 0x82, 0x00);
+        if (options.print_friendly && is_bright_yellow(ch_color)) {
+            ch_color = PRINT_YELLOW_TRACE;
         }
 
         const QString suffix = ch.unit.empty() ? QString{} : " " + QString::fromStdString(ch.unit);
@@ -498,27 +536,32 @@ QImage ReportGenerator::render_waveform_image(
                                    QString::number(ch.volt_div, 'g', 3) + suffix + "/div";
 
         QFontMetrics fm(label_font);
-        int badge_w = fm.horizontalAdvance(badge_text) + 16;
+        int badge_w = fm.horizontalAdvance(badge_text) + 2 * BADGE_HORIZONTAL_PADDING_PX;
 
         // Caixa colorida
-        p.fillRect(badge_x, badge_y, badge_w, 20, QColor(ch_color.red(), ch_color.green(), ch_color.blue(), 40));
-        p.setPen(QPen(ch_color, 1.5));
-        p.drawRect(badge_x, badge_y, badge_w, 20);
+        constexpr int BADGE_FILL_ALPHA = 40;
+        constexpr double BADGE_BORDER_WIDTH_PX = 1.5;
+        p.fillRect(badge_x, badge_y, badge_w, BADGE_HEIGHT_PX,
+                   QColor(ch_color.red(), ch_color.green(), ch_color.blue(), BADGE_FILL_ALPHA));
+        p.setPen(QPen(ch_color, BADGE_BORDER_WIDTH_PX));
+        p.drawRect(badge_x, badge_y, badge_w, BADGE_HEIGHT_PX);
 
         p.setPen(QPen(text_color));
-        p.drawText(badge_x + 8, badge_y + 14, badge_text);
+        constexpr int BADGE_TEXT_BASELINE_PX = 14;
+        p.drawText(badge_x + BADGE_HORIZONTAL_PADDING_PX, badge_y + BADGE_TEXT_BASELINE_PX, badge_text);
 
-        badge_x += badge_w + 10;
+        constexpr int BADGE_GAP_PX = 10;
+        badge_x += badge_w + BADGE_GAP_PX;
     };
     for (const auto& ch : data.channels) {
         if (ch.active) {
             draw_badge(ch);
         }
-        if (badge_x > plot_rect.right() - 80) {
+        if (badge_x > plot_rect.right() - BADGE_ROW_END_RESERVE_PX) {
             break;
         }
     }
-    if (show_reference && badge_x <= plot_rect.right() - 80) {
+    if (show_reference && badge_x <= plot_rect.right() - BADGE_ROW_END_RESERVE_PX) {
         draw_badge(*data.reference_trace);
     }
 
@@ -710,7 +753,7 @@ static std::expected<std::string, std::string> build_report_html(
 
     // Tabela de 20 Medições Físicas
     if (options.include_measurements_table) {
-        std::array<core::ChannelStatistics, 8> selection_stats{};
+        std::array<core::ChannelStatistics, std::tuple_size_v<decltype(data.channels)>> selection_stats{};
         for (size_t i = 0; i < data.channels.size(); ++i) {
             const auto& channel = data.channels[i];
             if (!channel.active || channel.samples.empty()) {
@@ -841,8 +884,11 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
     {
         QPdfWriter writer(&out);
         writer.setPageSize(QPageSize(QPageSize::A4));
-        writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
-        writer.setResolution(300);
+        constexpr int PDF_PAGE_MARGIN_MM = 12;
+        constexpr int PDF_RESOLUTION_DPI = 300;
+        writer.setPageMargins(QMarginsF(PDF_PAGE_MARGIN_MM, PDF_PAGE_MARGIN_MM,
+                                        PDF_PAGE_MARGIN_MM, PDF_PAGE_MARGIN_MM), QPageLayout::Millimeter);
+        writer.setResolution(PDF_RESOLUTION_DPI);
         doc.print(&writer);
     }
     if (out.size() <= 0 || out.error() != QFileDevice::NoError ||
@@ -930,11 +976,13 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     out << "\n";
 
     // Linhas de Dados
-    out << std::fixed << std::setprecision(6);
+    constexpr int TABLE_VOLTAGE_DECIMALS = 6;
+    constexpr int TABLE_TIME_DECIMALS = 9;
+    out << std::fixed << std::setprecision(TABLE_VOLTAGE_DECIMALS);
     for (size_t i = s_start; i < s_end; ++i) {
         if (known_rate) {
-            out << std::setprecision(9) << static_cast<double>(i) * dt
-                << std::setprecision(6);
+            out << std::setprecision(TABLE_TIME_DECIMALS) << static_cast<double>(i) * dt
+                << std::setprecision(TABLE_VOLTAGE_DECIMALS);
         } else {
             out << i;
         }

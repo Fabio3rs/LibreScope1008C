@@ -4,6 +4,13 @@
 #include <iomanip>
 
 namespace hantek::recording {
+namespace {
+
+constexpr double MIN_RATE_ELAPSED_SECONDS = 0.001;
+constexpr double BYTES_PER_MIB = 1024.0 * 1024.0;
+constexpr double SAMPLES_PER_KILOSAMPLE = 1000.0;
+
+} // namespace
 
 SessionTelemetry::SessionTelemetry() {
     reset();
@@ -78,26 +85,26 @@ double SessionTelemetry::elapsed_seconds() const noexcept {
 
 double SessionTelemetry::throughput_mb_per_sec() const noexcept {
     double sec = elapsed_seconds();
-    if (sec <= 0.001) {
+    if (sec <= MIN_RATE_ELAPSED_SECONDS) {
         return 0.0;
     }
     double bytes = static_cast<double>(total_bytes_.load(std::memory_order_relaxed));
-    return (bytes / (1024.0 * 1024.0)) / sec;
+    return (bytes / BYTES_PER_MIB) / sec;
 }
 
 double SessionTelemetry::throughput_ksa_per_sec() const noexcept {
     double sec = elapsed_seconds();
-    if (sec <= 0.001) {
+    if (sec <= MIN_RATE_ELAPSED_SECONDS) {
         return 0.0;
     }
     double samples = static_cast<double>(total_samples_.load(std::memory_order_relaxed));
-    return (samples / 1000.0) / sec;
+    return (samples / SAMPLES_PER_KILOSAMPLE) / sec;
 }
 
 std::string SessionTelemetry::format_status_line() const {
     std::ostringstream ss;
     double sec = elapsed_seconds();
-    double mb = static_cast<double>(total_bytes_.load(std::memory_order_relaxed)) / (1024.0 * 1024.0);
+    double mb = static_cast<double>(total_bytes_.load(std::memory_order_relaxed)) / BYTES_PER_MIB;
 
     ss << "[" << std::fixed << std::setprecision(1) << sec << "s] "
        << "Blocks: " << total_blocks_.load(std::memory_order_relaxed) << " | "

@@ -127,7 +127,7 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
     if (o.storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16) {
         transforms.emplace();
     }
-    for (int ch = 0; ch < 8; ++ch) {
+    for (int ch = 0; ch < AcquisitionOptions::CHANNEL_SLOTS; ++ch) {
         auto& cfg = o.channel_settings[ch];
         cfg.enabled = (o.channel_mask & (1U << ch)) != 0;
         if (ranges && cfg.enabled) {
@@ -185,9 +185,10 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
 
     auto* sim_dev = dynamic_cast<hantek::backends::SimulatedDevice*>(device.get());
     if (sim_dev && o.sim_ch1_hz) {
+        constexpr float REFERENCE_TONE_PEAK_V = 2.5F;
         hantek::backends::SyntheticChannelParams params;
         params.frequency_hz = *o.sim_ch1_hz;
-        params.amplitude_volts = 2.5F;
+        params.amplitude_volts = REFERENCE_TONE_PEAK_V;
         sim_dev->set_synthetic_channel(0, params);
     }
     if (sim_dev && o.single_mode) {
@@ -292,16 +293,18 @@ recording::ClosureReason closure_reason(const AcquisitionOptions& o, core::Devic
 
 // MemAvailable from /proc/meminfo, when the platform has it.
 std::optional<std::uint64_t> available_memory_bytes() {
+    constexpr std::string_view AVAILABLE_MEMORY_FIELD = "MemAvailable:";
+    constexpr int BYTES_PER_KIB = 1024;
     std::ifstream meminfo("/proc/meminfo");
     std::string line;
     while (std::getline(meminfo, line)) {
-        if (!line.starts_with("MemAvailable:")) {
+        if (!line.starts_with(AVAILABLE_MEMORY_FIELD)) {
             continue;
         }
-        std::istringstream fields(line.substr(13));
+        std::istringstream fields(line.substr(AVAILABLE_MEMORY_FIELD.size()));
         std::uint64_t kib = 0;
         if (fields >> kib) {
-            return kib * 1024;
+            return kib * BYTES_PER_KIB;
         }
     }
     return std::nullopt;
@@ -318,7 +321,11 @@ std::uint64_t queue_memory_budget(const AcquisitionOptions& o) {
     if (!available) {
         return 0;
     }
-    return std::clamp<std::uint64_t>(*available / 20, std::uint64_t{16} << 20, std::uint64_t{512} << 20);
+    constexpr int AUTO_QUEUE_MEMORY_DIVISOR = 20;
+    constexpr auto AUTO_QUEUE_MIN_BYTES = std::uint64_t{16} << 20;
+    constexpr auto AUTO_QUEUE_MAX_BYTES = std::uint64_t{512} << 20;
+    return std::clamp<std::uint64_t>(*available / AUTO_QUEUE_MEMORY_DIVISOR,
+                                     AUTO_QUEUE_MIN_BYTES, AUTO_QUEUE_MAX_BYTES);
 }
 
 // The live status line's queue counters.
@@ -380,6 +387,7 @@ size_t report_usb_session(const backends::UsbDevice& usb, size_t recovery_bytes,
 void print_recording_summary(const recording::RecordingQueue::Statistics& queue_stats,
                              const recording::SessionTelemetry& telemetry, std::uint64_t gap_regions,
                              int channel_count, double acquisition_seconds) {
+    constexpr double BYTES_PER_MIB = 1024.0 * 1024.0;
     std::cout << "Blocos recusados pela fila: " << queue_stats.rejected
               << ", abandonados na fila: " << queue_stats.abandoned << "\n";
     const auto samples_per_channel = telemetry.total_samples() / static_cast<uint64_t>(channel_count);
@@ -388,7 +396,7 @@ void print_recording_summary(const recording::RecordingQueue::Statistics& queue_
               << "Amostras por canal: " << samples_per_channel << "\n"
               << "Taxa gravada por canal: "
               << (acquisition_seconds > 0 ? samples_per_channel / acquisition_seconds : 0.0) << " Sa/s\n"
-              << "Total Gravado:      " << (telemetry.total_bytes() / (1024.0 * 1024.0)) << " MB\n"
+              << "Total Gravado:      " << (telemetry.total_bytes() / BYTES_PER_MIB) << " MB\n"
               << "Gaps de Sequencia:  " << gap_regions << "\n"
               << "Overruns de Buffer: " << telemetry.overrun_count() << "\n";
 
@@ -538,10 +546,11 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         queue_policy, static_cast<size_t>(queue_blocks),
         std::chrono::milliseconds(flush_ms));
     if (record) {
+        constexpr int MIB_SHIFT = 20;
         const auto budget = queue_memory_budget(o);
         queue.set_memory_budget(static_cast<size_t>(std::min<std::uint64_t>(budget, std::numeric_limits<size_t>::max())));
         std::cout << "Fila de gravacao: " << queue.capacity() << " blocos, teto de RAM "
-                  << (budget ? std::to_string(budget >> 20) + " MiB" : std::string("desativado")) << "\n";
+                  << (budget ? std::to_string(budget >> MIB_SHIFT) + " MiB" : std::string("desativado")) << "\n";
     }
     auto update_diagnostics = [&](size_t unpublished_bytes,
                                   size_t cancelled_bytes = 0) {
@@ -727,6 +736,7 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         }
     }
     using Seconds = std::chrono::duration<double>;
+    constexpr auto ACQUISITION_MONITOR_INTERVAL = std::chrono::milliseconds{500};
     const auto start_tp = std::chrono::steady_clock::now();
     auto* usb_device = dynamic_cast<hantek::backends::UsbDevice*>(device.get());
     const auto print_usb_timing = [&] {
@@ -748,7 +758,7 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     bool duration_expired = false;
     auto next_status_tp = std::chrono::steady_clock::now() + std::chrono::seconds(o.status_interval_s);
     while (running && queue.error() == hantek::core::DeviceError::None) {
-        Seconds wait = std::chrono::milliseconds(500);
+        Seconds wait = ACQUISITION_MONITOR_INTERVAL;
         if (duration_sec > 0.0) {
             const auto elapsed = Seconds(std::chrono::steady_clock::now() - start_tp);
             const auto remaining = Seconds(duration_sec) - elapsed;

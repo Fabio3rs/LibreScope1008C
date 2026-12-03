@@ -134,24 +134,31 @@ QString ReferenceChannel::measurement(const QString& param) const {
     const QString p = param.trimmed().toLower();
 
     auto format_time = [](float t_sec) -> QString {
+        constexpr float SECONDS_PER_MILLISECOND = 1e-3F;
+        constexpr float SECONDS_PER_MICROSECOND = 1e-6F;
+        constexpr float MILLISECONDS_PER_SECOND = 1e3F;
+        constexpr float MICROSECONDS_PER_SECOND = 1e6F;
+        constexpr float NANOSECONDS_PER_SECOND = 1e9F;
         if (t_sec >= 1.0F) {
             return QString::number(t_sec, 'f', 3) + " s";
         }
-        if (t_sec >= 1e-3F) {
-            return QString::number(t_sec * 1e3F, 'f', 2) + " ms";
+        if (t_sec >= SECONDS_PER_MILLISECOND) {
+            return QString::number(t_sec * MILLISECONDS_PER_SECOND, 'f', 2) + " ms";
         }
-        if (t_sec >= 1e-6F) {
-            return QString::number(t_sec * 1e6F, 'f', 1) + " µs";
+        if (t_sec >= SECONDS_PER_MICROSECOND) {
+            return QString::number(t_sec * MICROSECONDS_PER_SECOND, 'f', 1) + " µs";
         }
-        return QString::number(t_sec * 1e9F, 'f', 0) + " ns";
+        return QString::number(t_sec * NANOSECONDS_PER_SECOND, 'f', 0) + " ns";
     };
 
     auto format_freq = [](float f_hz) -> QString {
-        if (f_hz >= 1e6F) {
-            return QString::number(f_hz / 1e6F, 'f', 3) + " MHz";
+        constexpr float HERTZ_PER_MEGAHERTZ = 1e6F;
+        constexpr float HERTZ_PER_KILOHERTZ = 1e3F;
+        if (f_hz >= HERTZ_PER_MEGAHERTZ) {
+            return QString::number(f_hz / HERTZ_PER_MEGAHERTZ, 'f', 3) + " MHz";
         }
-        if (f_hz >= 1e3F) {
-            return QString::number(f_hz / 1e3F, 'f', 3) + " kHz";
+        if (f_hz >= HERTZ_PER_KILOHERTZ) {
+            return QString::number(f_hz / HERTZ_PER_KILOHERTZ, 'f', 3) + " kHz";
         }
         return QString::number(f_hz, 'f', 1) + " Hz";
     };

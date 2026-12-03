@@ -1,4 +1,5 @@
 #include "hantek/presentation/xy_engine.hpp"
+#include "hantek/core/samples.hpp"
 
 #include <QVariantMap>
 
@@ -17,14 +18,14 @@ void XyEngine::set_enabled(bool enabled) {
     changed();
 }
 void XyEngine::set_channel_x(int channel) {
-    if (channel_x_ == channel || channel < 0 || channel >= 8) {
+    if (channel_x_ == channel || channel < 0 || channel >= static_cast<int>(core::SampleBatch::CHANNEL_SLOTS)) {
         return;
     }
     channel_x_ = channel;
     changed();
 }
 void XyEngine::set_channel_y(int channel) {
-    if (channel_y_ == channel || channel < 0 || channel >= 8) {
+    if (channel_y_ == channel || channel < 0 || channel >= static_cast<int>(core::SampleBatch::CHANNEL_SLOTS)) {
         return;
     }
     channel_y_ = channel;

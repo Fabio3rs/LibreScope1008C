@@ -24,15 +24,20 @@ using namespace hantek::recording;
 
 namespace {
 
+constexpr auto SINK_GATE_POLL_INTERVAL = std::chrono::milliseconds(5);
+
 core::SampleBatch make_batch(uint64_t seq, size_t points = 100, uint8_t channel_mask = 0x01) {
+    constexpr double BLOCK_INTERVAL_SECONDS = 0.01;
+    constexpr auto FIRST_HOST_TIMESTAMP_NS = 1'000'000'000ULL;
+    constexpr auto HOST_BLOCK_INTERVAL_NS = 10'000'000ULL;
     core::SampleBatch b;
     b.sequence_id = seq;
-    b.timestamp_seconds = static_cast<double>(seq) * 0.01;
-    b.host_timestamp_ns = 1'000'000'000ULL + seq * 10'000'000ULL;
+    b.timestamp_seconds = static_cast<double>(seq) * BLOCK_INTERVAL_SECONDS;
+    b.host_timestamp_ns = FIRST_HOST_TIMESTAMP_NS + seq * HOST_BLOCK_INTERVAL_NS;
     b.sample_rate_hz = 25'000.0;
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HostMonotonic;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < b.channels.size(); ++ch) {
         if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             b.raw_channels[ch].resize(points);
@@ -157,7 +162,7 @@ TEST(RecordingQueueControlTest, PolicyStopOnOverflow) {
 
     RecordingQueue queue([&](const core::SampleBatch& b) -> std::expected<void, core::DeviceError> {
         while (hold_sink.load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(SINK_GATE_POLL_INTERVAL);
         }
         std::scoped_lock lock(rec_mutex);
         received_seqs.push_back(b.sequence_id);
@@ -347,7 +352,8 @@ TEST(RecordingQueueControlTest, EmergencyAbortDeterministicTime) {
 
     RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
         sink_started.store(true);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        constexpr auto IN_FLIGHT_WRITE_DELAY = std::chrono::milliseconds(10);
+        std::this_thread::sleep_for(IN_FLIGHT_WRITE_DELAY);
         return {};
     }, {});
 
@@ -376,7 +382,7 @@ TEST(RecordingQueueControlTest, MemoryAndInFlightAccounting) {
 
     RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
         while (hold.load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(SINK_GATE_POLL_INTERVAL);
         }
         return {};
     }, {});
@@ -459,9 +465,10 @@ TEST(RecordingQueueControlTest, PreviewDecouplingUnderHeavyLoad) {
     preview.reset();
 
     std::jthread slow_ui([&](std::stop_token stop) {
+        constexpr auto SLOW_PREVIEW_REFRESH_DELAY = std::chrono::milliseconds(5);
         while (!stop.stop_requested()) {
             auto [rev, snapshot] = preview.read(512, "");
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(SLOW_PREVIEW_REFRESH_DELAY);
         }
     });
 
@@ -654,11 +661,13 @@ private:
 };
 
 bool wait_empty(RecordingQueue& queue, std::chrono::milliseconds limit = std::chrono::seconds(5)) {
+    constexpr auto DRAIN_POLL_INTERVAL = std::chrono::milliseconds(2);
+    constexpr auto POST_DRAIN_TRIM_WAIT = std::chrono::milliseconds(20);
     const auto deadline = std::chrono::steady_clock::now() + limit;
     while (!queue.empty() && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(DRAIN_POLL_INTERVAL);
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20)); // trim runs after the last write returns
+    std::this_thread::sleep_for(POST_DRAIN_TRIM_WAIT); // trim runs after the last write returns
     return queue.empty();
 }
 } // namespace
@@ -723,7 +732,8 @@ TEST(RecordingQueueControlTest, FinishDuringBacklogDrainsAcceptedBlocks) {
         ASSERT_TRUE(queue.submit(make_batch(s, 500)));
     }
     std::thread opener([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        constexpr auto BACKLOG_RELEASE_DELAY = std::chrono::milliseconds(50);
+        std::this_thread::sleep_for(BACKLOG_RELEASE_DELAY);
         valve.set(true);
     });
     queue.finish(); // returns only after the backlog is written
@@ -745,11 +755,13 @@ TEST(RecordingQueueControlTest, BlockProducerWaitsOnMemoryBudget) {
     RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
                          QueueOverflowPolicy::BlockProducer, 256);
     queue.set_memory_budget(64 * 1024);
-    queue.set_block_timeout(std::chrono::seconds(5));
+    constexpr auto PRODUCER_BLOCK_TIMEOUT = std::chrono::seconds(5);
+    queue.set_block_timeout(PRODUCER_BLOCK_TIMEOUT);
     ASSERT_TRUE(queue.submit(make_batch(0, 4000)));
     ASSERT_TRUE(queue.submit(make_batch(1, 4000)));
     std::thread opener([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        constexpr auto MEMORY_PRESSURE_RELEASE_DELAY = std::chrono::milliseconds(100);
+        std::this_thread::sleep_for(MEMORY_PRESSURE_RELEASE_DELAY);
         valve.set(true);
     });
     const auto t0 = std::chrono::steady_clock::now();

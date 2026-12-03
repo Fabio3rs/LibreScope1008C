@@ -13,29 +13,24 @@ namespace hantek::core {
 class AmrWriter {
 public:
     static std::vector<uint8_t> serialize(const AmrDocument& doc) {
-        // Assinatura mágica UTF-16LE para "HTK-DSO-AM"
-        static constexpr uint8_t MAGIC_DSO[20] = {
-            'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
-        };
-
         const uint16_t num_channels = static_cast<uint16_t>(doc.channels.size());
         const uint32_t num_points = doc.points_per_channel;
 
-        const size_t scales_bytes = static_cast<size_t>(num_channels) * 16;
+        const size_t scales_bytes = static_cast<size_t>(num_channels) * amr_layout::SCALE_BYTES_PER_CHANNEL;
         const size_t data_bytes = static_cast<size_t>(num_channels) * static_cast<size_t>(num_points) * sizeof(float);
-        const size_t total_size = 26 + scales_bytes + data_bytes;
+        const size_t total_size = amr_layout::HEADER_BYTES + scales_bytes + data_bytes;
 
         std::vector<uint8_t> buffer(total_size, 0);
 
         // 1. Assinatura mágica (20 bytes)
-        std::memcpy(buffer.data(), MAGIC_DSO, 20);
+        std::memcpy(buffer.data(), amr_layout::FLOAT_SIGNATURE, sizeof(amr_layout::FLOAT_SIGNATURE));
 
         // 2. Canais e Pontos (6 bytes)
-        std::memcpy(buffer.data() + 20, &num_channels, sizeof(uint16_t));
-        std::memcpy(buffer.data() + 22, &num_points, sizeof(uint32_t));
+        std::memcpy(buffer.data() + amr_layout::CHANNEL_COUNT_OFFSET_BYTES, &num_channels, sizeof(num_channels));
+        std::memcpy(buffer.data() + amr_layout::SAMPLE_COUNT_OFFSET_BYTES, &num_points, sizeof(num_points));
 
         // 3. Metadados de calibração por canal (2 doubles: max, min)
-        size_t offset = 26;
+        size_t offset = amr_layout::HEADER_BYTES;
         for (uint16_t ch = 0; ch < num_channels; ++ch) {
             double v_max = doc.channels[ch].calibration.max_voltage;
             double v_min = doc.channels[ch].calibration.min_voltage;

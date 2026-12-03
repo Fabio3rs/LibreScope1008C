@@ -6,6 +6,7 @@
 #include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/service/acquisition_options.hpp"
+#include "hantek/service/ipc_limits.hpp"
 #include "hantek/recording/recording_queue.hpp"
 
 #include <bit>
@@ -20,7 +21,6 @@ namespace {
 
 using api::State;
 using rpc::reject;
-
 
 } // namespace
 
@@ -152,19 +152,19 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
         return reject("trigger settings require USB triggered acquisition");
     }
     const auto trigger = triggered_usb ? c.trigger.value_or(api::TriggerSettings{}) : api::TriggerSettings{};
-    if (trigger.pre_trigger_percent > 100 ||
-        (c.rate == 0 && trigger.pre_trigger_percent != 50)) {
+    if (trigger.pre_trigger_percent > api::TriggerSettings::MAX_PRE_TRIGGER_PERCENT ||
+        (c.rate == 0 && trigger.pre_trigger_percent != protocol::PEAK_RATE_PRE_TRIGGER_PERCENT)) {
         return reject(
             "pre_trigger_percent requires an integer 0..100, or 50 at rate 0");
     }
     const auto active = [&](std::size_t ch) {
         return (c.channel_mask >> ch) & 1U;
     };
-    if (trigger.channel > 8 ||
+    if (trigger.channel > api::ANALOG_CHANNEL_SLOTS ||
         (trigger.channel && !active(trigger.channel - 1U))) {
         return reject("trigger_channel requires an active USB triggered input from 1 to 8");
     }
-    for (std::size_t ch = 0; ch < 8; ++ch) {
+    for (std::size_t ch = 0; ch < api::ANALOG_CHANNEL_SLOTS; ++ch) {
         if (c.ranges[ch] != core::VoltageRange::Range_20V &&
             (!usb || !active(ch))) {
             return reject("channel ranges require active USB inputs");
@@ -201,7 +201,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
     if (c.device != config_.device && generator_may_be_active()) {
         return reject("stop the generator before changing device");
     }
-    if (c.history_bytes && *c.history_bytes > 512U * 1024 * 1024) {
+    if (c.history_bytes && *c.history_bytes > MAX_HISTORY_BYTES) {
         return reject("history_bytes requires bytes from 0 to 512 MiB");
     }
 
@@ -256,7 +256,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartReques
         return reject("queue_blocks requires recording and an integer between 2 and 4096");
     }
     if (o.flush_ms &&
-        (!recording || *o.flush_ms == 0 || *o.flush_ms > 60'000)) {
+        (!recording || *o.flush_ms == 0 || *o.flush_ms > AcquisitionOptions::MAX_RECORDING_FLUSH_MS)) {
         return reject(
             "flush_ms requires recording and an integer between 1 and 60000");
     }
@@ -365,7 +365,8 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
             run.trigger_channel = t->channel;
         }
     }
-    for (std::size_t ch = 0; ch < 8; ++ch) {
+    static_assert(AcquisitionOptions::CHANNEL_SLOTS == api::ANALOG_CHANNEL_SLOTS);
+    for (std::size_t ch = 0; ch < config_.ranges.size(); ++ch) {
         if (config_.ranges[ch] != core::VoltageRange::Range_20V) {
             run.channel_settings[ch].range = config_.ranges[ch];
             run.ranges_specified |= static_cast<uint8_t>(1U << ch);
@@ -455,7 +456,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure_history(std::uint64_t bytes) {
     std::scoped_lock lock(mutex_);
     refresh();
-    if (bytes > 512U * 1024 * 1024) {
+    if (bytes > MAX_HISTORY_BYTES) {
         return reject("history_bytes requires bytes from 0 to 512 MiB");
     }
     if (history_budget_ != bytes || preview_.history.status().budget != bytes) {

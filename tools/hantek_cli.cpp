@@ -21,6 +21,7 @@
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
+#include "hantek/protocol/packets.hpp"
 #include "hantek/service/acquisition.hpp"
 #include "hantek/storage/scope_set.hpp"
 #include "hantek/storage/session_document.hpp"
@@ -67,7 +68,8 @@ int import_set_vertical(const char* set_path, const char* session_path) {
 int run_doctor(const char* cli_path, std::span<char*> options) {
 #ifdef _WIN32
     (void)cli_path;
-    std::wstring module(32768, L'\0');
+    constexpr int MODULE_PATH_BUFFER_WCHARS = 32'768;
+    std::wstring module(MODULE_PATH_BUFFER_WCHARS, L'\0');
     const auto length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
     if (!length || length >= module.size()) {
         std::cerr << "Falha ao localizar hantek_cli.exe\n";
@@ -139,7 +141,7 @@ void print_help(const char* prog_name) {
               << "  " << prog_name << " --mode usb --channels 2 --duration 2.0 --sparkline\n";
 }
 
-std::string render_sparkline(std::span<const float> samples, size_t width = 24) {
+std::string render_sparkline(std::span<const float> samples, size_t width) {
     if (samples.empty() || width == 0) {
         return "";
     }
@@ -149,7 +151,8 @@ std::string render_sparkline(std::span<const float> samples, size_t width = 24) 
     float min_v = *std::ranges::min_element(samples);
     float max_v = *std::ranges::max_element(samples);
     float span = max_v - min_v;
-    if (span <= 1e-6F) {
+    constexpr float SPARKLINE_FLAT_SPAN_V = 1e-6F;
+    if (span <= SPARKLINE_FLAT_SPAN_V) {
         span = 1.0F;
     }
 
@@ -214,13 +217,16 @@ static int run_cli(int argc, char* argv[]) {
     std::string file_path;
     int channels = 4;
     std::string rate_str = "200k";
-    double duration = 1.5;
+    constexpr double DEFAULT_CAPTURE_DURATION_S = 1.5;
+    constexpr double MIN_CAPTURE_DURATION_S = 0.1;
+    double duration = DEFAULT_CAPTURE_DURATION_S;
     std::string export_csv;
     bool show_sparkline = false;
     bool run_generator = false;
     std::string gen_preset = "square";
-    double gen_speed_us = 50.0;
-    double gen_suspend_sec = 2.0;
+    double gen_speed_us = generator::DigitalPatternModel::kDefaultSpeedUs;
+    constexpr double DEFAULT_GENERATOR_RUN_S = 2.0;
+    double gen_suspend_sec = DEFAULT_GENERATOR_RUN_S;
     bool gen_readback = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -235,11 +241,11 @@ static int run_cli(int argc, char* argv[]) {
         } else if (arg == "--file" && i + 1 < argc) {
             file_path = argv[++i];
         } else if (arg == "--channels" && i + 1 < argc) {
-            channels = std::clamp(std::stoi(argv[++i]), 1, 8);
+            channels = std::clamp(std::stoi(argv[++i]), 1, protocol::ANALOG_INPUT_CHANNELS);
         } else if (arg == "--rate" && i + 1 < argc) {
             rate_str = argv[++i];
         } else if (arg == "--duration" && i + 1 < argc) {
-            duration = std::max(0.1, std::stod(argv[++i]));
+            duration = std::max(MIN_CAPTURE_DURATION_S, std::stod(argv[++i]));
         } else if (arg == "--export-csv" && i + 1 < argc) {
             export_csv = argv[++i];
         } else if (arg == "--sparkline") {
@@ -309,7 +315,7 @@ static int run_cli(int argc, char* argv[]) {
         std::cout << "Canais     : " << channels << " canais ativos\n"
                   << "Taxa Base  : " << rate_str << " (" << hz << " Sa/s)\n";
 
-        for (int ch = 0; ch < 8; ++ch) {
+        for (int ch = 0; ch < protocol::ANALOG_INPUT_CHANNELS; ++ch) {
             core::ChannelConfig cfg{};
             cfg.enabled = (ch < channels);
             cfg.range = core::VoltageRange::Range_20V;
@@ -347,14 +353,18 @@ static int run_cli(int argc, char* argv[]) {
     }
 
     if (run_generator) {
+        constexpr double SQUARE_PRESET_FREQUENCY_HZ = 1000.0;
+        constexpr int SQUARE_PRESET_POSITIONS = 40;
+        constexpr double CKP_PRESET_SPEED_RPM = 1000.0;
+        constexpr int CKP_PRESET_POSITIONS = 720;
         std::cout << "\n--- TESTE E ENSAIO DO GERADOR DIGITAL D0..D7 (G30/G31) ---\n";
         generator::DigitalPatternModel pat_model;
         if (gen_preset == "square") {
-            pat_model = generator::DigitalPatternModel::make_square_wave(1000.0, 40);
+            pat_model = generator::DigitalPatternModel::make_square_wave(SQUARE_PRESET_FREQUENCY_HZ, SQUARE_PRESET_POSITIONS);
         } else if (gen_preset == "ckp60_2") {
-            pat_model = generator::DigitalPatternModel::make_ckp_60_2(1000.0, 720);
+            pat_model = generator::DigitalPatternModel::make_ckp_60_2(CKP_PRESET_SPEED_RPM, CKP_PRESET_POSITIONS);
         } else if (gen_preset == "ckp36_1") {
-            pat_model = generator::DigitalPatternModel::make_ckp_36_1(1000.0, 720);
+            pat_model = generator::DigitalPatternModel::make_ckp_36_1(CKP_PRESET_SPEED_RPM, CKP_PRESET_POSITIONS);
         } else if (gen_preset == "stepper") {
             pat_model = generator::DigitalPatternModel::make_stepper_motor();
         } else {
@@ -429,14 +439,14 @@ static int run_cli(int argc, char* argv[]) {
     std::mutex batch_mutex;
 
     // Buffer de exportacao CSV se solicitado
-    std::vector<std::vector<float>> recorded_channels(8);
+    std::vector<std::vector<float>> recorded_channels(protocol::ANALOG_INPUT_CHANNELS);
 
     device->set_data_callback([&](const core::SampleBatch& batch) {
         total_batches++;
         std::scoped_lock lock(batch_mutex);
         last_batch = batch;
 
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < recorded_channels.size(); ++ch) {
             if (batch.is_channel_active(ch)) {
                 total_samples += batch.sample_count(ch);
                 if (!export_csv.empty() && batch.has_voltage_samples(ch)) {
@@ -467,49 +477,55 @@ static int run_cli(int argc, char* argv[]) {
               << "Amostras totais:   " << total_samples.load() << "\n\n";
 
     // Exibe tabela de estatisticas dos canais
+    constexpr int CHANNEL_COLUMN_CHARS = 6;
+    constexpr int METRIC_COLUMN_CHARS = 10;
+    constexpr int FREQUENCY_COLUMN_CHARS = 12;
+    constexpr int WAVEFORM_COLUMN_CHARS = 26;
+    constexpr int STANDARD_TABLE_CHARS = CHANNEL_COLUMN_CHARS + 5 * METRIC_COLUMN_CHARS + FREQUENCY_COLUMN_CHARS;
+    constexpr int SPARKLINE_CHARS = 24;
+    const std::string table_rule(STANDARD_TABLE_CHARS + (show_sparkline ? WAVEFORM_COLUMN_CHARS : 0), '-');
     std::cout << "=== RELATORIO E METRICAS DOS CANAIS ANALOGICOS ===\n";
     std::cout << std::left
-              << std::setw(6)  << "Canal"
-              << std::setw(10) << "Amostras"
-              << std::setw(10) << "Min (V)"
-              << std::setw(10) << "Max (V)"
-              << std::setw(10) << "Vpp (V)"
-              << std::setw(10) << "Vrms (V)"
-              << std::setw(12) << "Freq (Hz)";
+              << std::setw(CHANNEL_COLUMN_CHARS) << "Canal"
+              << std::setw(METRIC_COLUMN_CHARS) << "Amostras"
+              << std::setw(METRIC_COLUMN_CHARS) << "Min (V)"
+              << std::setw(METRIC_COLUMN_CHARS) << "Max (V)"
+              << std::setw(METRIC_COLUMN_CHARS) << "Vpp (V)"
+              << std::setw(METRIC_COLUMN_CHARS) << "Vrms (V)"
+              << std::setw(FREQUENCY_COLUMN_CHARS) << "Freq (Hz)";
     if (show_sparkline) {
-        std::cout << std::setw(26) << "Forma de Onda (ASCII)";
+        std::cout << std::setw(WAVEFORM_COLUMN_CHARS) << "Forma de Onda (ASCII)";
     }
-    std::cout << "\n";
-    std::cout << std::string(show_sparkline ? 94 : 68, '-') << "\n";
+    std::cout << '\n' << table_rule << '\n';
 
     {
         std::scoped_lock lock(batch_mutex);
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < last_batch.channels.size(); ++ch) {
             if (!last_batch.is_channel_active(ch)) {
                 continue;
             }
 
             std::cout << std::left
-                      << std::setw(6)  << ("CH" + std::to_string(ch + 1))
-                      << std::setw(10) << last_batch.sample_count(ch);
+                      << std::setw(CHANNEL_COLUMN_CHARS) << ("CH" + std::to_string(ch + 1))
+                      << std::setw(METRIC_COLUMN_CHARS) << last_batch.sample_count(ch);
             const auto stats = last_batch.calculate_statistics(ch);
             if (!stats.valid) {
                 std::cout << "Medidas em volts indisponiveis\n";
                 continue;
             }
             std::cout << std::fixed << std::setprecision(3)
-                      << std::setw(10) << stats.min_volts
-                      << std::setw(10) << stats.max_volts
-                      << std::setw(10) << stats.vpp_volts
-                      << std::setw(10) << stats.rms_volts
-                      << std::setw(12) << (stats.estimated_freq_hz > 0 ? std::to_string(static_cast<int>(stats.estimated_freq_hz)) : "N/A");
+                      << std::setw(METRIC_COLUMN_CHARS) << stats.min_volts
+                      << std::setw(METRIC_COLUMN_CHARS) << stats.max_volts
+                      << std::setw(METRIC_COLUMN_CHARS) << stats.vpp_volts
+                      << std::setw(METRIC_COLUMN_CHARS) << stats.rms_volts
+                      << std::setw(FREQUENCY_COLUMN_CHARS) << (stats.estimated_freq_hz > 0 ? std::to_string(static_cast<int>(stats.estimated_freq_hz)) : "N/A");
             if (show_sparkline) {
-                std::cout << std::setw(26) << render_sparkline(last_batch.channels[ch], 24);
+                std::cout << std::setw(WAVEFORM_COLUMN_CHARS) << render_sparkline(last_batch.channels[ch], SPARKLINE_CHARS);
             }
             std::cout << "\n";
         }
     }
-    std::cout << std::string(show_sparkline ? 94 : 68, '-') << "\n\n";
+    std::cout << table_rule << "\n\n";
 
     // Exportacao CSV se solicitada
     if (!export_csv.empty()) {
@@ -521,7 +537,7 @@ static int run_cli(int argc, char* argv[]) {
         if (csv.is_open()) {
             std::cout << "Exportando dados para CSV: " << export_csv << " ... ";
             csv << "sample_index";
-            for (size_t ch = 0; ch < 8; ++ch) {
+            for (size_t ch = 0; ch < recorded_channels.size(); ++ch) {
                 if (!recorded_channels[ch].empty()) {
                     csv << ",CH" << (ch + 1) << "_volts";
                 }
@@ -529,17 +545,17 @@ static int run_cli(int argc, char* argv[]) {
             csv << "\n";
 
             size_t max_rows = 0;
-            for (size_t ch = 0; ch < 8; ++ch) {
-                max_rows = std::max(max_rows, recorded_channels[ch].size());
+            for (const auto& channel : recorded_channels) {
+                max_rows = std::max(max_rows, channel.size());
             }
 
             for (size_t i = 0; i < max_rows; ++i) {
                 csv << i;
-                for (size_t ch = 0; ch < 8; ++ch) {
-                    if (!recorded_channels[ch].empty()) {
+                for (const auto& channel : recorded_channels) {
+                    if (!channel.empty()) {
                         csv << ",";
-                        if (i < recorded_channels[ch].size()) {
-                            csv << recorded_channels[ch][i];
+                        if (i < channel.size()) {
+                            csv << channel[i];
                         }
                     }
                 }

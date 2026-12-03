@@ -3,6 +3,7 @@
 // scopeController.preferences. Saved with the session and in QSettings.
 #include <QObject>
 #include <QString>
+#include "hantek/presentation/waveform_grid.hpp"
 
 namespace hantek::presentation {
 
@@ -19,7 +20,7 @@ public:
     struct Values {
         QString theme{"dark"};
         QString grid_style{"full"};
-        double grid_intensity{0.3};
+        double grid_intensity{DEFAULT_GRID_INTENSITY};
         bool show_grid{true};
         bool show_sidebar{true};
         bool show_measurements{true};

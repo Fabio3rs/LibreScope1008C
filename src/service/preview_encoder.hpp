@@ -18,9 +18,10 @@ public:
                 const Preview& preview, std::optional<api::ServiceStatus> status);
 
 private:
-    std::array<std::vector<float>, 8> display_;
-    std::array<std::vector<std::size_t>, 8> offsets_;
-    std::array<std::vector<std::uint32_t>, 8> positions_;
+    static_assert(core::SampleBatch::CHANNEL_SLOTS == api::ANALOG_CHANNEL_SLOTS);
+    std::array<std::vector<float>, api::ANALOG_CHANNEL_SLOTS> display_;
+    std::array<std::vector<std::size_t>, api::ANALOG_CHANNEL_SLOTS> offsets_;
+    std::array<std::vector<std::uint32_t>, api::ANALOG_CHANNEL_SLOTS> positions_;
 };
 
 } // namespace hantek::service

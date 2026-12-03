@@ -51,6 +51,10 @@ struct Security {
 // Reads and writes run on different threads, so each direction owns its
 // OVERLAPPED event; the interrupt event cancels both.
 class Pipe {
+    static constexpr int PIPE_OUTBOUND_BUFFER_BYTES = 131072;
+    static constexpr int PIPE_INBOUND_BUFFER_BYTES = 4096;
+    static constexpr int CONNECT_POLL_INTERVAL_MS = 100;
+
     Handle pipe_, read_event_, write_event_, interrupted_;
     template<class Started, class Keep>
     int transfer(HANDLE event, Started start, Keep keep, bool connecting = false) {
@@ -73,7 +77,7 @@ class Pipe {
         }
         while (keep()) {
             const HANDLE events[] = {operation.hEvent, interrupted_.get()};
-            const auto result = WaitForMultipleObjects(2, events, FALSE, connecting ? 100 : INFINITE);
+            const auto result = WaitForMultipleObjects(2, events, FALSE, connecting ? CONNECT_POLL_INTERVAL_MS : INFINITE);
             if (result == WAIT_OBJECT_0) {
                 return GetOverlappedResult(pipe_.get(), &operation, &bytes,
                                            FALSE)
@@ -93,7 +97,8 @@ public:
         : pipe_(owned(CreateNamedPipeA(path.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
                               (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
                               PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                              PIPE_UNLIMITED_INSTANCES, 131072, 4096, 0, &security.attributes))),
+                              PIPE_UNLIMITED_INSTANCES, PIPE_OUTBOUND_BUFFER_BYTES,
+                              PIPE_INBOUND_BUFFER_BYTES, 0, &security.attributes))),
           read_event_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))),
           write_event_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))),
           interrupted_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))) {}

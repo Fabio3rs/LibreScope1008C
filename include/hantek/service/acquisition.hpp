@@ -75,8 +75,9 @@ inline std::filesystem::path argument_path(std::string_view text) {
         after.timestamp_seconds <= before.timestamp_seconds) {
         return false;
     }
+    constexpr double CONTINUITY_TOLERANCE_SAMPLES = 0.25;
     return std::abs((after.timestamp_seconds - before.timestamp_seconds) * after.sample_rate_hz -
-                    static_cast<double>(before.sample_count(channel))) < 0.25;
+                    static_cast<double>(before.sample_count(channel))) < CONTINUITY_TOLERANCE_SAMPLES;
 }
 
 struct RecordingDiagnostics {
@@ -313,7 +314,7 @@ public:
                                                                   size_t count, size_t channel,
                                                                   bool& is_continuous) const {
         is_continuous = false;
-        if (channel >= 8) {
+        if (channel >= core::SampleBatch::CHANNEL_SLOTS) {
             return {};
         }
         auto shared = share_range(generation, first_seq, count);
@@ -354,7 +355,9 @@ private:
     // so a previous wide configuration cannot inflate the accounted bytes.
     static void copy_fitted(core::SampleBatch& slot, const core::SampleBatch& batch) {
         const auto discard_excess = [](auto &target, size_t incoming) {
-            if (target.capacity() > incoming + incoming / 4 + 64) {
+            constexpr int CAPACITY_SLACK_DIVISOR = 4;
+            constexpr int CAPACITY_SLACK_ELEMENTS = 64;
+            if (target.capacity() > incoming + incoming / CAPACITY_SLACK_DIVISOR + CAPACITY_SLACK_ELEMENTS) {
                 std::decay_t<decltype(target)>{}.swap(target);
             }
         };
@@ -446,6 +449,7 @@ public:
     static constexpr size_t display_points = 512;
     static constexpr size_t measurement_points = 65536; // Expanded from 4000 to 65536 for deep DSP (C06/C10)
     void publish(const core::SampleBatch& batch) {
+        constexpr auto PREVIEW_PUBLISH_INTERVAL = std::chrono::milliseconds{100};
         const auto now = std::chrono::steady_clock::now();
         if (now < next_.load(std::memory_order_relaxed)) {
             preview_drops_.fetch_add(1, std::memory_order_relaxed);
@@ -456,7 +460,7 @@ public:
             preview_drops_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        next_.store(now + std::chrono::milliseconds(100), std::memory_order_relaxed);
+        next_.store(now + PREVIEW_PUBLISH_INTERVAL, std::memory_order_relaxed);
         // A reader may still own any previously published revision.
         auto snapshot = std::make_shared<core::SampleBatch>();
         auto& latest = *snapshot;

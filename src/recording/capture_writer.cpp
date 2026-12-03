@@ -278,7 +278,8 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
             (points_per_channel && points_per_channel != count)) {
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
-        if (raw && std::ranges::any_of(batch.raw_channels[ch], [](auto value) { return value > 4095; })) {
+        if (raw && std::ranges::any_of(batch.raw_channels[ch],
+                                      [](auto value) { return value > core::MAX_RAW_ADC_CODE; })) {
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
         points_per_channel = count;
@@ -298,7 +299,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     const size_t total_samples = points_per_channel * header_.channel_count;
     const auto& tail = batch.trailing_adc_words;
     if (!valid_scan_tail(header_.channel_count, tail.size(), batch.physical_scan_width) ||
-        std::ranges::any_of(tail, [](auto word) { return word > 4095; })) {
+        std::ranges::any_of(tail, [](auto word) { return word > core::MAX_RAW_ADC_CODE; })) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
     const size_t tail_bytes = tail.size() * sizeof(core::RawSample);

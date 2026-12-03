@@ -1,9 +1,19 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
 namespace hantek::protocol {
+
+// Bulk endpoint packet size in the device descriptor.
+inline constexpr std::size_t USB_BULK_PACKET_BYTES = 64;
+inline constexpr int ANALOG_INPUT_CHANNELS = 8;
+
+// B5/B6 each return a full packet. F7/F8 do the same, followed by a short FA.
+inline constexpr int AMPLITUDE_TAIL_READ_BYTES = 56;
+inline constexpr std::size_t ZERO_CALIBRATION_BYTES = 2 * USB_BULK_PACKET_BYTES;
+inline constexpr std::size_t AMPLITUDE_CALIBRATION_BYTES = 2 * USB_BULK_PACKET_BYTES + AMPLITUDE_TAIL_READ_BYTES;
 
 // Opcodes do protocolo USB do Hantek 1008C auditados em HTNTLVDll.dll e libsigrok
 enum class CommandOpcode : uint8_t {

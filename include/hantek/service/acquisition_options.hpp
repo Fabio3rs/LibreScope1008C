@@ -2,6 +2,7 @@
 // Typed options of one acquisition run. The headless CLI parses them from its
 // arguments; the local service fills them from its confirmed configuration.
 #include "hantek/core/types.hpp"
+#include "hantek/core/samples.hpp"
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/recording_queue.hpp"
@@ -17,17 +18,21 @@
 namespace hantek::service {
 
 struct AcquisitionOptions {
+    static constexpr int CHANNEL_SLOTS = static_cast<int>(core::SampleBatch::CHANNEL_SLOTS);
+    static constexpr int MAX_RECORDING_FLUSH_MS = 60'000;
+    static constexpr double DEFAULT_DURATION_S = 5.0;
+
     std::string device_type = "sim";             // "sim" or "usb"
     std::string output_path = "capture.lsrec";
-    double duration_sec = 5.0;                   // 0 = until stopped
+    double duration_sec = DEFAULT_DURATION_S;    // 0 = until stopped
     uint64_t max_samples = 0;
     bool rate_specified = false;
     core::SampleRateCode rate_code = core::SampleRateCode::Rate_200kSa;
     int channel_count = 4;
     bool count_specified = false;
     uint8_t channel_mask = 0;                    // 0 = first channel_count inputs
-    std::array<core::ChannelConfig, 8> channel_settings{};
-    std::array<core::PhysicalUnit, 8> probe_units{};
+    std::array<core::ChannelConfig, CHANNEL_SLOTS> channel_settings{};
+    std::array<core::PhysicalUnit, CHANNEL_SLOTS> probe_units{};
     uint8_t ranges_specified = 0;
     uint8_t inverted_channels_mask = 0;
     std::string acq_mode_str = "triggered";      // "triggered", "roll" or "scan"

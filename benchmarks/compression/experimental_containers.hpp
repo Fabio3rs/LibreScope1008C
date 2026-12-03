@@ -135,7 +135,7 @@ struct ArchDSessionMeta {
     uint8_t reserved{0};
     double sample_rate_hz{0.0};
     double channel_rate_hz{0.0};
-    uint8_t session_uuid[16]{};
+    uint8_t session_uuid[recording::CAPTURE_SESSION_UUID_BYTES]{};
     uint32_t segment_index{0};
     uint32_t meta_crc32{0};
 };
@@ -265,7 +265,7 @@ struct ArchEBlockMeta {
 static_assert(sizeof(ArchEBlockMeta) == 28);
 
 struct ArchEFooter {
-    std::array<uint8_t, 8> magic{kArchEFooterMagic};
+    std::array<uint8_t, kArchEFooterMagic.size()> magic{kArchEFooterMagic};
     uint32_t version{1};
     uint32_t chunk_count{0};
     uint64_t index_offset{0};
@@ -284,11 +284,13 @@ struct ArchEChunkIndexEntry {
 };
 
 struct ArchEOptions {
+    static constexpr int DEFAULT_TARGET_CHUNK_BYTES = 64 * 1024;
+
     CodecId codec{CodecId::Zstd};
     int level{1};
     RawFilter raw_filter{RawFilter::Delta1ByteShuffle};
     FloatFilter float_filter{FloatFilter::XorByteShuffle};
-    size_t target_chunk_bytes{64 * 1024};
+    size_t target_chunk_bytes{DEFAULT_TARGET_CHUNK_BYTES};
     bool compress_block_dir{true};
     bool allow_raw_fallback{true};
     bool write_footer{true};

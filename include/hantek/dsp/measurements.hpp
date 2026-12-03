@@ -21,17 +21,21 @@ struct PulseMeasurements {
 
 /// Estrutura para os 5 maiores picos e 5 menores vales (algoritmo PreMeas de MeasDll.dll)
 struct PeakTroughArray {
+    static constexpr std::size_t RETAINED_EXTREMA_PER_SIDE = 5;
     static constexpr auto lowest = std::numeric_limits<int16_t>::min();
-    std::array<int16_t, 5> top_peaks{lowest, lowest, lowest, lowest, lowest};
-    std::array<int16_t, 5> top_troughs{32767, 32767, 32767, 32767, 32767};
+    static constexpr auto highest = std::numeric_limits<int16_t>::max();
+    std::array<int16_t, RETAINED_EXTREMA_PER_SIDE> top_peaks{lowest, lowest, lowest, lowest, lowest};
+    std::array<int16_t, RETAINED_EXTREMA_PER_SIDE> top_troughs{highest, highest, highest, highest, highest};
 
-    [[nodiscard]] int16_t trimmed_peak() const { return top_peaks[4]; }
-    [[nodiscard]] int16_t trimmed_trough() const { return top_troughs[4]; }
+    [[nodiscard]] int16_t trimmed_peak() const { return top_peaks.back(); }
+    [[nodiscard]] int16_t trimmed_trough() const { return top_troughs.back(); }
     [[nodiscard]] int16_t max_peak() const { return top_peaks[0]; }
     [[nodiscard]] int16_t min_trough() const { return top_troughs[0]; }
 };
 
 class SignalProcessor {
+    static constexpr double MIN_TIMING_PEAK_TO_PEAK_V = 0.02;
+
 public:
     /**
      * @brief Calcula o conjunto completo das 20 medidas automáticas do osciloscópio (G20)
@@ -111,11 +115,9 @@ public:
         }
 
         // Para séries pequenas (< 5 amostras), preenche posições restantes com os extremos válidos observados
-        if (count < 5) {
-            for (size_t i = count; i < 5; ++i) {
-                pt.top_peaks[i] = pt.top_peaks[count - 1];
-                pt.top_troughs[i] = pt.top_troughs[count - 1];
-            }
+        for (size_t i = count; i < pt.top_peaks.size(); ++i) {
+            pt.top_peaks[i] = pt.top_peaks[count - 1];
+            pt.top_troughs[i] = pt.top_troughs[count - 1];
         }
 
         return pt;
@@ -129,12 +131,14 @@ public:
         int16_t peak,
         int16_t trough,
         double volt_div = 1.0,
-        int16_t adc_span = 4095
+        int16_t adc_span = static_cast<int16_t>(core::MAX_RAW_ADC_CODE)
     ) {
         if (adc_span <= 0) {
             return 0.0;
         }
-        return ((volt_div * 8.0) / static_cast<double>(adc_span)) * static_cast<double>(peak - trough);
+        constexpr double LEGACY_VPP_SPAN_DIVISIONS = 8.0;
+        return ((volt_div * LEGACY_VPP_SPAN_DIVISIONS) / static_cast<double>(adc_span)) *
+               static_cast<double>(peak - trough);
     }
 
     /**
@@ -167,7 +171,7 @@ public:
             return std::nullopt;
         }
         const double vpp = static_cast<double>(vmax) - static_cast<double>(vmin);
-        if (vpp < 0.02) {
+        if (vpp < MIN_TIMING_PEAK_TO_PEAK_V) {
             return std::nullopt;
         }
 
@@ -241,7 +245,7 @@ public:
             return std::nullopt;
         }
         const double vpp = static_cast<double>(vmax) - static_cast<double>(vmin);
-        if (vpp < 0.02) {
+        if (vpp < MIN_TIMING_PEAK_TO_PEAK_V) {
             return std::nullopt;
         }
 
@@ -290,7 +294,9 @@ public:
         std::span<const float> samples,
         double sample_rate_hz
     ) {
-        if (samples.size() < 10 || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
+        constexpr int MIN_PULSE_WINDOW_SAMPLES = 10;
+        if (samples.size() < MIN_PULSE_WINDOW_SAMPLES ||
+            !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
             return std::nullopt;
         }
 
@@ -313,7 +319,7 @@ public:
             return std::nullopt;
         }
         const double vpp = static_cast<double>(max_v) - static_cast<double>(min_v);
-        if (vpp < 0.02) {
+        if (vpp < MIN_TIMING_PEAK_TO_PEAK_V) {
             return std::nullopt; // Sinal muito fraco ou DC
         }
 

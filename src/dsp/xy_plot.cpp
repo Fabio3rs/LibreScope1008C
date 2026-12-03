@@ -18,7 +18,8 @@ std::pair<double, bool> XyProcessor::estimate_phase_difference(std::span<const X
         }
     }
     points = longest_run;
-    if (points.size() < 16) {
+    constexpr int MIN_PHASE_CONTIGUOUS_POINTS = 16;
+    if (points.size() < MIN_PHASE_CONTIGUOUS_POINTS) {
         return {0.0, false};
     }
 
@@ -40,7 +41,8 @@ std::pair<double, bool> XyProcessor::estimate_phase_difference(std::span<const X
         cov_xy += dx * dy;
     }
 
-    if (var_x < 1e-9 || var_y < 1e-9) {
+    constexpr double MIN_PHASE_CENTERED_SUM_OF_SQUARES = 1e-9;
+    if (var_x < MIN_PHASE_CENTERED_SUM_OF_SQUARES || var_y < MIN_PHASE_CENTERED_SUM_OF_SQUARES) {
         return {0.0, false};
     }
 

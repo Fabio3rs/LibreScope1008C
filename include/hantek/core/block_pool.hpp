@@ -18,8 +18,12 @@ namespace hantek::core {
  * sustained real-time acquisition and deep DSP buffering.
  */
 class SampleBatchPool {
+    static constexpr int DEFAULT_SPARE_BATCHES = 128;
+    static constexpr int DEFAULT_CHANNEL_CAPACITY_SAMPLES = 4000;
+
 public:
-    explicit SampleBatchPool(size_t max_spare_batches = 128, size_t default_channel_capacity = 4000)
+    explicit SampleBatchPool(size_t max_spare_batches = DEFAULT_SPARE_BATCHES,
+                             size_t default_channel_capacity = DEFAULT_CHANNEL_CAPACITY_SAMPLES)
         : max_spare_(max_spare_batches), default_capacity_(default_channel_capacity) {}
 
     ~SampleBatchPool() = default;
@@ -108,8 +112,8 @@ private:
     }
 
     mutable std::mutex mutex_;
-    size_t max_spare_{128};
-    size_t default_capacity_{4000};
+    size_t max_spare_{DEFAULT_SPARE_BATCHES};
+    size_t default_capacity_{DEFAULT_CHANNEL_CAPACITY_SAMPLES};
     std::vector<SampleBatch> pool_;
     std::atomic<uint64_t> recycled_hits_{0};
     std::atomic<uint64_t> allocations_{0};

@@ -20,6 +20,8 @@ enum class ScopeDrcError {
 };
 
 struct ScopeDrcWaveform {
+    static constexpr int CHANNEL_SLOTS = 8;
+
     std::uint64_t frame;
     unsigned channel; // 1..8
     unsigned probe_index;
@@ -53,7 +55,7 @@ private:
     static std::expected<IndexedScopeDrc, ScopeDrcError> open_segment(
         const std::filesystem::path& path, const std::atomic<bool>* cancel, bool keep_complete_frames);
     std::filesystem::path path_;
-    std::array<int, 8> probe_indices_{};
+    std::array<int, ScopeDrcWaveform::CHANNEL_SLOTS> probe_indices_{};
     std::vector<std::streamoff> frame_offsets_;
     bool damaged_tail_{};
 };

@@ -18,6 +18,7 @@
 #include "hantek/backends/usb_transport.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/core/types.hpp"
+#include "hantek/protocol/packets.hpp"
 #include "vendor/json11/json11.hpp"
 
 #ifdef _WIN32
@@ -30,6 +31,12 @@
 
 namespace {
 
+using hantek::backends::UsbTransport;
+namespace protocol = hantek::protocol;
+
+// Also accepted by the installer and udev rules. Its provenance is unconfirmed.
+constexpr int ADDITIONAL_ACCEPTED_USB_PRODUCT_ID = 0x1008;
+
 struct DiagnosticResult {
     std::string layer;
     std::string status; // "OK", "WARN", "FAIL", "INFO"
@@ -40,7 +47,8 @@ struct DiagnosticResult {
 
 #ifdef _WIN32
 std::string driver_property(HDEVINFO devices, SP_DEVINFO_DATA& device, const DEVPROPKEY& key) {
-    std::array<wchar_t, 512> buffer{};
+    constexpr int DRIVER_PROPERTY_BUFFER_WCHARS = 512;
+    std::array<wchar_t, DRIVER_PROPERTY_BUFFER_WCHARS> buffer{};
     DEVPROPTYPE type{};
     if (!SetupDiGetDevicePropertyW(devices, &device, &key, &type,
                                    reinterpret_cast<PBYTE>(buffer.data()),
@@ -78,7 +86,8 @@ void append_windows_driver_checks(std::vector<DiagnosticResult>& results) {
             continue;
         }
 
-        std::array<char, 256> service{};
+        constexpr int DRIVER_SERVICE_BUFFER_BYTES = 256;
+        std::array<char, DRIVER_SERVICE_BUFFER_BYTES> service{};
         const bool found = SetupDiGetDeviceRegistryPropertyA(devices, &device, SPDRP_SERVICE, nullptr,
             reinterpret_cast<PBYTE>(service.data()), service.size(), nullptr);
         ULONG flags{}, problem{};
@@ -96,8 +105,7 @@ void append_windows_driver_checks(std::vector<DiagnosticResult>& results) {
 #endif
 
 DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
-    using hantek::backends::UsbTransport;
-    auto command = hantek::protocol::encode_get_arm_version();
+    auto command = protocol::encode_get_arm_version();
     constexpr unsigned timeout_ms = 500;
     int transferred = 0;
     int rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_OUT,
@@ -110,7 +118,7 @@ DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
         return {"ARM Version", "FAIL", "Envio E9 incompleto", ""};
     }
 
-    std::array<uint8_t, 64> reply{};
+    std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
     transferred = 0;
     rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_IN,
                               reply.data(), reply.size(), &transferred, timeout_ms);
@@ -118,13 +126,14 @@ DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
         return {"ARM Version", "FAIL",
                 "Recepcao E9: " + std::string(libusb_error_name(rc)), "", rc};
     }
-    if (transferred != 2) {
+    if (transferred != protocol::ARM_VERSION_REPLY_BYTES) {
         return {"ARM Version", "FAIL",
                 "Resposta E9 com tamanho inesperado: " +
                     std::to_string(transferred),
                 ""};
     }
-    const auto version = hantek::protocol::decode_arm_version_response(std::span(reply).first(2));
+    const auto version = protocol::decode_arm_version_response(
+        std::span(reply).first(protocol::ARM_VERSION_REPLY_BYTES));
     if (!version) {
         return {"ARM Version", "FAIL", "Resposta E9 invalida", ""};
     }
@@ -272,7 +281,9 @@ int main(int argc, char* argv[]) {
             for (ssize_t i = 0; i < dev_count; ++i) {
                 struct libusb_device_descriptor desc;
                 if (libusb_get_device_descriptor(dev_list[i], &desc) == 0) {
-                    if (desc.idVendor == 0x0783 && (desc.idProduct == 0x5725 || desc.idProduct == 0x1008)) {
+                    if (desc.idVendor == UsbTransport::VENDOR_ID &&
+                        (desc.idProduct == UsbTransport::PRODUCT_ID ||
+                         desc.idProduct == ADDITIONAL_ACCEPTED_USB_PRODUCT_ID)) {
                         auto* device = dev_list[i];
                         matched_devices.push_back(device);
                         std::ostringstream detail;
@@ -307,6 +318,7 @@ int main(int argc, char* argv[]) {
                                                       LIBUSB_TRANSFER_TYPE_BULK;
                                     bulk_in |= bulk && ep.bEndpointAddress == hantek::backends::UsbTransport::EP_BULK_IN;
                                     bulk_out |= bulk && ep.bEndpointAddress == hantek::backends::UsbTransport::EP_BULK_OUT;
+                                    // USB wMaxPacketSize bits 10:0 encode the packet size in bytes.
                                     layout << (bulk ? " bulk " : " endpoint ") << "0x"
                                            << std::hex << std::setw(2) << std::setfill('0')
                                            << unsigned(ep.bEndpointAddress) << std::dec
@@ -496,23 +508,27 @@ int main(int argc, char* argv[]) {
         }
         std::cout << "  ]\n}\n";
     } else {
+        constexpr int LAYER_COLUMN_CHARS = 28;
+        constexpr int STATUS_COLUMN_CHARS = 10;
+        constexpr int REPORT_SEPARATOR_CHARS = 104;
         std::cout << "\n========================================================================================\n"
                   << " LibreScope 1008C - Diagnostico de Portabilidade e Acesso USB (G38)\n"
                   << "========================================================================================\n"
                   << std::left
-                  << std::setw(28) << "Camada Inspecionada"
-                  << std::setw(10) << "Status"
+                  << std::setw(LAYER_COLUMN_CHARS) << "Camada Inspecionada"
+                  << std::setw(STATUS_COLUMN_CHARS) << "Status"
                   << "Diagnostico & Detalhes"
                   << "\n"
-                  << std::string(104, '-') << "\n";
+                  << std::string(REPORT_SEPARATOR_CHARS, '-') << "\n";
 
         for (const auto& r : results) {
             std::cout << std::left
-                      << std::setw(28) << r.layer
-                      << std::setw(10) << ("[" + r.status + "]")
+                      << std::setw(LAYER_COLUMN_CHARS) << r.layer
+                      << std::setw(STATUS_COLUMN_CHARS) << ("[" + r.status + "]")
                       << r.detail << "\n";
             if (!r.recommendation.empty()) {
-                std::cout << std::string(38, ' ') << "-> ACAO: " << r.recommendation << "\n";
+                std::cout << std::string(LAYER_COLUMN_CHARS + STATUS_COLUMN_CHARS, ' ')
+                          << "-> ACAO: " << r.recommendation << "\n";
             }
         }
         std::cout << "========================================================================================\n"

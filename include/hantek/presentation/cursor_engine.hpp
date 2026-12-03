@@ -38,7 +38,10 @@ public:
         double sample_rate_hz{};
         bool time_available{true};
     };
-    // Source 0..7 = channel, 8 = MATH, 9 = REF; nullopt when it has no samples.
+    // Source 0..7 = channel, 8 = MATH, 9 = REF. These indices are stored in sessions.
+    static constexpr int MATH_SOURCE_INDEX = 8;
+    static constexpr int REFERENCE_SOURCE_INDEX = 9;
+    // Returns nullopt when the source has no samples.
     using Source = std::function<std::optional<Input>(int source)>;
 
     explicit CursorEngine(QObject* parent = nullptr) : QObject(parent) {}
@@ -88,7 +91,7 @@ private:
     int mode_{0};
     int source_index_{0};
     double time1_{0.0};
-    double time2_{0.001};
+    double time2_{dsp::CursorSystem::DEFAULT_SECOND_CURSOR_TIME_S};
     double voltage1_{0.0};
     double voltage2_{1.0};
     mutable std::mutex mutex_;

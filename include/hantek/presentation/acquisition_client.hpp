@@ -22,6 +22,9 @@ namespace hantek::presentation {
 
 class AcquisitionClient : public QObject {
     Q_OBJECT
+    static constexpr int DEFAULT_REPLY_TIMEOUT_MS = 5000;
+    static constexpr int READ_BUFFER_BYTES = 64 * 1024;
+
 public:
     explicit AcquisitionClient(QObject* parent = nullptr);
 
@@ -72,7 +75,7 @@ public:
     // Blocks until the response arrives, processing events meanwhile.
     template <class M>
     rpc::Result<typename M::response_type> call_sync(const typename M::request_type& request,
-                                                      int timeout_ms = 5000) {
+                                                      int timeout_ms = DEFAULT_REPLY_TIMEOUT_MS) {
         std::optional<rpc::Result<typename M::response_type>> result;
         call<M>(request, [&](auto reply) { result = std::move(reply); });
         QElapsedTimer clock;
@@ -137,12 +140,12 @@ private:
     QTimer timer_;
     rpc::FrameAssembler assembler_;
     rpc::Bytes out_;
-    std::array<char, 64 * 1024> buffer_{};
+    std::array<char, READ_BUFFER_BYTES> buffer_{};
     std::map<std::uint32_t, Pending> pending_;
     std::uint32_t next_id_{1};
     std::uint64_t bytes_received_{0};
     std::chrono::steady_clock::duration last_decode_{};
-    std::chrono::milliseconds timeout_{5000};
+    std::chrono::milliseconds timeout_{DEFAULT_REPLY_TIMEOUT_MS};
 };
 
 } // namespace hantek::presentation

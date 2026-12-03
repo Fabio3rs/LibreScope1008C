@@ -7,11 +7,13 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QListWidget>
+#include <array>
 #include <memory>
 #include <vector>
 #include <mutex>
 #include "ui/waveform_view.hpp"
 #include "hantek/core/device.hpp"
+#include "hantek/core/samples.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/automotive/preset_database.hpp"
 
@@ -58,6 +60,8 @@ private slots:
     void on_load_reference_clicked();
 
 private:
+    static constexpr int CHANNEL_COUNT = static_cast<int>(core::SampleBatch::CHANNEL_SLOTS);
+
     void setup_ui();
     void setup_toolbar();
     void setup_channel_dock();
@@ -74,8 +78,8 @@ private:
     QLabel* status_label_{nullptr};
 
     // Controles de canais
-    std::array<QCheckBox*, 8> ch_enable_boxes_{};
-    std::array<QComboBox*, 8> ch_volt_combos_{};
+    std::array<QCheckBox*, CHANNEL_COUNT> ch_enable_boxes_{};
+    std::array<QComboBox*, CHANNEL_COUNT> ch_volt_combos_{};
 
     // Backend e temporizador
     std::unique_ptr<backends::SimulatedDevice> sim_device_;

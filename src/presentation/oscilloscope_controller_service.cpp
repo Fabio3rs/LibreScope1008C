@@ -22,9 +22,11 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace hantek::presentation {
 
+namespace api = service::api;
 
 
 void OscilloscopeController::setup_service() {
@@ -223,7 +225,7 @@ void OscilloscopeController::service_failed(const QString& error, bool history) 
 }
 
 void OscilloscopeController::configureService(const QString& device, int channels, int rate) {
-    if (channels < 1 || channels > 8) {
+    if (channels < 1 || channels > api::ANALOG_CHANNEL_SLOTS) {
         return;
     }
     request_service_configuration(device, QJsonObject{{"mode", "triggered"}, {"storage", "volts"}, {"rate", rate},
@@ -232,7 +234,8 @@ void OscilloscopeController::configureService(const QString& device, int channel
 
 void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate, const QString& mode,
                                                  const QJsonObject& settings) {
-    if (mask < 1 || mask > 255 || service_config_.isEmpty()) {
+    if (mask < 1 || !std::in_range<decltype(api::AcquisitionConfig::channel_mask)>(mask) ||
+        service_config_.isEmpty()) {
         return;
     }
     const auto selected_mode = mode.isEmpty() ? (device == service_device_ ? service_mode() : QString("triggered")) : mode;
@@ -241,7 +244,7 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     config["mode"] = selected_mode;
     if (device == "usb" && (config.contains("channel_ranges") || settings.contains("channel_ranges"))) {
         auto ranges = settings.value("channel_ranges").toObject(config.value("channel_ranges").toObject());
-        for (int ch = 1; ch <= 8; ++ch) {
+        for (int ch = 1; ch <= api::ANALOG_CHANNEL_SLOTS; ++ch) {
             const auto key = QString::number(ch);
             if (!(mask & (1 << (ch - 1))) || ranges.value(key) == "20V") {
                 ranges.remove(key);
@@ -265,7 +268,7 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
         }
     }
     const int source = config.value("trigger_channel").toInt();
-    if (selected_mode != "triggered" || source < 1 || source > 8 ||
+    if (selected_mode != "triggered" || source < 1 || source > api::ANALOG_CHANNEL_SLOTS ||
         !(mask & (1 << (source - 1)))) {
         config.remove("trigger_channel");
     }
@@ -279,7 +282,7 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     // Probes and inverts of channels leaving the selection are dropped.
     for (const auto field : {"channel_probes", "channel_inverts"}) {
         auto map = config.value(field).toObject();
-        for (int ch = 1; ch <= 8; ++ch) {
+        for (int ch = 1; ch <= api::ANALOG_CHANNEL_SLOTS; ++ch) {
             if (!(mask & (1 << (ch - 1)))) {
                 map.remove(QString::number(ch));
             }
@@ -407,7 +410,7 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
         emit triggerConfigChanged();
     }
     service_hidden_mask_ &= mask;
-    for (int ch = 0; ch < 8; ++ch) {
+    for (int ch = 0; ch < api::ANALOG_CHANNEL_SLOTS; ++ch) {
         if ((old_mask ^ mask) & (1 << ch)) {
             emit channelConfigChanged(ch);
         }
@@ -471,7 +474,7 @@ bool OscilloscopeController::request_service_preset(const QString& presetId, con
                       preset->acquisition_mode == core::AcquisitionMode::Scan ? "scan" : "triggered";
     int mask = 0;
     QJsonObject ranges, probes, inverts;
-    for (size_t ch = 0; ch < preset->channel_configs.size() && ch < 8; ++ch) {
+    for (size_t ch = 0; ch < preset->channel_configs.size() && ch < api::ANALOG_CHANNEL_SLOTS; ++ch) {
         const auto& cfg = preset->channel_configs[ch];
         if (!cfg.enabled) {
             continue;

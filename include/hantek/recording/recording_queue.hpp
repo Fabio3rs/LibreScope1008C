@@ -311,13 +311,15 @@ private:
     // only slots past the usual depth grew during the backlog; release those
     // once they hold more than a quarter of the budget (16 MiB without one).
     void trim_after_backlog() noexcept {
-        static constexpr size_t keep_slots = 64;
-        const size_t limit = memory_budget_ ? memory_budget_ / 4 : size_t{16} << 20;
-        if (retained_bytes_ <= limit || slots_.size() <= keep_slots) {
+        constexpr size_t RETAINED_SLOTS_AFTER_BACKLOG = 64;
+        constexpr int TRIM_BUDGET_DIVISOR = 4;
+        constexpr size_t UNBUDGETED_TRIM_THRESHOLD_BYTES = size_t{16} << 20;
+        const size_t limit = memory_budget_ ? memory_budget_ / TRIM_BUDGET_DIVISOR : UNBUDGETED_TRIM_THRESHOLD_BYTES;
+        if (retained_bytes_ <= limit || slots_.size() <= RETAINED_SLOTS_AFTER_BACKLOG) {
             return;
         }
         size_t released = 0;
-        for (size_t i = keep_slots; i < slots_.size(); ++i) {
+        for (size_t i = RETAINED_SLOTS_AFTER_BACKLOG; i < slots_.size(); ++i) {
             auto& entry = slots_[i];
             if (!entry.retained_bytes) {
                 continue;
@@ -452,7 +454,8 @@ private:
     size_t memory_budget_{0};
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     const std::chrono::milliseconds flush_interval_;
-    std::chrono::milliseconds block_timeout_{1000};
+    static constexpr auto DEFAULT_BLOCK_TIMEOUT = std::chrono::milliseconds{1000};
+    std::chrono::milliseconds block_timeout_{DEFAULT_BLOCK_TIMEOUT};
     std::vector<Slot> slots_;
     const size_t empty_slot_bytes_{retained_slot_bytes(slots_.front())};
     size_t retained_bytes_{sizeof(*this) + slots_.size() * empty_slot_bytes_};

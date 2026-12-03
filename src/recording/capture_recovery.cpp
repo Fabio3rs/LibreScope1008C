@@ -136,7 +136,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     report.total_samples_per_channel = total_samples;
     report.start_timestamp_ns = start_ns;
     report.end_timestamp_ns = end_ns;
-    report.time_span_seconds = (end_ns >= start_ns && start_ns > 0) ? static_cast<double>(end_ns - start_ns) / 1e9 : 0.0;
+    constexpr double NANOSECONDS_PER_SECOND = 1e9;
+    report.time_span_seconds = (end_ns >= start_ns && start_ns > 0)
+        ? static_cast<double>(end_ns - start_ns) / NANOSECONDS_PER_SECOND : 0.0;
     report.message = "Blocos recuperados: " + std::to_string(recovered);
     if (terminal_gap) {
         report.message += " (lacuna terminal preservada)";

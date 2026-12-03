@@ -1,4 +1,5 @@
 #include "hantek/automotive/ignition_analyzer.hpp"
+#include "hantek/core/samples.hpp"
 #include <cmath>
 #include <sstream>
 #include <iomanip>
@@ -13,7 +14,8 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
 ) {
     SecondaryIgnitionResult result;
     const size_t count = voltage_samples.size();
-    if (count < 100 || !std::isfinite(dt) || dt <= 0.0) {
+    constexpr int MIN_SECONDARY_SAMPLES = 100;
+    if (count < MIN_SECONDARY_SAMPLES || !std::isfinite(dt) || dt <= 0.0) {
         return result;
     }
 
@@ -59,8 +61,9 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
         idx_base = idx_peak;
     }
 
-    // Passo 2: Avançar 50 amostras após o pico de disparo para entrar na linha de queima
-    size_t scan_start = idx_base + 50;
+    // Passo 2: Saltar o trecho inicial a partir do índice de referência da queima.
+    constexpr int BURN_SCAN_START_OFFSET_SAMPLES = 50;
+    size_t scan_start = idx_base + BURN_SCAN_START_OFFSET_SAMPLES;
     size_t idx_end_burn = idx_base;
 
     if (scan_start < count) {
@@ -90,7 +93,8 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
     }
 
     // Validação física: pico significativo (> 0.1 V) e tempo de queima detectado
-    result.valid = (result.fire_peak_voltage > 0.1 && result.burn_time_seconds > 0.0);
+    constexpr double MIN_FIRE_PEAK_V = 0.1;
+    result.valid = (result.fire_peak_voltage > MIN_FIRE_PEAK_V && result.burn_time_seconds > 0.0);
     return result;
 }
 
@@ -113,17 +117,20 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
 
     std::vector<float> volts;
     volts.reserve(samples.size());
-    const double scale = (volt_div * 8.0) / 4095.0;
+    constexpr double LEGACY_VERTICAL_SPAN_DIVISIONS = 8.0;
+    constexpr double MAX_ADC_CODE = static_cast<double>(core::MAX_RAW_ADC_CODE);
+    const double scale = (volt_div * LEGACY_VERTICAL_SPAN_DIVISIONS) / MAX_ADC_CODE;
     for (int16_t s : samples) {
         volts.push_back(static_cast<float>(static_cast<double>(s) * scale));
     }
     auto res = analyze_secondary(volts, dt);
-    res.peak_adc_counts = static_cast<int16_t>(std::clamp(res.fire_peak_voltage / scale, 0.0, 4095.0));
-    res.burn_adc_counts = static_cast<int16_t>(std::clamp(res.burn_voltage / scale, 0.0, 4095.0));
+    res.peak_adc_counts = static_cast<int16_t>(std::clamp(res.fire_peak_voltage / scale, 0.0, MAX_ADC_CODE));
+    res.burn_adc_counts = static_cast<int16_t>(std::clamp(res.burn_voltage / scale, 0.0, MAX_ADC_CODE));
     return res;
 }
 
 std::string SecondaryIgnitionResult::format_diagnosis(int channel_number) const {
+    constexpr double MILLISECONDS_PER_SECOND = 1000.0;
     std::ostringstream ss;
     ss << "CH" << channel_number << " Automotive: FIRE=";
     if (!valid || fire_peak_voltage <= 0.0) {
@@ -143,14 +150,14 @@ std::string SecondaryIgnitionResult::format_diagnosis(int channel_number) const 
     if (!valid || burn_time_seconds <= 0.0) {
         ss << "******";
     } else {
-        ss << std::fixed << std::setprecision(3) << (burn_time_seconds * 1000.0) << "ms";
+        ss << std::fixed << std::setprecision(3) << (burn_time_seconds * MILLISECONDS_PER_SECOND) << "ms";
     }
 
     ss << ", DUR=";
     if (!valid || spark_duration_seconds <= 0.0) {
         ss << "******";
     } else {
-        ss << std::fixed << std::setprecision(3) << (spark_duration_seconds * 1000.0) << "ms";
+        ss << std::fixed << std::setprecision(3) << (spark_duration_seconds * MILLISECONDS_PER_SECOND) << "ms";
     }
 
     return ss.str();

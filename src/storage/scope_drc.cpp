@@ -15,6 +15,10 @@
 namespace hantek::storage {
 namespace {
 
+constexpr int FIRST_CURRENT_PROBE_INDEX = 6;
+// Scope also has factor entries for probes whose units are unconfirmed.
+constexpr int CONFIRMED_PROBE_COUNT = 12;
+
 std::uint16_t word(const unsigned char* data) {
     return static_cast<std::uint16_t>(data[0] | (data[1] << 8));
 }
@@ -45,35 +49,41 @@ std::expected<void, ScopeDrcError> skip_trigger(
 }
 
 std::expected<void, ScopeDrcError> skip_acquisition_tail(std::istream& input) {
+    constexpr int PER_CHANNEL_TRIGGER_MODE = 3;
+    constexpr int CHANNEL_TRIGGER_COMMON_BYTES = 14;
+    constexpr int GLOBAL_TRIGGER_COMMON_BYTES = 22;
+    constexpr int TRAILING_METADATA_BYTES = 2934;
+    constexpr int FFT_METADATA_BYTES = 28;
+
     std::array<unsigned char, 2> mode{};
     if (!read(input, mode) || !skip(input, 4)) {
         return std::unexpected(ScopeDrcError::Truncated);
     }
-    if (word(mode.data()) == 3) {
+    if (word(mode.data()) == PER_CHANNEL_TRIGGER_MODE) {
         if (!skip(input, 2)) {
             return std::unexpected(ScopeDrcError::Truncated);
         }
-        for (unsigned channel = 0; channel < 8; ++channel) {
+        for (unsigned channel = 0; channel < ScopeDrcWaveform::CHANNEL_SLOTS; ++channel) {
             if (!read(input, mode)) {
                 return std::unexpected(ScopeDrcError::Truncated);
             }
-            if (auto result = skip_trigger(input, word(mode.data()), 14);
+            if (auto result = skip_trigger(input, word(mode.data()), CHANNEL_TRIGGER_COMMON_BYTES);
                 !result) {
                 return result;
             }
         }
-    } else if (auto result = skip_trigger(input, word(mode.data()), 22); !result) {
+    } else if (auto result = skip_trigger(input, word(mode.data()), GLOBAL_TRIGGER_COMMON_BYTES); !result) {
         return result;
     }
     std::array<unsigned char, 4> fft_marker{};
     if (!read(input, fft_marker) ||
-        !skip(input, 2934 + (dword(fft_marker.data()) ? 28 : 0))) {
+        !skip(input, TRAILING_METADATA_BYTES + (dword(fft_marker.data()) ? FFT_METADATA_BYTES : 0))) {
         return std::unexpected(ScopeDrcError::Truncated);
     }
     return {};
 }
 
-using ChannelProbes = std::array<int, 8>;
+using ChannelProbes = std::array<int, ScopeDrcWaveform::CHANNEL_SLOTS>;
 constexpr std::streamoff waveform_header_bytes = 8;
 
 std::optional<std::uint64_t> segment_number(const std::filesystem::path& path) {
@@ -99,7 +109,8 @@ bool has_extension(const std::filesystem::path& path, std::u8string_view extensi
 }
 
 std::expected<ChannelProbes, ScopeDrcError> read_metadata(std::istream& input) {
-    if (!skip(input, 0x14)) {
+    constexpr int CHANNEL_METADATA_OFFSET_BYTES = 0x14;
+    if (!skip(input, CHANNEL_METADATA_OFFSET_BYTES)) {
         return std::unexpected(ScopeDrcError::Truncated);
     }
     ChannelProbes probes;
@@ -112,11 +123,13 @@ std::expected<ChannelProbes, ScopeDrcError> read_metadata(std::istream& input) {
         if (dword(marker.data()) == 0) {
             continue;
         }
-        std::array<unsigned char, 26> channel_metadata{};
+        constexpr int ACTIVE_CHANNEL_METADATA_BYTES = 26;
+        constexpr int PROBE_INDEX_OFFSET_BYTES = 4;
+        std::array<unsigned char, ACTIVE_CHANNEL_METADATA_BYTES> channel_metadata{};
         if (!read(input, channel_metadata)) {
             return std::unexpected(ScopeDrcError::Truncated);
         }
-        probe = word(channel_metadata.data() + 4);
+        probe = word(channel_metadata.data() + PROBE_INDEX_OFFSET_BYTES);
     }
     if (std::ranges::all_of(probes, [](int probe) { return probe < 0; })) {
         return std::unexpected(ScopeDrcError::InvalidRecord);
@@ -130,6 +143,10 @@ std::expected<ChannelProbes, ScopeDrcError> read_metadata(std::istream& input) {
 template <typename ReadPayload>
 std::expected<void, ScopeDrcError> scan_frame(
     std::istream& input, const ChannelProbes& probes, std::uint64_t frame, ReadPayload read_payload) {
+    constexpr int VERTICAL_SCALE_OFFSET_BYTES = 4;
+    constexpr int TIMEBASE_OFFSET_BYTES = 6;
+    constexpr int VERTICAL_SCALE_COUNT = static_cast<int>(scope_vertical_factors.size());
+    constexpr int TIMEBASE_COUNT = static_cast<int>(scope_seconds_per_division.size());
     std::array<unsigned char, waveform_header_bytes> header{};
     for (std::size_t channel = 0; channel < probes.size(); ++channel) {
         if (probes[channel] < 0) {
@@ -139,9 +156,9 @@ std::expected<void, ScopeDrcError> scan_frame(
             return std::unexpected(ScopeDrcError::Truncated);
         }
         const auto count = dword(header.data());
-        const auto vertical = word(header.data() + 4);
-        const auto timebase = word(header.data() + 6);
-        if (count == 0 || vertical >= 9 || timebase >= 41) {
+        const auto vertical = word(header.data() + VERTICAL_SCALE_OFFSET_BYTES);
+        const auto timebase = word(header.data() + TIMEBASE_OFFSET_BYTES);
+        if (count == 0 || vertical >= VERTICAL_SCALE_COUNT || timebase >= TIMEBASE_COUNT) {
             return std::unexpected(ScopeDrcError::InvalidRecord);
         }
         const ScopeDrcWaveform waveform{frame, static_cast<unsigned>(channel + 1),
@@ -156,7 +173,8 @@ std::expected<void, ScopeDrcError> scan_frame(
 std::expected<void, ScopeDrcError> decode_frame(
     std::istream& input, const ChannelProbes& probes, std::uint64_t frame,
     const std::function<bool(const ScopeDrcWaveform&)>& visitor) {
-    std::array<std::int16_t, 8192> samples;
+    constexpr int DECODE_BATCH_SAMPLES = 8192;
+    std::array<std::int16_t, DECODE_BATCH_SAMPLES> samples;
     std::array<unsigned char, samples.size() * 2> payload;
     return scan_frame(input, probes, frame, [&](ScopeDrcWaveform waveform)
         -> std::expected<void, ScopeDrcError> {
@@ -281,7 +299,7 @@ std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrc::read_display_fr
     batch.sequence_id = frame + 1;
     auto failure = ScopeDrcError::Cancelled;
     const auto result = read_frame(frame, [&](const ScopeDrcWaveform& waveform) {
-        if (waveform.probe_index >= 12) {
+        if (waveform.probe_index >= CONFIRMED_PROBE_COUNT) {
             failure = ScopeDrcError::UnsupportedProbe;
             return false;
         }
@@ -294,7 +312,7 @@ std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrc::read_display_fr
             }
             max_samples -= waveform.sample_count;
             values.reserve(waveform.sample_count);
-            batch.transforms[channel].unit = waveform.probe_index < 6
+            batch.transforms[channel].unit = waveform.probe_index < FIRST_CURRENT_PROBE_INDEX
                 ? core::PhysicalUnit::Volts : core::PhysicalUnit::Amperes;
         }
         for (auto sample : waveform.samples) {
@@ -483,7 +501,8 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     if (!staging.prepare(output_path)) {
         return std::unexpected(ScopeDrcError::OutputFailed);
     }
-    std::array<char, 64 * 1024> output_buffer;
+    constexpr int DRC_CSV_OUTPUT_BUFFER_BYTES = 64 * 1024;
+    std::array<char, DRC_CSV_OUTPUT_BUFFER_BYTES> output_buffer;
     std::ofstream output;
     output.rdbuf()->pubsetbuf(output_buffer.data(), output_buffer.size());
     output.open(staging.file(), std::ios::binary);
@@ -505,11 +524,11 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
             ++summary.gaps;
             last_gap_frame = waveform.frame;
         }
-        if (waveform.probe_index >= 12) {
+        if (waveform.probe_index >= CONFIRMED_PROBE_COUNT) {
             failure = ScopeDrcError::UnsupportedProbe;
             return false;
         }
-        const char unit = waveform.probe_index < 6 ? 'V' : 'A';
+        const char unit = waveform.probe_index < FIRST_CURRENT_PROBE_INDEX ? 'V' : 'A';
         auto sample_index = waveform.sample_offset;
         for (const auto sample : waveform.samples) {
             const auto physical = scope_export_raw_to_physical(
@@ -519,9 +538,11 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
                 return false;
             }
             // Fits one full row even with maximum-width integers and scientific float notation.
-            char row[256];
+            constexpr int DRC_CSV_ROW_BYTES = 256;
+            constexpr int DRC_CSV_MAX_SUFFIX_BYTES = 7; // Comma, unit, two comma-prefixed flags, newline.
+            char row[DRC_CSV_ROW_BYTES];
             auto* next = row;
-            auto* numeric_end = std::end(row) - 7; // Separator, unit, both flags, newline.
+            auto* numeric_end = std::end(row) - DRC_CSV_MAX_SUFFIX_BYTES;
             const auto append_integer = [&](auto value) {
                 const auto converted = std::to_chars(next, numeric_end, value);
                 if (converted.ec != std::errc{} ||

@@ -42,7 +42,8 @@ public:
         }
 
         std::random_device random;
-        for (int attempt = 0; attempt < 8; ++attempt) {
+        constexpr int STAGING_NAME_ATTEMPTS = 8;
+        for (int attempt = 0; attempt < STAGING_NAME_ATTEMPTS; ++attempt) {
             const auto candidate = parent / (".librescope-output-" + std::to_string(random()));
             if (std::filesystem::create_directory(candidate, error)) {
                 directory_ = candidate;

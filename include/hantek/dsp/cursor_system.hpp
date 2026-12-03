@@ -68,6 +68,8 @@ struct CursorReadout {
 
 class CursorSystem {
 public:
+    static constexpr double DEFAULT_SECOND_CURSOR_TIME_S = 0.001;
+
     /**
      * @brief Formata tempo com prefixos SI apropriados (s, ms, us, ns)
      */

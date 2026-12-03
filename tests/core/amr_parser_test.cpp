@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 #include "hantek/core/amr_parser.hpp"
@@ -13,6 +14,24 @@
 using namespace hantek::core;
 
 namespace {
+
+// Independent byte layout for the handcrafted fixtures below.
+constexpr int FIXTURE_CHANNEL_COUNT_OFFSET_BYTES = 20;
+constexpr int FIXTURE_POINT_COUNT_OFFSET_BYTES = 22;
+constexpr int FIXTURE_HEADER_BYTES = 26;
+constexpr uint8_t FLOAT_FIXTURE_SIGNATURE[] = {
+    'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
+};
+constexpr uint8_t RAW_FIXTURE_SIGNATURE[] = {
+    'H', 0, 'T', 0, 'K', 0, '-', 0, 'N', 0, 'E', 0, 'W', 0, '-', 0, 'A', 0, 'M', 0
+};
+
+void write_fixture_header(std::span<uint8_t> bytes, std::span<const uint8_t> signature,
+                          uint16_t channels, uint32_t points) {
+    std::memcpy(bytes.data(), signature.data(), signature.size());
+    std::memcpy(bytes.data() + FIXTURE_CHANNEL_COUNT_OFFSET_BYTES, &channels, sizeof(channels));
+    std::memcpy(bytes.data() + FIXTURE_POINT_COUNT_OFFSET_BYTES, &points, sizeof(points));
+}
 
 std::filesystem::path proprietary_amr_path(const char* name) {
     return test::source_dir() / "Hantek1008C/Auto/wfm" / name;
@@ -114,15 +133,9 @@ TEST(AmrParserTest, ZeroPoints) {
 }
 
 TEST(AmrParserTest, TruncatedPayload) {
-    std::vector<uint8_t> buf(35, 0);
-    const uint8_t magic[20] = {
-        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
-    };
-    std::memcpy(buf.data(), magic, 20);
-    uint16_t ch = 1;
-    uint32_t pts = 10;
-    std::memcpy(buf.data() + 20, &ch, 2);
-    std::memcpy(buf.data() + 22, &pts, 4);
+    std::vector<uint8_t> buf(35, 0); // Ends within the first calibration pair.
+    constexpr uint32_t DECLARED_POINTS = 10;
+    write_fixture_header(buf, FLOAT_FIXTURE_SIGNATURE, 1, DECLARED_POINTS);
 
     auto res = AmrParser::parse_bytes(buf);
     ASSERT_FALSE(res.has_value());
@@ -130,31 +143,14 @@ TEST(AmrParserTest, TruncatedPayload) {
 }
 
 TEST(AmrParserTest, SyntheticStandardFloat) {
-    uint16_t ch = 2;
-    uint32_t pts = 3;
-    size_t total_size = 26 + (2 * 16) + (2 * 3 * 4);
-    std::vector<uint8_t> buf(total_size, 0);
-
-    const uint8_t magic[20] = {
-        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
-    };
-    std::memcpy(buf.data(), magic, 20);
-    std::memcpy(buf.data() + 20, &ch, 2);
-    std::memcpy(buf.data() + 22, &pts, 4);
-
-    double ch0_max = 15.0, ch0_min = -5.0;
-    std::memcpy(buf.data() + 26, &ch0_max, 8);
-    std::memcpy(buf.data() + 34, &ch0_min, 8);
-
-    double ch1_max = 3.3, ch1_min = 0.0;
-    std::memcpy(buf.data() + 42, &ch1_max, 8);
-    std::memcpy(buf.data() + 50, &ch1_min, 8);
-
-    float ch0_samples[3] = {1.0F, 2.0F, 3.0F};
-    std::memcpy(buf.data() + 58, ch0_samples, 12);
-
-    float ch1_samples[3] = {0.5F, 1.5F, 2.5F};
-    std::memcpy(buf.data() + 70, ch1_samples, 12);
+    constexpr uint32_t POINTS_PER_CHANNEL = 3;
+    constexpr double calibration[][2] = {{15.0, -5.0}, {3.3, 0.0}}; // Max, min per channel.
+    constexpr float samples[][POINTS_PER_CHANNEL] = {{1.0F, 2.0F, 3.0F}, {0.5F, 1.5F, 2.5F}};
+    constexpr size_t SAMPLES_OFFSET_BYTES = FIXTURE_HEADER_BYTES + sizeof(calibration);
+    std::vector<uint8_t> buf(SAMPLES_OFFSET_BYTES + sizeof(samples), 0);
+    write_fixture_header(buf, FLOAT_FIXTURE_SIGNATURE, 2, POINTS_PER_CHANNEL);
+    std::memcpy(buf.data() + FIXTURE_HEADER_BYTES, calibration, sizeof(calibration));
+    std::memcpy(buf.data() + SAMPLES_OFFSET_BYTES, samples, sizeof(samples));
 
     auto res = AmrParser::parse_bytes(buf);
     ASSERT_TRUE(res.has_value());
@@ -177,24 +173,14 @@ TEST(AmrParserTest, SyntheticStandardFloat) {
 }
 
 TEST(AmrParserTest, SyntheticRawAdc) {
-    uint16_t ch = 1;
-    uint32_t pts = 3;
-    size_t total_size = 26 + (1 * 16) + (1 * 3 * 2);
-    std::vector<uint8_t> buf(total_size, 0);
-
-    const uint8_t magic_new[20] = {
-        'H', 0, 'T', 0, 'K', 0, '-', 0, 'N', 0, 'E', 0, 'W', 0, '-', 0, 'A', 0, 'M', 0
-    };
-    std::memcpy(buf.data(), magic_new, 20);
-    std::memcpy(buf.data() + 20, &ch, 2);
-    std::memcpy(buf.data() + 22, &pts, 4);
-
-    double ch0_max = 10.0, ch0_min = 0.0;
-    std::memcpy(buf.data() + 26, &ch0_max, 8);
-    std::memcpy(buf.data() + 34, &ch0_min, 8);
-
-    uint16_t raw_samples[3] = {0, 2047, 4095};
-    std::memcpy(buf.data() + 42, raw_samples, 6);
+    constexpr uint32_t POINTS_PER_CHANNEL = 3;
+    constexpr double calibration[] = {10.0, 0.0}; // Max, min.
+    constexpr uint16_t raw_samples[POINTS_PER_CHANNEL] = {0, 2047, 4095};
+    constexpr size_t SAMPLES_OFFSET_BYTES = FIXTURE_HEADER_BYTES + sizeof(calibration);
+    std::vector<uint8_t> buf(SAMPLES_OFFSET_BYTES + sizeof(raw_samples), 0);
+    write_fixture_header(buf, RAW_FIXTURE_SIGNATURE, 1, POINTS_PER_CHANNEL);
+    std::memcpy(buf.data() + FIXTURE_HEADER_BYTES, calibration, sizeof(calibration));
+    std::memcpy(buf.data() + SAMPLES_OFFSET_BYTES, raw_samples, sizeof(raw_samples));
 
     auto res = AmrParser::parse_bytes(buf);
     ASSERT_TRUE(res.has_value());
@@ -214,12 +200,12 @@ TEST(AmrParserTest, SyntheticRoundTripSerializationAndFileWrite) {
     orig_doc.channel_count = 2;
     orig_doc.points_per_channel = 1000;
 
-    for (size_t ch = 0; ch < 2; ++ch) {
+    for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
         AmrChannel channel{};
         channel.calibration.max_voltage = 10.0 * (ch + 1);
         channel.calibration.min_voltage = -10.0 * (ch + 1);
-        channel.samples.resize(1000);
-        for (size_t i = 0; i < 1000; ++i) {
+        channel.samples.resize(orig_doc.points_per_channel);
+        for (size_t i = 0; i < channel.samples.size(); ++i) {
             float phase = static_cast<float>(i) * 0.05F;
             channel.samples[i] =
                 (ch == 0) ? std::sin(phase) * 5.0F : std::cos(phase) * 3.0F;

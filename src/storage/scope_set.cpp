@@ -2,6 +2,7 @@
 #include "hantek/storage/session_document.hpp"
 
 #include <algorithm>
+#include <tuple>
 
 namespace hantek::storage {
 namespace {
@@ -54,16 +55,24 @@ std::optional<ScopeSetCoupling> ScopeSetChannel::coupling() const noexcept {
 }
 
 std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istream& input) {
+    constexpr int PREFIX_BYTES = 0x24;
+    constexpr int CHANNEL_REFERENCE_OFFSET_BYTES = 0x22;
+    constexpr int POPULATED_RECORD_PAYLOAD_BYTES = 26;
+    constexpr int SCALE_INDEX_OFFSET_BYTES = 0;
+    constexpr int COUPLING_INDEX_OFFSET_BYTES = 2;
+    constexpr int PROBE_INDEX_OFFSET_BYTES = 4;
+    constexpr int BANDWIDTH_LIMIT_OFFSET_BYTES = 6;
+    constexpr int INVERT_FLAG_OFFSET_BYTES = 10;
     constexpr std::array<unsigned char, 14> signature{'H', 0, 'T', 0, 'K', 0, '-', 0,
                                                       'D', 0, 'S', 0, 'O', 0};
-    std::array<unsigned char, 0x24> prefix{};
+    std::array<unsigned char, PREFIX_BYTES> prefix{};
     if (!input.read(reinterpret_cast<char*>(prefix.data()), prefix.size()) ||
         !std::equal(signature.begin(), signature.end(), prefix.begin())) {
         return std::unexpected(ScopeSetError::InvalidHeader);
     }
 
     ScopeSetChannels result{};
-    result.channel_reference = read_word(prefix.data() + 0x22);
+    result.channel_reference = read_word(prefix.data() + CHANNEL_REFERENCE_OFFSET_BYTES);
     for (auto& channel : result.channels) {
         std::array<unsigned char, 4> marker{};
         if (!input.read(reinterpret_cast<char*>(marker.data()), marker.size())) {
@@ -73,19 +82,24 @@ std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istr
                                 [](unsigned char byte) { return byte == 0; })) {
             continue;
         }
-        std::array<unsigned char, 26> record{};
+        std::array<unsigned char, POPULATED_RECORD_PAYLOAD_BYTES> record{};
         if (!input.read(reinterpret_cast<char*>(record.data()), record.size())) {
             return std::unexpected(ScopeSetError::TruncatedChannelTable);
         }
-        channel = ScopeSetChannel{read_word(record.data()), read_word(record.data() + 4),
-                                  read_word(record.data() + 2), read_dword(record.data() + 6),
-                                  read_dword(record.data() + 10)};
+        channel = ScopeSetChannel{
+            read_word(record.data() + SCALE_INDEX_OFFSET_BYTES),
+            read_word(record.data() + PROBE_INDEX_OFFSET_BYTES),
+            read_word(record.data() + COUPLING_INDEX_OFFSET_BYTES),
+            read_dword(record.data() + BANDWIDTH_LIMIT_OFFSET_BYTES),
+            read_dword(record.data() + INVERT_FLAG_OFFSET_BYTES),
+        };
     }
     return result;
 }
 
 std::expected<ScopeSetImportResult, std::string> apply_scope_set_vertical(
     const ScopeSetChannels& settings, SessionDocument& session) {
+    static_assert(ScopeSetChannels::CHANNEL_RECORDS == std::tuple_size_v<decltype(SessionDocument::channels)>);
     using enum calibration::ProbeType;
     static constexpr std::array types{
         Voltage1X, Voltage10X, Voltage100X, Voltage1000X, Custom, Voltage20X,

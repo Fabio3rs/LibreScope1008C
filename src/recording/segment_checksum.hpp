@@ -20,7 +20,8 @@ inline std::optional<SegmentChecksum> segment_checksum(const std::filesystem::pa
         return std::nullopt;
     }
     SegmentChecksum result;
-    std::array<uint8_t, 64 * 1024> buffer;
+    constexpr int CHECKSUM_READ_BUFFER_BYTES = 64 * 1024;
+    std::array<uint8_t, CHECKSUM_READ_BUFFER_BYTES> buffer;
     while (stream) {
         stream.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
         const auto bytes = static_cast<size_t>(stream.gcount());

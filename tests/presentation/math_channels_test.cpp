@@ -54,11 +54,14 @@ void run_test(const char* name, Func f) {
 void test_math_addition_subtraction_same_units() {
     constexpr double rate = 10'000.0;
     constexpr size_t n = 1000;
+    constexpr double TONE_HZ = 100.0;
+    constexpr double A_PEAK_V = 5.0;
+    constexpr double B_PEAK_V = 3.0;
     std::vector<float> a(n), b(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
-        a[i] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
-        b[i] = static_cast<float>(3.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+        a[i] = static_cast<float>(A_PEAK_V * std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
+        b[i] = static_cast<float>(B_PEAK_V * std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
     }
 
     // Adição: 5V + 3V = 8V de pico (16 Vpp)
@@ -105,8 +108,9 @@ void test_math_prefix_scaling() {
 // 3. Rejeição semântica de unidades incompatíveis (V + A, V - bar)
 void test_math_incompatible_units() {
     constexpr double rate = 1'000.0;
-    std::vector<float> a(50, 1.0F);
-    std::vector<float> b(50, 2.0F);
+    constexpr int INPUT_SAMPLES = 50;
+    std::vector<float> a(INPUT_SAMPLES, 1.0F);
+    std::vector<float> b(INPUT_SAMPLES, 2.0F);
 
     // Soma de Tensão com Corrente: proibida fisicamente
     auto res_va = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Amperes);
@@ -125,13 +129,16 @@ void test_math_incompatible_units() {
 void test_math_multiplication_power_watts() {
     constexpr double rate = 10'000.0;
     constexpr size_t n = 1000;
+    constexpr double TONE_HZ = 100.0;
+    constexpr double PEAK_V = 10.0;
+    constexpr double PEAK_A = 2.0;
     std::vector<float> v(n), i_arr(n);
 
-    // Tensão 10 Vpk e Corrente 2 Apk em fase: p(t) = 20 * cos^2(wt) = 10 + 10*cos(2wt) Watts
+    // Tensão 10 Vpk e corrente 2 Apk em fase: p(t) = 20 * sin^2(wt) Watts.
     for (size_t k = 0; k < n; ++k) {
         const double t = k / rate;
-        v[k] = static_cast<float>(10.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
-        i_arr[k] = static_cast<float>(2.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+        v[k] = static_cast<float>(PEAK_V * std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
+        i_arr[k] = static_cast<float>(PEAK_A * std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
     }
 
     auto p_res = MathProcessor::compute(MathOperator::Multiply, v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
@@ -212,6 +219,7 @@ void test_math_invert_operator() {
 
 // 8. Reamostragem e alinhamento temporal entre taxas distintas
 void test_math_temporal_resampling_and_alignment() {
+    constexpr double TONE_HZ = 50.0;
     // Canal A: 20 kSa/s, 1000 amostras (50 ms)
     constexpr double rate_a = 20'000.0;
     constexpr size_t n_a = 1000;
@@ -225,11 +233,11 @@ void test_math_temporal_resampling_and_alignment() {
     // Ambas senoides idênticas de 50 Hz
     for (size_t i = 0; i < n_a; ++i) {
         const double t = i / rate_a;
-        a[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 50.0 * t));
+        a[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
     }
     for (size_t j = 0; j < n_b; ++j) {
         const double t = j / rate_b;
-        b[j] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 50.0 * t));
+        b[j] = static_cast<float>(std::sin(2.0 * std::numbers::pi * TONE_HZ * t));
     }
 
     // A - B deve se anular (sinais idênticos interpolados)
@@ -239,19 +247,21 @@ void test_math_temporal_resampling_and_alignment() {
     TEST_ASSERT_NEAR(res.statistics.vpp_volts, 0.0F,
                      0.05F); // tolerância de interpolação linear
 
+    constexpr double REFERENCE_RATE_HZ = 2000.0;
+    constexpr double INTERPOLATED_SOURCE_RATE_HZ = 1000.0;
     const std::vector<float> x(5, 1.0F);
     const std::vector<float> y{2.0F, std::numeric_limits<float>::quiet_NaN(),
                                4.0F};
-    const auto gapped = MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
-        y, 1000.0, PhysicalUnit::Volts);
+    const auto gapped = MathProcessor::compute(MathOperator::Add, x, REFERENCE_RATE_HZ, PhysicalUnit::Volts,
+        y, INTERPOLATED_SOURCE_RATE_HZ, PhysicalUnit::Volts);
     TEST_ASSERT(gapped.valid && gapped.samples.size() == 5);
     TEST_ASSERT(gapped.samples[0] == 3.0F && gapped.samples[4] == 5.0F);
     TEST_ASSERT(std::isnan(gapped.samples[1]) && std::isnan(gapped.samples[2]) && std::isnan(gapped.samples[3]));
-    TEST_ASSERT(!MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
-        y, 1000.0, PhysicalUnit::Volts, std::numeric_limits<double>::quiet_NaN()).valid);
+    TEST_ASSERT(!MathProcessor::compute(MathOperator::Add, x, REFERENCE_RATE_HZ, PhysicalUnit::Volts,
+        y, INTERPOLATED_SOURCE_RATE_HZ, PhysicalUnit::Volts, std::numeric_limits<double>::quiet_NaN()).valid);
 
-    const auto short_b = MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
-        y, 2000.0, PhysicalUnit::Volts);
+    const auto short_b = MathProcessor::compute(MathOperator::Add, x, REFERENCE_RATE_HZ, PhysicalUnit::Volts,
+        y, REFERENCE_RATE_HZ, PhysicalUnit::Volts);
     TEST_ASSERT(short_b.valid && short_b.samples.size() == x.size());
     TEST_ASSERT(short_b.samples[0] == 3.0F && short_b.samples[2] == 5.0F);
     TEST_ASSERT(std::isnan(short_b.samples[3]) && std::isnan(short_b.samples[4]));
@@ -261,15 +271,17 @@ void test_math_temporal_resampling_and_alignment() {
 void test_math_twenty_measurements_on_derived_series() {
     constexpr double rate = 50'000.0;
     constexpr size_t n = 2000;
+    constexpr double PULSE_HZ = 100.0;
+    constexpr float HIGH_V = 10.0F;
+    constexpr float CURRENT_A = 2.0F;
     std::vector<float> v(n), i_arr(n);
 
     // Pulso quadrado de tensão de 0 a 10V (100 Hz, 50% duty)
     // Corrente constante de 2 A
     for (size_t k = 0; k < n; ++k) {
         const double t = k / rate;
-        v[k] = (std::sin(2.0 * std::numbers::pi * 100.0 * t) >= 0.0) ? 10.0F
-                                                                     : 0.0F;
-        i_arr[k] = 2.0F;
+        v[k] = std::sin(2.0 * std::numbers::pi * PULSE_HZ * t) >= 0.0 ? HIGH_V : 0.0F;
+        i_arr[k] = CURRENT_A;
     }
 
     // P(t) = V(t) * I(t): pulso quadrado de potência de 0 a 20 W
@@ -318,11 +330,14 @@ void test_oscilloscope_controller_math_integration() {
     TEST_ASSERT(controller.math().channel_b() == 1);
 
     // Injeta lote de dados
+    constexpr int CAPTURE_SAMPLES = 1000;
+    constexpr float INPUT_V = 12.0F;
+    constexpr float INPUT_A = 2.5F;
     SampleBatch batch;
     batch.sample_rate_hz = 10'000.0;
     batch.time_quality = TimeQuality::HardwareClock;
-    batch.channels[0].assign(1000, 12.0F); // 12 V
-    batch.channels[1].assign(1000, 2.5F);  // 2.5 A
+    batch.channels[0].assign(CAPTURE_SAMPLES, INPUT_V);
+    batch.channels[1].assign(CAPTURE_SAMPLES, INPUT_A);
     batch.transforms[0].unit = PhysicalUnit::Volts;
     batch.transforms[1].unit = PhysicalUnit::Amperes;
 
@@ -407,14 +422,18 @@ void test_math_nan_inf_protection() {
 }
 
 void test_division_overflow_status() {
+    constexpr int ALIGNED_RATE_HZ = 1000;
+    constexpr int INTERPOLATED_NUMERATOR_RATE_HZ = 2000;
+    constexpr float DIVISOR = 0.5F;
     const std::vector<float> input{std::numeric_limits<float>::max(), 1.0F};
-    const std::vector<float> denominator{0.5F, 0.5F};
-    const auto aligned = MathProcessor::compute(MathOperator::Divide, input, 1000, PhysicalUnit::Volts,
-                                                denominator, 1000, PhysicalUnit::Volts);
-    const auto interpolated = MathProcessor::compute(MathOperator::Divide, input, 2000, PhysicalUnit::Volts,
-                                                     denominator, 1000, PhysicalUnit::Volts);
+    const std::vector<float> denominator{DIVISOR, DIVISOR};
+    const auto aligned = MathProcessor::compute(MathOperator::Divide, input, ALIGNED_RATE_HZ, PhysicalUnit::Volts,
+                                                denominator, ALIGNED_RATE_HZ, PhysicalUnit::Volts);
+    const auto interpolated = MathProcessor::compute(
+        MathOperator::Divide, input, INTERPOLATED_NUMERATOR_RATE_HZ, PhysicalUnit::Volts,
+        denominator, ALIGNED_RATE_HZ, PhysicalUnit::Volts);
     const auto scalar = MathProcessor::compute_scalar(
-        MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.5F);
+        MathOperator::Divide, input, ALIGNED_RATE_HZ, PhysicalUnit::Volts, DIVISOR);
     for (const auto* result : {&aligned, &interpolated, &scalar}) {
         TEST_ASSERT(result->valid && result->samples.size() == 2);
         TEST_ASSERT(result->division_overflow_occurred && !result->division_by_zero_occurred);

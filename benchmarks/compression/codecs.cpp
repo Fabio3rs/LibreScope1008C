@@ -78,19 +78,25 @@ bool is_codec_available(CodecId codec) noexcept {
 }
 
 bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlockStats& stats) {
+    constexpr int FRAME_MAGIC_BYTES = 4;
+    constexpr int SKIPPABLE_PAYLOAD_LENGTH_BYTES = 4;
+    constexpr int SKIPPABLE_FRAME_HEADER_BYTES = FRAME_MAGIC_BYTES + SKIPPABLE_PAYLOAD_LENGTH_BYTES;
+    constexpr int BLOCK_HEADER_BYTES = 3;
+    constexpr int CONTENT_CHECKSUM_BYTES = 4;
+    constexpr size_t FRAME_CONTENT_SIZE_BYTES_BY_FLAG[] = {0, 2, 4, 8};
     stats = {};
     size_t pos = 0;
     while (pos < data.size()) {
-        if (pos + 4 > data.size()) {
+        if (pos + FRAME_MAGIC_BYTES > data.size()) {
             return false;
         }
         const uint32_t magic = read_le32(data.data() + pos);
-        if (magic >= 0x184D2A50U && magic <= 0x184D2A5FU) {
-            if (pos + 8 > data.size()) {
+        if (magic >= detail::ZSTD_SKIPPABLE_FIRST_MAGIC && magic <= detail::ZSTD_SKIPPABLE_LAST_MAGIC) {
+            if (pos + SKIPPABLE_FRAME_HEADER_BYTES > data.size()) {
                 return false;
             }
-            const uint32_t skip_len = read_le32(data.data() + pos + 4);
-            pos += 8;
+            const uint32_t skip_len = read_le32(data.data() + pos + FRAME_MAGIC_BYTES);
+            pos += SKIPPABLE_FRAME_HEADER_BYTES;
             if (skip_len > data.size() - pos) {
                 return false;
             }
@@ -98,7 +104,7 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
             ++stats.skippable_frames;
             continue;
         }
-        if (magic != 0xFD2FB528U) {
+        if (magic != detail::ZSTD_FRAME_MAGIC) {
             return false;
         }
         ++stats.frames;
@@ -109,7 +115,7 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
         const size_t frame_end = pos + frame_size;
 
         // Parse RFC 8878 Frame_Header_Descriptor
-        size_t cur = pos + 4;
+        size_t cur = pos + FRAME_MAGIC_BYTES;
         if (cur >= frame_end) {
             return false;
         }
@@ -132,28 +138,19 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
         }
         cur += did_size;
 
-        size_t fcs_size = 0;
-        if (fcs_flag == 0) {
-            fcs_size = single_segment ? 1 : 0;
-        } else if (fcs_flag == 1) {
-            fcs_size = 2;
-        } else if (fcs_flag == 2) {
-            fcs_size = 4;
-        } else {
-            fcs_size = 8;
-        }
+        const size_t fcs_size = fcs_flag == 0 && single_segment ? 1 : FRAME_CONTENT_SIZE_BYTES_BY_FLAG[fcs_flag];
         if (cur + fcs_size > frame_end) {
             return false;
         }
         cur += fcs_size;
 
-        const size_t blocks_limit = frame_end - (content_checksum ? 4 : 0);
+        const size_t blocks_limit = frame_end - (content_checksum ? CONTENT_CHECKSUM_BYTES : 0);
         while (cur < blocks_limit) {
-            if (cur + 3 > blocks_limit) {
+            if (cur + BLOCK_HEADER_BYTES > blocks_limit) {
                 return false;
             }
-            const uint32_t bh = static_cast<uint32_t>(read_le_n(data.data() + cur, 3));
-            cur += 3;
+            const uint32_t bh = static_cast<uint32_t>(read_le_n(data.data() + cur, BLOCK_HEADER_BYTES));
+            cur += BLOCK_HEADER_BYTES;
             const bool last_block = (bh & 0x01U) != 0;
             const uint32_t block_type = (bh >> 1) & 0x03U;
             const uint32_t block_size = bh >> 3;
@@ -635,7 +632,8 @@ bool train_zstd_dictionary(
     std::span<const size_t> sample_sizes,
     size_t dict_capacity_bytes,
     std::vector<uint8_t>& out_dict) {
-    if (sample_sizes.empty() || dict_capacity_bytes < 256) {
+    constexpr int MIN_DICTIONARY_CAPACITY_BYTES = 256;
+    if (sample_sizes.empty() || dict_capacity_bytes < MIN_DICTIONARY_CAPACITY_BYTES) {
         return false;
     }
     out_dict.resize(dict_capacity_bytes);

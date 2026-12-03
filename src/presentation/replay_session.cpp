@@ -18,6 +18,12 @@
 
 namespace hantek::presentation {
 
+namespace {
+
+constexpr int DRC_DISPLAY_FRAME_MAX_SAMPLES = 1'048'576;
+
+} // namespace
+
 int ReplaySession::block_count() const {
     constexpr auto max = static_cast<size_t>(std::numeric_limits<int>::max());
     if (drc) {
@@ -75,7 +81,7 @@ void ReplaySession::index_drc(const QString& local, DrcReady ready) {
             emit positionChanged();
             return;
         }
-        auto first = index->read_display_frame(0, 1'048'576);
+        auto first = index->read_display_frame(0, DRC_DISPLAY_FRAME_MAX_SAMPLES);
         if (!first) {
             position = tr("Falha ao ler o primeiro quadro DRC.");
             emit positionChanged();
@@ -157,7 +163,8 @@ void ReplaySession::index_manifest(const QString& local, IndexReady ready) {
         std::vector<float> minimum, maximum;
         std::vector<bool> gaps;
         std::vector<size_t> targets;
-        index->get_session_envelope(channel, minimum, maximum, 256, &gaps, &targets);
+        constexpr int REPLAY_OVERVIEW_MAX_BINS = 256;
+        index->get_session_envelope(channel, minimum, maximum, REPLAY_OVERVIEW_MAX_BINS, &gaps, &targets);
         result.bins.reserve(static_cast<qsizetype>(minimum.size()));
         for (size_t i = 0; i < minimum.size(); ++i) {
             QVariantList bin{QVariant{}, QVariant{}, static_cast<bool>(gaps[i]),
@@ -209,7 +216,8 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
         }
     } else {
         // Bounded streaming batch measured on both NTFS and ext4.
-        options.chunk_samples = 16'384;
+        constexpr int FULL_REPLAY_EXPORT_CHUNK_SAMPLES = 16'384;
+        options.chunk_samples = FULL_REPLAY_EXPORT_CHUNK_SAMPLES;
     }
     const auto source = QFileInfo(path).filesystemFilePath();
     const QUrl url(filePath);
@@ -251,11 +259,13 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
     });
     watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, is_drc, block_index, cancel = export_cancel]
                                        (QPromise<ReplayExportResult>& promise) mutable {
-        promise.setProgressRange(0, 100);
+        constexpr int EXPORT_PROGRESS_MAX_PERCENT = 100;
+        promise.setProgressRange(0, EXPORT_PROGRESS_MAX_PERCENT);
         if (is_drc) {
             const auto result = storage::export_scope_drc_csv(source, output, true, cancel.get(),
                 [&](std::size_t frames_written, std::size_t total_frames) {
-                    promise.setProgressValue(1 + static_cast<int>(100.0 * frames_written / total_frames));
+                    promise.setProgressValue(1 + static_cast<int>(
+                        static_cast<double>(EXPORT_PROGRESS_MAX_PERCENT) * frames_written / total_frames));
                 });
             if (!result) {
                 const auto error = result.error();
@@ -291,7 +301,8 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
             options.time_reference = recording::TimeReference::SampleIndex;
         }
         const auto result = exporter.export_to_file(*reader, output, options, [&](const recording::ExportProgress& progress) {
-            const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));
+            const auto percent = static_cast<int>(EXPORT_PROGRESS_MAX_PERCENT *
+                                                 std::clamp(progress.progress_fraction, 0.0, 0.99));
             promise.setProgressValue(percent + 1);
             return !cancel->load();
         }, cancel.get());
@@ -474,7 +485,7 @@ bool ReplaySession::seekBlock(int number) {
         return false;
     }
     if (drc) {
-        auto frame = drc->read_display_frame(static_cast<size_t>(number - 1), 1'048'576);
+        auto frame = drc->read_display_frame(static_cast<size_t>(number - 1), DRC_DISPLAY_FRAME_MAX_SAMPLES);
         if (!frame) {
             position = tr("Falha ao ler o quadro DRC %1.").arg(number);
             emit positionChanged();

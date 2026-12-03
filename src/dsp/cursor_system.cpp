@@ -8,6 +8,11 @@
 namespace hantek::dsp {
 
 std::string CursorSystem::format_time(double t_sec) {
+    constexpr double SECONDS_PER_MILLISECOND = 1e-3;
+    constexpr double SECONDS_PER_MICROSECOND = 1e-6;
+    constexpr double MILLISECONDS_PER_SECOND = 1e3;
+    constexpr double MICROSECONDS_PER_SECOND = 1e6;
+    constexpr double NANOSECONDS_PER_SECOND = 1e9;
     if (std::isnan(t_sec) || std::isinf(t_sec)) {
         return "---";
     }
@@ -16,12 +21,12 @@ std::string CursorSystem::format_time(double t_sec) {
     ss << std::fixed;
     if (abs_t >= 1.0) {
         ss << std::setprecision(3) << t_sec << " s";
-    } else if (abs_t >= 1e-3) {
-        ss << std::setprecision(3) << (t_sec * 1e3) << " ms";
-    } else if (abs_t >= 1e-6) {
-        ss << std::setprecision(3) << (t_sec * 1e6) << " us";
+    } else if (abs_t >= SECONDS_PER_MILLISECOND) {
+        ss << std::setprecision(3) << (t_sec * MILLISECONDS_PER_SECOND) << " ms";
+    } else if (abs_t >= SECONDS_PER_MICROSECOND) {
+        ss << std::setprecision(3) << (t_sec * MICROSECONDS_PER_SECOND) << " us";
     } else if (abs_t > 0.0) {
-        ss << std::setprecision(1) << (t_sec * 1e9) << " ns";
+        ss << std::setprecision(1) << (t_sec * NANOSECONDS_PER_SECOND) << " ns";
     } else {
         ss << "0.0 s";
     }
@@ -29,15 +34,17 @@ std::string CursorSystem::format_time(double t_sec) {
 }
 
 std::string CursorSystem::format_frequency(double f_hz) {
+    constexpr double HZ_PER_MEGAHERTZ = 1e6;
+    constexpr double HZ_PER_KILOHERTZ = 1e3;
     if (std::isnan(f_hz) || std::isinf(f_hz) || f_hz <= 0.0) {
         return "---";
     }
     std::ostringstream ss;
     ss << std::fixed;
-    if (f_hz >= 1e6) {
-        ss << std::setprecision(3) << (f_hz / 1e6) << " MHz";
-    } else if (f_hz >= 1e3) {
-        ss << std::setprecision(3) << (f_hz / 1e3) << " kHz";
+    if (f_hz >= HZ_PER_MEGAHERTZ) {
+        ss << std::setprecision(3) << (f_hz / HZ_PER_MEGAHERTZ) << " MHz";
+    } else if (f_hz >= HZ_PER_KILOHERTZ) {
+        ss << std::setprecision(3) << (f_hz / HZ_PER_KILOHERTZ) << " kHz";
     } else {
         ss << std::setprecision(1) << f_hz << " Hz";
     }
@@ -84,7 +91,8 @@ std::pair<double, bool> CursorSystem::sample_at_time(
         return {0.0, false};
     }
 
-    if (frac <= 1e-6F || idx0 == idx1) {
+    constexpr float SAMPLE_SNAP_FRACTION = 1e-6F;
+    if (frac <= SAMPLE_SNAP_FRACTION || idx0 == idx1) {
         return {static_cast<double>(s0), true};
     }
 
@@ -137,7 +145,8 @@ CursorReadout CursorSystem::update(
             readout.str_dt = format_time(readout.dt_s);
 
             const double abs_dt = std::abs(readout.dt_s);
-            if (abs_dt > 1e-12) {
+            constexpr double MIN_RECIPROCAL_DELTA_SECONDS = 1e-12;
+            if (abs_dt > MIN_RECIPROCAL_DELTA_SECONDS) {
                 readout.inv_dt_hz = 1.0 / abs_dt;
                 readout.inv_dt_valid = true;
                 readout.str_inv_dt = format_frequency(readout.inv_dt_hz);

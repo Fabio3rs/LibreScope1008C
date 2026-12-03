@@ -16,13 +16,14 @@
 #include <limits>
 #include "hantek/protocol/transport.hpp"
 #include "hantek/core/errors.hpp"
+#include "hantek/core/types.hpp"
 
 namespace hantek::backends {
 
 class UsbTransport : public protocol::ITransport {
 public:
-    static constexpr uint16_t VENDOR_ID  = 0x0783;
-    static constexpr uint16_t PRODUCT_ID = 0x5725;
+    static constexpr uint16_t VENDOR_ID  = core::DeviceInfo::HANTEK_1008C_VENDOR_ID;
+    static constexpr uint16_t PRODUCT_ID = core::DeviceInfo::HANTEK_1008C_PRODUCT_ID;
     static constexpr uint8_t  EP_BULK_OUT = 0x02;
     static constexpr uint8_t  EP_BULK_IN  = 0x81;
     static constexpr int      INTERFACE_NUMBER = 0;
@@ -113,7 +114,8 @@ public:
             descriptor.iSerialNumber == 0) {
             return {};
         }
-        std::array<unsigned char, 256> serial{};
+        constexpr int SERIAL_DESCRIPTOR_BUFFER_BYTES = 256;
+        std::array<unsigned char, SERIAL_DESCRIPTOR_BUFFER_BYTES> serial{};
         const auto length = libusb_get_string_descriptor_ascii(
             dev_handle_, descriptor.iSerialNumber, serial.data(), static_cast<int>(serial.size()));
         if (length <= 0 || static_cast<size_t>(length) > serial.size()) {
@@ -131,7 +133,7 @@ public:
 
     std::expected<void, core::DeviceError> write_bulk(
         std::span<const uint8_t> data,
-        uint32_t timeout_ms = 1000
+        uint32_t timeout_ms = DEFAULT_BULK_TIMEOUT_MS
     ) override {
         if (!dev_handle_) {
             return std::unexpected(core::DeviceError::InvalidState);
@@ -164,7 +166,7 @@ public:
 
     std::expected<size_t, core::DeviceError> read_bulk(
         std::span<uint8_t> buffer,
-        uint32_t timeout_ms = 1000
+        uint32_t timeout_ms = DEFAULT_BULK_TIMEOUT_MS
     ) override {
         if (!dev_handle_) {
             return std::unexpected(core::DeviceError::InvalidState);

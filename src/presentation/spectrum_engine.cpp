@@ -1,4 +1,5 @@
 #include "hantek/presentation/spectrum_engine.hpp"
+#include "hantek/core/samples.hpp"
 
 #include <QFutureWatcher>
 #include <QPointF>
@@ -21,21 +22,23 @@ void SpectrumEngine::set_enabled(bool enabled) {
     changed();
 }
 void SpectrumEngine::set_channel(int channel) {
-    if (channel_ == channel || channel < 0 || channel >= 8) {
+    if (channel_ == channel || channel < 0 || channel >= static_cast<int>(core::SampleBatch::CHANNEL_SLOTS)) {
         return;
     }
     channel_ = channel;
     changed();
 }
 void SpectrumEngine::set_window(int window) {
-    if (window_ == window || window < 0 || window > 5) {
+    if (window_ == window || window < static_cast<int>(dsp::FftWindowType::Rectangular) ||
+        window > static_cast<int>(dsp::FftWindowType::Flattop)) {
         return;
     }
     window_ = window;
     changed();
 }
 void SpectrumEngine::set_scale(int scale) {
-    if (scale_ == scale || scale < 0 || scale > 3) {
+    if (scale_ == scale || scale < static_cast<int>(dsp::FftScaleType::Linear) ||
+        scale > static_cast<int>(dsp::FftScaleType::LinearRms)) {
         return;
     }
     scale_ = scale;
@@ -63,7 +66,7 @@ QString SpectrumEngine::status_text() const {
     }
     // The source reports why the current window cannot be transformed.
     if (source_) {
-        if (auto input = source_(channel_, 16); !input) {
+        if (auto input = source_(channel_, dsp::FftProcessor::MIN_INPUT_SAMPLES); !input) {
             return input.error();
         }
     }
@@ -126,9 +129,10 @@ void SpectrumEngine::request(bool new_samples) {
         }
         return;
     }
-    const auto points = static_cast<std::size_t>(size_ > 0 ? size_ : 1024);
+    const auto points = static_cast<std::size_t>(size_ > 0 ? size_ : dsp::FftProcessor::DEFAULT_FFT_SAMPLES);
     auto input = source_ ? source_(channel_, points) : std::unexpected(QString{});
-    const bool transformable = input && input->samples.size() >= 16 && input->sample_rate_hz > 0.0;
+    const bool transformable = input && input->samples.size() >= dsp::FftProcessor::MIN_INPUT_SAMPLES &&
+                               input->sample_rate_hz > 0.0;
     // A running calculation picks this request up when it finishes. Samples
     // that cannot be transformed end it now: the result being computed (and
     // the one shown) belongs to older samples.

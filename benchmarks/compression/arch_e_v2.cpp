@@ -31,6 +31,14 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr uint32_t kArchEV2Version = 2;
+constexpr int MAX_CHANNEL_GROUPS = recording::CAPTURE_CHANNEL_SLOTS;
+constexpr int MIN_COMPRESSIBLE_BLOCK_DIRECTORY_BYTES = 32;
+constexpr int MIN_COMPRESSIBLE_FOOTER_INDEX_BYTES = 64;
+constexpr uint32_t MAX_LSREC_TRAILER_BYTES = 256;
+constexpr int CHUNK_RESYNC_SCAN_BYTES = 64 * 1024;
+constexpr size_t VERIFY_READ_BUFFER_BYTES = size_t{1} << 16;
+constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
+constexpr double NANOSECONDS_PER_SECOND = 1e9;
 
 inline uint64_t elapsed_ns(Clock::time_point t0) noexcept {
     return static_cast<uint64_t>(
@@ -75,7 +83,7 @@ uint32_t read_le32(const uint8_t* p) noexcept {
 void compute_group_masks(
     uint8_t active_mask,
     ChannelGrouping grouping,
-    std::array<uint8_t, 8>& out_masks,
+    std::array<uint8_t, MAX_CHANNEL_GROUPS>& out_masks,
     uint8_t& out_count) noexcept {
     out_masks.fill(0);
     out_count = 0;
@@ -89,7 +97,7 @@ void compute_group_masks(
         out_count = 1;
         return;
     case ChannelGrouping::PerChannel:
-        for (uint8_t c = 0; c < 8; ++c) {
+        for (uint8_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
             const uint8_t m = static_cast<uint8_t>(1U << c);
             if (active_mask & m) {
                 out_masks[out_count++] = m;
@@ -127,7 +135,7 @@ bool valid_enum_grouping(uint8_t v) noexcept { return v <= static_cast<uint8_t>(
 bool parse_lsrec_raw_header(std::span<const uint8_t> raw, RawLsrecHeaderInfo& out) {
     out = {};
     if (raw.size() < sizeof(recording::CaptureFileHeader) ||
-        raw.size() > 4096) {
+        raw.size() > MAX_EMBEDDED_LSREC_HEADER_BYTES) {
         return false;
     }
     std::memcpy(&out.fixed, raw.data(), sizeof(out.fixed));
@@ -187,7 +195,7 @@ bool parse_lsrec_raw_header(std::span<const uint8_t> raw, RawLsrecHeaderInfo& ou
 uint32_t group_table_crc(
     std::span<const ArchEV2GroupDesc> groups,
     std::span<const ArchEV2Envelope> envs) noexcept {
-    uint32_t seed = 0xFFFFFFFFU;
+    uint32_t seed = recording::Crc32::INITIAL_REMAINDER;
     if (!groups.empty()) {
         seed = ~recording::Crc32::calculate(
             {reinterpret_cast<const uint8_t*>(groups.data()), groups.size_bytes()}, seed);
@@ -221,12 +229,12 @@ bool reconstruct_block_crc_if_omitted(
 // per-channel payload bytes (split fragments already joined).
 uint32_t source_block_crc32(const RawLsrecHeaderInfo& hdr_info,
                             const ArchEV2BlockMeta& bm,
-                            const std::array<std::vector<uint8_t>, 8>& ch_bytes,
+                            const std::array<std::vector<uint8_t>, recording::CAPTURE_CHANNEL_SLOTS>& ch_bytes,
                             std::span<const uint16_t> trailing,
                             uint32_t pts_total,
                             std::vector<uint8_t>& payload) {
     payload.clear();
-    for (size_t c = 0; c < 8; ++c) {
+    for (size_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
         if (bm.channel_mask & (1U << c)) {
             payload.insert(payload.end(), ch_bytes[c].begin(),
                            ch_bytes[c].end());
@@ -542,7 +550,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
 
     size_t pts = 0;
     uint8_t active_mask = 0;
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < recording::CAPTURE_CHANNEL_SLOTS; ++ch) {
         const size_t count = raw ? batch.raw_channels[ch].size() : batch.channels[ch].size();
         if (count == 0) {
             continue;
@@ -551,7 +559,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
             (pts != 0 && pts != count)) {
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
-        if (raw && std::ranges::any_of(batch.raw_channels[ch], [](uint16_t v) { return v > 4095; })) {
+        if (raw && std::ranges::any_of(batch.raw_channels[ch], [](uint16_t v) { return v > core::MAX_RAW_ADC_CODE; })) {
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
         pts = count;
@@ -562,7 +570,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
     }
 
     if (!recording::valid_scan_tail(hdr_.fixed.channel_count, batch.trailing_adc_words.size(), batch.physical_scan_width) ||
-        std::ranges::any_of(batch.trailing_adc_words, [](uint16_t w) { return w > 4095; })) {
+        std::ranges::any_of(batch.trailing_adc_words, [](uint16_t w) { return w > core::MAX_RAW_ADC_CODE; })) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
@@ -588,7 +596,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
 
     scratch_lsrec_payload_.resize(total_pay_bytes);
     uint8_t* dst = scratch_lsrec_payload_.data();
-    for (size_t ch = 0; ch < 8; ++ch) {
+    for (size_t ch = 0; ch < recording::CAPTURE_CHANNEL_SLOTS; ++ch) {
         if (!(active_mask & (1U << ch))) {
             continue;
         }
@@ -839,7 +847,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
 
     std::span<const uint8_t> stored_dir = dir_encoded_;
     if (options_.compress_block_dir && options_.codec != CodecId::None &&
-        options_.codec != CodecId::Flac && dir_encoded_.size() >= 32) {
+        options_.codec != CodecId::Flac && dir_encoded_.size() >= MIN_COMPRESSIBLE_BLOCK_DIRECTORY_BYTES) {
         if (codec_.compress(options_.codec, options_.level, dir_encoded_, dir_comp_, options_.threads, false) &&
             dir_comp_.size() < dir_encoded_.size()) {
             chunk_flags |= V2_CompressedBlockDir;
@@ -852,16 +860,16 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
     stats_.dir_encode_ns += elapsed_ns(t_dir0);
 
     // 2. Partition channels into groups and compress each group independently
-    std::array<uint8_t, 8> group_masks{};
+    std::array<uint8_t, MAX_CHANNEL_GROUPS> group_masks{};
     uint8_t group_count = 0;
     compute_group_masks(chunk_mask, options_.channel_grouping, group_masks, group_count);
     if (group_count == 0) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
-    std::array<uint8_t, 8> ch_slot{};
+    std::array<uint8_t, recording::CAPTURE_CHANNEL_SLOTS> ch_slot{};
     uint8_t slot_counter = 0;
-    for (uint8_t c = 0; c < 8; ++c) {
+    for (uint8_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
         if (chunk_mask & (1U << c)) {
             ch_slot[c] = slot_counter++;
         }
@@ -889,7 +897,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
             for (const auto& slice : pending_) {
                 const size_t pts = slice.meta.points_per_channel;
                 size_t local_c = 0;
-                for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
+                for (uint8_t phys_c = 0; phys_c < recording::CAPTURE_CHANNEL_SLOTS; ++phys_c) {
                     if (!(gm & (1U << phys_c))) {
                         continue;
                     }
@@ -940,7 +948,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
             for (const auto& slice : pending_) {
                 const size_t pts = slice.meta.points_per_channel;
                 size_t local_c = 0;
-                for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
+                for (uint8_t phys_c = 0; phys_c < recording::CAPTURE_CHANNEL_SLOTS; ++phys_c) {
                     if (!(gm & (1U << phys_c))) {
                         continue;
                     }
@@ -1294,7 +1302,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::finalize(
         std::vector<uint8_t> idx_comp;
         std::span<const uint8_t> stored_idx = idx_raw;
         if (options_.compress_index && options_.codec != CodecId::None &&
-            options_.codec != CodecId::Flac && idx_raw.size() >= 64) {
+            options_.codec != CodecId::Flac && idx_raw.size() >= MIN_COMPRESSIBLE_FOOTER_INDEX_BYTES) {
             if (codec_.compress(CodecId::Zstd, options_.level, idx_raw, idx_comp, 1, false) &&
                 idx_comp.size() < idx_raw.size()) {
                 ft_flags |= V2Footer_CompressedIndex;
@@ -1561,7 +1569,7 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
     if (!impl_->file || pre.magic != kArchEV2FileMagic || pre.container_version != kArchEV2Version ||
         pre.preamble_crc32 != calc_preamble_crc(pre) ||
         pre.lsrec_header_size < sizeof(recording::CaptureFileHeader) ||
-        pre.lsrec_header_size > 4096 ||
+        pre.lsrec_header_size > MAX_EMBEDDED_LSREC_HEADER_BYTES ||
         sizeof(pre) + pre.lsrec_header_size > fsz) {
         return false;
     }
@@ -1636,7 +1644,7 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                         } else {
                             const uint32_t tr_sz = read_le32(raw_idx.data() + pos);
                             pos += sizeof(uint32_t);
-                            if (tr_sz > 256 || pos + tr_sz != raw_idx.size()) {
+                            if (tr_sz > MAX_LSREC_TRAILER_BYTES || pos + tr_sz != raw_idx.size()) {
                                 tr_ok = false;
                             } else {
                                 lsrec_trailer_.assign(raw_idx.begin() + pos, raw_idx.end());
@@ -1675,7 +1683,7 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                             has_session_envelopes_ = expect_env;
                             data_end_ = ft.index_offset;
                             is_open_ = true;
-                            open_io_ms_ = elapsed_ns(t0) / 1e6;
+                            open_io_ms_ = elapsed_ns(t0) / NANOSECONDS_PER_MILLISECOND;
                             return true;
                         }
                     }
@@ -1689,7 +1697,7 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
 
     // 2. Hardened Linear Scan & Sync-Marker Recovery Fallback
     auto resync_next = [&](uint64_t start) -> std::optional<uint64_t> {
-        std::array<uint8_t, 65536> scan{};
+        std::array<uint8_t, CHUNK_RESYNC_SCAN_BYTES> scan{};
         uint64_t cur = start;
         while (cur + 4 <= fsz) {
             const size_t to_read = static_cast<size_t>(std::min<uint64_t>(scan.size(), fsz - cur));
@@ -1735,7 +1743,7 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                 !valid_enum_crc_strat(ch.crc_strategy) || !valid_enum_grouping(ch.channel_grouping)) {
                 return false;
             }
-            if (ch.group_count == 0 || ch.group_count > 8 || ch.block_count == 0 || ch.total_samples_per_ch == 0) {
+            if (ch.group_count == 0 || ch.group_count > MAX_CHANNEL_GROUPS || ch.block_count == 0 || ch.total_samples_per_ch == 0) {
                 return false;
             }
             if (ch.channel_mask == 0 || (ch.channel_mask & ~lsrec_header_.fixed.active_channels_mask) != 0) {
@@ -1824,7 +1832,7 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
 
     is_open_ = !index_.empty();
     has_session_envelopes_ = is_open_ && !session_envelopes_.empty();
-    open_io_ms_ = elapsed_ns(t0) / 1e6;
+    open_io_ms_ = elapsed_ns(t0) / NANOSECONDS_PER_MILLISECOND;
     return is_open_;
 }
 
@@ -1846,7 +1854,7 @@ bool ArchEV2Reader::load_chunk_disk_header(
         !valid_enum_codec(out_hdr.codec) || !valid_enum_raw_filter(out_hdr.raw_filter) ||
         !valid_enum_float_filter(out_hdr.float_filter) || !valid_enum_dir_layout(out_hdr.dir_layout) ||
         !valid_enum_crc_strat(out_hdr.crc_strategy) || !valid_enum_grouping(out_hdr.channel_grouping) ||
-        out_hdr.group_count == 0 || out_hdr.group_count > 8 ||
+        out_hdr.group_count == 0 || out_hdr.group_count > MAX_CHANNEL_GROUPS ||
         out_hdr.block_count == 0 || out_hdr.total_samples_per_ch == 0 ||
         out_hdr.channel_mask == 0 || (out_hdr.channel_mask & ~lsrec_header_.fixed.active_channels_mask) != 0 ||
         out_hdr.block_dir_raw_bytes > kMaxSafeV2FrameBytes ||
@@ -1959,7 +1967,8 @@ size_t batch_heap_bytes(const core::SampleBatch& b) {
     for (const auto &r : b.raw_channels) {
         bytes += vector_heap_bytes(r);
     }
-    if (b.session_id.capacity() > 15) {
+    constexpr int ASSUMED_INLINE_SESSION_ID_CAPACITY = 15;
+    if (b.session_id.capacity() > ASSUMED_INLINE_SESSION_ID_CAPACITY) {
         bytes += b.session_id.capacity() + 1 + kAllocOverhead;
     }
     return bytes;
@@ -2123,7 +2132,7 @@ bool ArchEV2Reader::read_chunk_batches(
         }
     }
 
-    const uint8_t req_mask = (selective_channel_mask == 0xFF)
+    const uint8_t req_mask = (selective_channel_mask == ALL_ACTIVE_CHANNELS_MASK)
         ? ch.channel_mask : static_cast<uint8_t>(selective_channel_mask & ch.channel_mask);
     if (req_mask == 0) {
         return false;
@@ -2235,8 +2244,8 @@ bool ArchEV2Reader::read_chunk_batches(
     const size_t sample_sz = is_raw ? sizeof(uint16_t) : sizeof(float);
 
     // Prepare decoded channel planar buffers per physical channel `c` for selected groups only!
-    std::array<std::vector<uint16_t>, 8> phys_u16;
-    std::array<std::vector<uint32_t>, 8> phys_u32;
+    std::array<std::vector<uint16_t>, recording::CAPTURE_CHANNEL_SLOTS> phys_u16;
+    std::array<std::vector<uint32_t>, recording::CAPTURE_CHANNEL_SLOTS> phys_u32;
 
     uint64_t pay_cursor = dir_offset + ch.block_dir_stored_bytes;
     uint64_t mem_pay_cursor = chunk_hdr_and_tbl_bytes + ch.block_dir_stored_bytes;
@@ -2348,7 +2357,7 @@ bool ArchEV2Reader::read_chunk_batches(
         // Unpack group channels into per-physical-channel buffers
         const size_t ch_plane_bytes = static_cast<size_t>(ch.total_samples_per_ch) * sample_sz;
         size_t local_c = 0;
-        for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
+        for (uint8_t phys_c = 0; phys_c < recording::CAPTURE_CHANNEL_SLOTS; ++phys_c) {
             if (!(gd.phys_channel_mask & (1U << phys_c))) {
                 continue;
             }
@@ -2378,14 +2387,14 @@ bool ArchEV2Reader::read_chunk_batches(
         core::SampleBatch batch{};
         batch.sequence_id = bm.seq_id;
         batch.host_timestamp_ns = bm.timestamp_ns;
-        batch.timestamp_seconds = static_cast<double>(bm.timestamp_ns) / 1e9;
+        batch.timestamp_seconds = static_cast<double>(bm.timestamp_ns) / NANOSECONDS_PER_SECOND;
         batch.source = core::SignalSource::RecordingReplay;
         batch.sample_rate_hz = rate;
         batch.time_quality = lsrec_header_.fixed.version >= recording::CAPTURE_FORMAT_VERSION_3
             ? recording::decode_block_time_quality(bm.flags) : core::TimeQuality::InterpolatedOrInferred;
         batch.has_discontinuity = (bm.flags & recording::Flag_GapDetected) != 0;
 
-        for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
+        for (uint8_t phys_c = 0; phys_c < recording::CAPTURE_CHANNEL_SLOTS; ++phys_c) {
             if (!(req_mask & (1U << phys_c))) {
                 continue;
             }
@@ -2535,7 +2544,7 @@ bool ArchEV2Reader::read_sample_window(
                 pending_split = std::move(tmp[i]);
                 pending_split_seq = pending_split->sequence_id;
             } else {
-                for (size_t c = 0; c < 8; ++c) {
+                for (size_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
                     if (!tmp[i].raw_channels[c].empty()) {
                         pending_split->raw_channels[c].insert(
                             pending_split->raw_channels[c].end(),
@@ -2620,7 +2629,7 @@ bool SplitReassembler::append(const ArchEV2BlockMeta& m, const core::SampleBatch
     }
     const size_t n = static_cast<size_t>(m.points_per_channel) * sample_size_;
     const bool raw = sample_size_ == sizeof(uint16_t);
-    for (size_t c = 0; c < 8; ++c) {
+    for (size_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
         if (!(m.channel_mask & (1U << c))) {
             continue;
         }
@@ -2729,7 +2738,7 @@ bool FileByteSink::finish() {
 }
 
 ComparingByteSink::ComparingByteSink(const std::filesystem::path& expected)
-    : is_(expected, std::ios::binary), buffer_(size_t{1} << 16) {
+    : is_(expected, std::ios::binary), buffer_(VERIFY_READ_BUFFER_BYTES) {
     if (!is_) {
         read_error_ = true;
     }
@@ -2871,7 +2880,8 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
         std::vector<ArchEV2GroupDesc> groups;
         std::vector<ArchEV2Envelope> envs;
         if (!load_chunk_disk_header(ci, ch, groups, envs, nullptr) ||
-            !read_chunk_batches(ci, batches, 0xFF, &metas, nullptr, &sum) || !sum.verification.all_channels_crc_ok) {
+            !read_chunk_batches(ci, batches, ALL_ACTIVE_CHANNELS_MASK, &metas, nullptr, &sum) ||
+            !sum.verification.all_channels_crc_ok) {
             ++chunks_bad;
             blocks.interrupt();
             continue;
@@ -2946,7 +2956,7 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
     std::optional<uint64_t> expected_sequence;
 
     auto emit_lsrec_block = [&](ArchEV2BlockMeta bm,
-                                const std::array<std::vector<uint8_t>, 8>& ch_data,
+                                const std::array<std::vector<uint8_t>, recording::CAPTURE_CHANNEL_SLOTS>& ch_data,
                                 std::span<const uint16_t> trailing,
                                 bool reconstruct_crc) -> bool {
         const uint32_t pts_total = bm.points_per_channel;
@@ -2955,7 +2965,7 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
         const size_t tw_bytes = trailing.size() * sizeof(uint16_t);
         payload_buf.resize(static_cast<size_t>(ch_cnt) * ch_bytes + tw_bytes);
         uint8_t* dst = payload_buf.data();
-        for (size_t c = 0; c < 8; ++c) {
+        for (size_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
             if (!(bm.channel_mask & (1U << c))) {
                 continue;
             }
@@ -3001,7 +3011,7 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
         std::vector<ArchEV2GroupDesc> g;
         std::vector<ArchEV2Envelope> e;
         if (!load_chunk_disk_header(ci, ch, g, e, nullptr) ||
-            !read_chunk_batches(ci, batches, 0xFF, &metas)) {
+            !read_chunk_batches(ci, batches, ALL_ACTIVE_CHANNELS_MASK, &metas)) {
             ++chunks_lost;
             blocks.interrupt();
             continue;
@@ -3052,7 +3062,7 @@ bool ArchEV2Reader::get_overview_envelope(
     std::vector<float>& out_max) {
     out_min.clear();
     out_max.clear();
-    if (!is_open_ || index_.empty() || phys_channel >= 8) {
+    if (!is_open_ || index_.empty() || phys_channel >= recording::CAPTURE_CHANNEL_SLOTS) {
         return false;
     }
     const uint8_t bit = static_cast<uint8_t>(1U << phys_channel);
@@ -3194,8 +3204,10 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::open(
     for (auto &b : session_uuid_) {
         b = static_cast<uint8_t>(rd());
     }
-    session_uuid_[6] = (session_uuid_[6] & 0x0FU) | 0x40U;
-    session_uuid_[8] = (session_uuid_[8] & 0x3FU) | 0x80U;
+    constexpr int UUID_VERSION_OFFSET_BYTES = 6;
+    constexpr int UUID_VARIANT_OFFSET_BYTES = 8;
+    session_uuid_[UUID_VERSION_OFFSET_BYTES] = (session_uuid_[UUID_VERSION_OFFSET_BYTES] & 0x0FU) | 0x40U;
+    session_uuid_[UUID_VARIANT_OFFSET_BYTES] = (session_uuid_[UUID_VARIANT_OFFSET_BYTES] & 0x3FU) | 0x80U;
 
     current_seg_index_ = 0;
     expected_seq_ = 0;
@@ -3314,7 +3326,7 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_batch(
     current_seg_last_seq_ = batch.sequence_id;
     ++current_seg_blocks_;
     ++global_blocks_;
-    for (size_t c = 0; c < 8; ++c) {
+    for (size_t c = 0; c < recording::CAPTURE_CHANNEL_SLOTS; ++c) {
         if (channel_mask_ & (1U << c)) {
             const size_t n = batch.sample_count(c);
             current_seg_samples_ += n;
@@ -3365,7 +3377,8 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_manifes
     Json::array segs;
     for (const auto& s : completed_segments_) {
         std::ostringstream hx;
-        hx << "0x" << std::hex << std::setfill('0') << std::setw(8) << s.file_crc32;
+        hx << recording::MANIFEST_CRC32_PREFIX << std::hex << std::setfill('0')
+                   << std::setw(recording::MANIFEST_CRC32_HEX_DIGITS) << s.file_crc32;
         Json::object o;
         o["index"] = static_cast<int>(s.index);
         o["file_name"] = s.file_name;
@@ -3549,7 +3562,7 @@ void AsyncPostRotationCompressor::worker_loop() {
         });
     }
     std::scoped_lock lock(mu_);
-    stats_.total_wall_ms = elapsed_ns(t0) / 1e6;
+    stats_.total_wall_ms = elapsed_ns(t0) / NANOSECONDS_PER_MILLISECOND;
 }
 
 } // namespace hantek::experimental

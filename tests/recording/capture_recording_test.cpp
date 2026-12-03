@@ -34,11 +34,14 @@ TEST(CaptureRecordingTest, Crc32Calculation) {
 }
 
 TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
+    constexpr double FIXTURE_SAMPLE_RATE_HZ = 200'000.0;
+    constexpr double FIXTURE_BATCH_STEP_S = 0.001;
+    constexpr int SAMPLE_VALUE_STEP_PER_BLOCK = 1000;
     test::TempDirectory temp;
     const std::filesystem::path test_path = temp.path() / "temp_roundtrip_test.lsrec";
 
     CaptureWriter writer;
-    ASSERT_TRUE(writer.open(test_path, 200'000.0, 0x03, SampleStorageFormat::Float32_Volts).has_value());
+    ASSERT_TRUE(writer.open(test_path, FIXTURE_SAMPLE_RATE_HZ, 0x03, SampleStorageFormat::Float32_Volts).has_value());
     EXPECT_TRUE(writer.is_open());
     {
         CaptureReader observer;
@@ -54,15 +57,16 @@ TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
         const auto pts_per_block = block_sizes[b];
         core::SampleBatch batch{};
         batch.sequence_id = b;
-        batch.timestamp_seconds = static_cast<double>(b) * 0.001;
-        batch.sample_rate_hz = 200'000.0;
+        batch.timestamp_seconds = static_cast<double>(b) * FIXTURE_BATCH_STEP_S;
+        batch.sample_rate_hz = FIXTURE_SAMPLE_RATE_HZ;
 
         batch.channels[0].resize(pts_per_block);
         batch.channels[1].resize(pts_per_block);
 
         for (size_t i = 0; i < pts_per_block; ++i) {
-            batch.channels[0][i] = static_cast<float>(b * 1000 + i);
-            batch.channels[1][i] = static_cast<float>(-(static_cast<int>(b * 1000 + i)));
+            const auto sample_value = b * SAMPLE_VALUE_STEP_PER_BLOCK + i;
+            batch.channels[0][i] = static_cast<float>(sample_value);
+            batch.channels[1][i] = static_cast<float>(-(static_cast<int>(sample_value)));
         }
 
         ASSERT_TRUE(writer.write_batch(batch).has_value());
@@ -190,7 +194,8 @@ TEST(CaptureRecordingTest, TruncatedRecoverySimulatingCrash) {
     EXPECT_TRUE(writer.close().has_value());
 
     auto full_size = std::filesystem::file_size(test_path);
-    std::filesystem::resize_file(test_path, full_size - 10);
+    constexpr int TRUNCATED_TAIL_BYTES = 10;
+    std::filesystem::resize_file(test_path, full_size - TRUNCATED_TAIL_BYTES);
 
     CaptureReader reader;
     ASSERT_TRUE(reader.open(test_path).has_value());
@@ -218,7 +223,8 @@ TEST(CaptureRecordingTest, SimulatedStreamingToWriter) {
     });
 
     ASSERT_TRUE(sim.start_acquisition(core::AcquisitionMode::Triggered).has_value());
-    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    constexpr auto CAPTURE_DURATION = std::chrono::milliseconds(250);
+    std::this_thread::sleep_for(CAPTURE_DURATION);
     ASSERT_TRUE(sim.stop_acquisition().has_value());
     sim.close();
     EXPECT_TRUE(writer.close().has_value());
@@ -398,7 +404,8 @@ TEST(CaptureRecordingTest, ReplayExaggeratedPayload) {
     batch.sequence_id = 1;
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     batch.sequence_id = 2;
-    batch.channels[0].assign(20000, 2.5F);
+    constexpr int RECOVERED_BLOCK_SAMPLES = 20'000;
+    batch.channels[0].assign(RECOVERED_BLOCK_SAMPLES, 2.5F);
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     ASSERT_TRUE(writer.close().has_value());
     {
@@ -526,6 +533,7 @@ TEST(CaptureRecordingTest, LegacyRawLabelAndInvalidFileHeaders) {
 }
 
 TEST(CaptureRecordingTest, PartialPhysicalScans) {
+    constexpr int VALID_SCAN_LANES = 6;
     test::TempDirectory temp;
     for (const auto format : {SampleStorageFormat::Float32_Volts, SampleStorageFormat::RawAdc12_Int16}) {
         const std::filesystem::path path = temp.path() / "temp_partial_scan.lsrec";
@@ -534,14 +542,14 @@ TEST(CaptureRecordingTest, PartialPhysicalScans) {
         ASSERT_TRUE(writer.open(path, 800000, 0x3f, format).has_value());
         core::SampleBatch batch{};
         constexpr size_t points = 10923;
-        for (size_t ch = 0; ch < 6; ++ch) {
+        for (size_t ch = 0; ch < VALID_SCAN_LANES; ++ch) {
             batch.channels[ch].assign(points, static_cast<float>(ch));
             batch.raw_channels[ch].assign(points, static_cast<uint16_t>(ch));
         }
         batch.trailing_adc_words = {12, 25, 50, 4095};
         batch.physical_scan_width = 4;
         EXPECT_FALSE(writer.write_batch(batch).has_value());
-        batch.physical_scan_width = 6;
+        batch.physical_scan_width = VALID_SCAN_LANES;
         ASSERT_TRUE(writer.write_batch(batch).has_value());
         EXPECT_TRUE(writer.close().has_value());
         EXPECT_EQ(writer.telemetry().trailing_adc_words(), 4U);
@@ -729,7 +737,8 @@ TEST(CaptureRecordingTest, QueuedHostTimestamp) {
     batch.has_discontinuity = true;
     batch.gap_duration_ns = 4000;
     const bool submitted_prefix = queue.submit(batch, 1);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    constexpr auto QUEUED_WRITE_DELAY = std::chrono::milliseconds(30);
+    std::this_thread::sleep_for(QUEUED_WRITE_DELAY);
     release.set_value();
     queue.finish();
     EXPECT_TRUE(submitted);
@@ -793,14 +802,15 @@ TEST(CaptureRecordingTest, TerminalUsbGap) {
 
 TEST(CaptureRecordingTest, RawPreview) {
     service::Preview preview;
-    std::array<core::ChannelConfig, 8> config{};
-    config[7].range = core::VoltageRange::Range_2V5;
-    config[7].offset_volts = 0.5F;
-    config[7].probe_attenuation = 10;
+    constexpr int PREVIEW_CHANNEL_INDEX = 7;
+    core::ChannelConfig config{};
+    config.range = core::VoltageRange::Range_2V5;
+    config.offset_volts = 0.5F;
+    config.probe_attenuation = 10;
     core::SampleBatch batch{};
-    batch.transforms[7] = core::ChannelTransform::from_config(config[7]);
-    batch.raw_channels[7].assign(service::Preview::measurement_points + 1, 2128);
-    batch.raw_channels[7].front() = 1968;
+    batch.transforms[PREVIEW_CHANNEL_INDEX] = core::ChannelTransform::from_config(config);
+    batch.raw_channels[PREVIEW_CHANNEL_INDEX].assign(service::Preview::measurement_points + 1, 2128);
+    batch.raw_channels[PREVIEW_CHANNEL_INDEX].front() = 1968;
     preview.publish(batch);
     auto snapshot = preview.read(service::Preview::measurement_points + 1, {}).second;
     ASSERT_TRUE(snapshot.has_value());
@@ -811,17 +821,20 @@ TEST(CaptureRecordingTest, RawPreview) {
 }
 
 TEST(CaptureRecordingTest, PreviewUsbRecovery) {
+    constexpr int LAST_PRE_RECOVERY_SEQUENCE = 5;
+    constexpr int MISSING_SEQUENCE = 6;
+    constexpr int RESUMED_SEQUENCE = 7;
     service::Preview preview;
     core::SampleBatch batch{};
-    batch.sequence_id = 5;
+    batch.sequence_id = LAST_PRE_RECOVERY_SEQUENCE;
     batch.channels[0] = {1, 2};
     preview.publish(batch);
     const auto [previous_revision, previous] = preview.read(2, {});
     ASSERT_TRUE(previous.has_value());
     EXPECT_EQ(previous->sequence_id, 5U);
 
-    preview.begin_usb_recovery(6, service::Preview::UsbGapCause{core::DeviceError::Timeout, 0xC7, true});
-    preview.begin_usb_recovery(6);
+    preview.begin_usb_recovery(MISSING_SEQUENCE, service::Preview::UsbGapCause{core::DeviceError::Timeout, 0xC7, true});
+    preview.begin_usb_recovery(MISSING_SEQUENCE);
     const auto [gap_revision, gap] = preview.read(2, previous_revision);
     ASSERT_TRUE(gap.has_value());
     EXPECT_EQ(gap->max_voltage_sample_count(), 0U);
@@ -831,14 +844,14 @@ TEST(CaptureRecordingTest, PreviewUsbRecovery) {
     EXPECT_EQ(pending.pending_usb_cause->opcode, 0xC7);
     EXPECT_TRUE(pending.pending_usb_cause->inbound);
 
-    batch.sequence_id = 7;
+    batch.sequence_id = RESUMED_SEQUENCE;
     batch.session_id = "resumed";
     batch.configuration_segment_id = 12;
     batch.host_timestamp_ns = 9'007'199'254'740'993ULL;
     batch.host_arrival_ns = 2000;
     batch.has_discontinuity = true;
     batch.gap_duration_ns = 150;
-    preview.mark_gap(6, 7);
+    preview.mark_gap(MISSING_SEQUENCE, RESUMED_SEQUENCE);
     preview.publish(batch);
     const auto resumed = preview.read(2, gap_revision).second;
     ASSERT_TRUE(resumed.has_value());

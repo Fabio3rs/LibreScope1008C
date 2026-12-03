@@ -209,7 +209,10 @@ int scan_gaps(const std::filesystem::path& path) {
     std::optional<uint64_t> previous_time_ns;
     const auto report = [&](const CaptureGap& gap, std::optional<uint64_t> resumed_time_ns) {
         auto decimal = [](std::optional<uint64_t> value) { return value ? Json(std::to_string(*value)) : Json(); };
-        auto seconds = [](std::optional<uint64_t> ns) { return ns ? Json(static_cast<double>(*ns) / 1e9) : Json(); };
+        auto seconds = [](std::optional<uint64_t> ns) {
+            constexpr double NANOSECONDS_PER_SECOND = 1e9;
+            return ns ? Json(static_cast<double>(*ns) / NANOSECONDS_PER_SECOND) : Json();
+        };
         std::optional<uint64_t> missing_blocks;
         if (gap.expected_sequence && gap.resumed_sequence &&
             *gap.resumed_sequence > *gap.expected_sequence) {
@@ -410,15 +413,17 @@ std::string rpc_schema();
         return audit_capture(hantek::service::argument_path(argv[2]));
     }
     if (argc > 1 && std::string_view(argv[1]) == "--recover") {
-        if (argc < 4 || !*argv[2] || std::string_view(argv[3]) != "--recover-out" || argc != 5 || !*argv[4]) {
+        constexpr int RECOVERY_ARGUMENT_COUNT = 5;
+        if (argc != RECOVERY_ARGUMENT_COUNT || !*argv[2] || std::string_view(argv[3]) != "--recover-out" || !*argv[4]) {
             std::cerr << "Uso: --recover <input.lsrec> --recover-out <output.lsrec>\n";
             return 1;
         }
         return recover_file(hantek::service::argument_path(argv[2]), hantek::service::argument_path(argv[4]));
     }
     if (argc > 1 && std::string_view(argv[1]) == "--verify-file") {
+        constexpr int VERIFY_WITH_BLOCK_COUNT_ARGUMENTS = 5;
         std::optional<uint64_t> expected;
-        if (argc == 5 && std::string_view(argv[3]) == "--expect-blocks") {
+        if (argc == VERIFY_WITH_BLOCK_COUNT_ARGUMENTS && std::string_view(argv[3]) == "--expect-blocks") {
             uint64_t count{};
             if (hantek::service::parse_nonnegative(std::string_view(argv[4]),
                                                    count)) {

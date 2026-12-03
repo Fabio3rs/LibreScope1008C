@@ -78,7 +78,7 @@ enum ArchEV2FooterFlags : uint32_t {
 
 #pragma pack(push, 1)
 struct ArchEV2FilePreamble {
-    std::array<uint8_t, 8> magic{kArchEV2FileMagic};
+    std::array<uint8_t, kArchEV2FileMagic.size()> magic{kArchEV2FileMagic};
     uint32_t container_version{2};
     uint32_t preamble_flags{0};
     uint32_t lsrec_header_size{0};
@@ -87,6 +87,8 @@ struct ArchEV2FilePreamble {
 static_assert(sizeof(ArchEV2FilePreamble) == 24);
 
 struct ArchEV2ChunkHeader {
+    static constexpr int RESERVED_BYTES = 7;
+
     uint32_t sync_marker{kArchEV2ChunkSync};
     uint32_t chunk_index{0};
     uint8_t codec{0};
@@ -98,7 +100,7 @@ struct ArchEV2ChunkHeader {
     uint8_t chunk_flags{0};
     uint8_t group_count{0};
     uint8_t channel_mask{0};
-    uint8_t reserved[7]{};
+    uint8_t reserved[RESERVED_BYTES]{};
     uint64_t first_seq{0};
     uint64_t last_seq{0};
     uint64_t first_sample_offset{0};
@@ -148,7 +150,7 @@ struct ArchEV2IndexEntry {
 static_assert(sizeof(ArchEV2IndexEntry) == 64);
 
 struct ArchEV2Footer {
-    std::array<uint8_t, 8> magic{kArchEV2FooterMagic};
+    std::array<uint8_t, kArchEV2FooterMagic.size()> magic{kArchEV2FooterMagic};
     uint32_t version{2};
     uint32_t footer_flags{0};
     uint32_t chunk_count{0};
@@ -175,6 +177,10 @@ enum class DeadlineClock : uint8_t {
 };
 
 struct ArchEV2Options {
+    static constexpr int DEFAULT_TARGET_CHUNK_BYTES = 64 * 1024;
+    static constexpr int DEFAULT_MAX_CHUNK_BYTES = 8 * 1024 * 1024;
+    static constexpr int DEFAULT_STDIO_BUFFER_BYTES = 256 * 1024;
+
     CodecId codec{CodecId::Zstd};
     int level{1};
     int threads{1};
@@ -184,8 +190,8 @@ struct ArchEV2Options {
     CrcStrategy crc_strategy{CrcStrategy::KeepInline};
     ChannelGrouping channel_grouping{ChannelGrouping::Combined};
     OversizedPolicy oversized_policy{OversizedPolicy::AllowOversizedChunk};
-    size_t target_chunk_bytes{64 * 1024};
-    size_t max_chunk_bytes{8 * 1024 * 1024};
+    size_t target_chunk_bytes{DEFAULT_TARGET_CHUNK_BYTES};
+    size_t max_chunk_bytes{DEFAULT_MAX_CHUNK_BYTES};
     size_t max_chunk_samples{0};
     size_t max_chunk_blocks{0};
     std::chrono::milliseconds max_chunk_duration{0};
@@ -201,7 +207,7 @@ struct ArchEV2Options {
     bool write_envelopes{true};
     bool sync_on_close{true};
     bool track_file_crc{false};
-    size_t stdio_buffer_bytes{256 * 1024};
+    size_t stdio_buffer_bytes{DEFAULT_STDIO_BUFFER_BYTES};
 };
 
 struct WriterTimingBreakdown {
@@ -473,7 +479,8 @@ public:
     // Header of the ready block, from its first slice; points, trailing words and
     // scan width describe the whole block.
     [[nodiscard]] const ArchEV2BlockMeta& meta() const noexcept { return meta_; }
-    [[nodiscard]] const std::array<std::vector<uint8_t>, 8>& channel_bytes() const noexcept { return bytes_; }
+    [[nodiscard]] const std::array<std::vector<uint8_t>, recording::CAPTURE_CHANNEL_SLOTS>&
+    channel_bytes() const noexcept { return bytes_; }
     [[nodiscard]] std::span<const uint16_t> trailing_words() const noexcept { return trailing_; }
     [[nodiscard]] uint64_t blocks_dropped() const noexcept { return dropped_; }
     [[nodiscard]] uint64_t fragments() const noexcept { return fragments_; }
@@ -492,7 +499,7 @@ private:
     ArchEV2BlockMeta meta_{};
     std::optional<uint64_t> orphan_seq_;
     uint64_t payload_bytes_{0};
-    std::array<std::vector<uint8_t>, 8> bytes_;
+    std::array<std::vector<uint8_t>, recording::CAPTURE_CHANNEL_SLOTS> bytes_;
     std::vector<uint16_t> trailing_;
     uint64_t dropped_{0};
     uint64_t fragments_{0};
@@ -548,6 +555,8 @@ struct ChunkReadSummary {
 
 class ArchEV2Reader {
 public:
+    static constexpr uint8_t ALL_ACTIVE_CHANNELS_MASK = 0xFF;
+
     ArchEV2Reader();
     ~ArchEV2Reader();
 
@@ -576,11 +585,11 @@ public:
     [[nodiscard]] std::optional<size_t> seek_chunk_by_sample(uint64_t sample_idx) const noexcept;
     [[nodiscard]] std::optional<size_t> seek_chunk_by_timestamp(uint64_t ts_ns) const noexcept;
 
-    // Reads batches for a single chunk; `selective_channel_mask == 0xFF` means all active channels.
+    // Reads batches for a single chunk, all active channels by default.
     [[nodiscard]] bool read_chunk_batches(
         size_t chunk_idx,
         std::vector<core::SampleBatch>& out_batches,
-        uint8_t selective_channel_mask = 0xFF,
+        uint8_t selective_channel_mask = ALL_ACTIVE_CHANNELS_MASK,
         std::vector<ArchEV2BlockMeta>* out_metas = nullptr,
         std::vector<uint16_t>* out_trailing_flat = nullptr,
         ChunkReadSummary* out_summary = nullptr);
@@ -591,7 +600,7 @@ public:
         uint64_t start_sample,
         uint64_t sample_count,
         std::vector<core::SampleBatch>& out_batches,
-        uint8_t selective_channel_mask = 0xFF,
+        uint8_t selective_channel_mask = ALL_ACTIVE_CHANNELS_MASK,
         ChunkReadSummary* out_summary = nullptr);
 
     // Full audit (reads & verifies EVERY channel group, block directory, and reconstructed CRC32).
@@ -722,7 +731,7 @@ private:
     recording::RotationPolicy rot_policy_{};
     ArchEV2Options v2_opts_{};
     std::optional<recording::CaptureTransformExtension> transforms_;
-    std::array<uint8_t, 16> session_uuid_{};
+    std::array<uint8_t, recording::CAPTURE_SESSION_UUID_BYTES> session_uuid_{};
 
     ExperimentalChunkWriter writer_;
     std::filesystem::path current_seg_path_;

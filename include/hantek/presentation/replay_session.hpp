@@ -43,7 +43,7 @@ public:
     };
     // The display a replay drives.
     struct Display {
-        using Statistics = std::array<core::ChannelStatistics, 8>;
+        using Statistics = ReplayChannelStatistics;
         std::function<bool()> replay_mode;                     // the controller is in replay mode
         std::function<void()> enter;                           // switch to replay mode (or stop stepping)
         std::function<void()> halt;                            // stop stepping

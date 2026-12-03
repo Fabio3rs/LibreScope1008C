@@ -8,6 +8,8 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -21,18 +23,23 @@ using namespace hantek;
 
 namespace {
 
+constexpr int REPLAY_PACKET_BYTES = 64;
+constexpr int REPLAY_CHANNEL_SLOTS = 8;
+
 void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8_t ch_count = 2,
-                              core::SampleRateCode rate = core::SampleRateCode::Rate_200kSa) {
+                              core::SampleRateCode rate = core::SampleRateCode::Rate_200kSa,
+                              std::optional<uint8_t> expected_physical_channels = std::nullopt) {
     transport.add_transaction(13, {0xB0}, {0xB0}, "Handshake Init");
     transport.add_transaction(21, {0xF3}, {0xF3}, "Watchdog Ping");
-    transport.add_transaction(65, {0xA0, protocol::triggered_scan_width(rate, ch_count)}, {0xA0}, "Set Physical Channel Count");
+    transport.add_transaction(65, {0xA0, expected_physical_channels.value_or(ch_count)},
+                              {0xA0}, "Set Physical Channel Count");
     std::vector<uint8_t> open_mask = {0xAA};
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < REPLAY_CHANNEL_SLOTS; ++i) {
         open_mask.push_back(i < ch_count ? 1 : 0);
     }
     transport.add_transaction(69, open_mask, {0xAA}, "Set Channel Open Mask");
     std::vector<uint8_t> ranges = {0xA2};
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < REPLAY_CHANNEL_SLOTS; ++i) {
         ranges.push_back(static_cast<uint8_t>(core::VoltageRange::Range_20V));
     }
     transport.add_transaction(73, {0xA3, static_cast<uint8_t>(rate)}, {0xA3}, "Set Sample Rate");
@@ -40,14 +47,17 @@ void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8
 }
 
 void wait_for_worker_exit(backends::UsbDevice& dev) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    constexpr auto WORKER_EXIT_TIMEOUT = std::chrono::seconds(2);
+    const auto deadline = std::chrono::steady_clock::now() + WORKER_EXIT_TIMEOUT;
     while (dev.is_acquiring() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     EXPECT_FALSE(dev.is_acquiring());
 }
 
-void queue_ready_trigger(protocol::CaptureReplayTransport& tr, uint16_t offset = 2000) {
+constexpr int DEFAULT_TRIGGER_OFFSET_BYTES = 2000;
+
+void queue_ready_trigger(protocol::CaptureReplayTransport& tr, uint16_t offset = DEFAULT_TRIGGER_OFFSET_BYTES) {
     tr.add_transaction(0, {0xAC, static_cast<uint8_t>(offset >> 8), static_cast<uint8_t>(offset),
                           0, 0x27, 0x11, 0, 0x27, 0x11}, {0xAC});
     tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
@@ -114,7 +124,8 @@ public:
         auto result = Replay::write_bulk(command, timeout);
         if (result && command[0] == delayed_opcode && !std::exchange(delayed, true)) {
             chunk_started.set_value();
-            if (release_chunk.get_future().wait_for(std::chrono::seconds(2)) !=
+            constexpr auto TEST_BANK_RELEASE_TIMEOUT = std::chrono::seconds(2);
+            if (release_chunk.get_future().wait_for(TEST_BANK_RELEASE_TIMEOUT) !=
                 std::future_status::ready) {
                 return std::unexpected(core::DeviceError::Timeout);
             }
@@ -131,7 +142,8 @@ public:
                                                      uint32_t timeout) override {
         waiting_for_range_ack_ = command.front() == 0xA2;
         if (waiting_for_range_ack_) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+            constexpr auto RANGE_COMMAND_WRITE_DELAY = std::chrono::milliseconds(3);
+            std::this_thread::sleep_for(RANGE_COMMAND_WRITE_DELAY);
         }
         return CaptureReplayTransport::write_bulk(command, timeout);
     }
@@ -139,7 +151,8 @@ public:
     std::expected<size_t, core::DeviceError> read_bulk(std::span<uint8_t> buffer,
                                                       uint32_t timeout) override {
         if (std::exchange(waiting_for_range_ack_, false)) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(11));
+            constexpr auto RANGE_ACK_READ_DELAY = std::chrono::milliseconds(11);
+            std::this_thread::sleep_for(RANGE_ACK_READ_DELAY);
         }
         return CaptureReplayTransport::read_bulk(buffer, timeout);
     }
@@ -179,10 +192,10 @@ TEST(UsbReplayTest, TemperatureAndVersionReplay) {
     tr_ptr->add_transaction(1801, {0xE4, 0x01}, {0xE4}, "Start Temp Conversion");
     tr_ptr->add_transaction(1805, {0xE6, 0x01}, {0xD3, 0x06, 0xCF, 0x06, 0xCD, 0x06, 0xCD, 0x06, 0xCE, 0x06}, "Read Temp Words");
 
-    tr_ptr->add_transaction(0, {0xb5}, std::vector<uint8_t>(64, 1));
-    tr_ptr->add_transaction(0, {0xb6}, std::vector<uint8_t>(64, 2));
-    tr_ptr->add_transaction(0, {0xf7}, std::vector<uint8_t>(64, 3));
-    tr_ptr->add_transaction(0, {0xf8}, std::vector<uint8_t>(64, 4));
+    tr_ptr->add_transaction(0, {0xb5}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
+    tr_ptr->add_transaction(0, {0xb6}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 2));
+    tr_ptr->add_transaction(0, {0xf7}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 3));
+    tr_ptr->add_transaction(0, {0xf8}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 4));
     tr_ptr->add_transaction(0, {0xfa}, std::vector<uint8_t>(56, 5));
 
     tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
@@ -224,7 +237,7 @@ TEST(UsbReplayTest, ShortFactoryCalibrationReply) {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& transport = *replay;
     queue_standard_handshake(transport, 2);
-    transport.add_transaction(0, {0xb5}, std::vector<uint8_t>(64));
+    transport.add_transaction(0, {0xb5}, std::vector<uint8_t>(REPLAY_PACKET_BYTES));
     transport.add_transaction(0, {0xb6}, std::vector<uint8_t>(62));
     backends::UsbDevice device(std::move(replay));
     ASSERT_TRUE(device.open().has_value());
@@ -237,6 +250,8 @@ TEST(UsbReplayTest, ShortFactoryCalibrationReply) {
 }
 
 TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
+    constexpr auto PENDING_TRIGGER_REPLY_DELAY = std::chrono::milliseconds(35);
+    constexpr int CAPTURE_CHANNEL_COUNT = 8;
     auto replay = std::make_unique<protocol::CaptureReplayTransport>(true);
     auto* tr_ptr = replay.get();
 
@@ -256,38 +271,30 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
     tr_ptr->add_transaction(26273, {0xC0}, {0xC0});
     tr_ptr->add_transaction({.reference_frame = 26277, .expected_tx = {0xA5, 0x5A},
         .response_rx = {0xA5, 0x00}, .description = "Pending trigger",
-        .response_delay = std::chrono::milliseconds(35)});
+        .response_delay = PENDING_TRIGGER_REPLY_DELAY});
     tr_ptr->add_transaction(26281, {0xF3}, {0xF3});
     tr_ptr->add_transaction(26285, {0xA5, 0x5A}, {0xA5, 0x02});
 
+    const auto queue_captured_bank = [&](uint8_t bank, uint32_t first_frame, std::span<const uint8_t> bytes) {
+        constexpr uint32_t CAPTURE_PACKET_FRAME_STRIDE = 4;
+        uint32_t frame = first_frame;
+        for (size_t offset = 0; offset < bytes.size(); offset += REPLAY_PACKET_BYTES) {
+            std::vector<uint8_t> chunk(REPLAY_PACKET_BYTES, 0);
+            const auto copy_len = std::min(bytes.size() - offset, static_cast<size_t>(REPLAY_PACKET_BYTES));
+            std::ranges::copy(bytes.subspan(offset, copy_len), chunk.begin());
+            tr_ptr->add_transaction(frame, {0xA6, bank}, std::move(chunk));
+            frame += CAPTURE_PACKET_FRAME_STRIDE;
+        }
+    };
     tr_ptr->add_transaction(26289, {0xC6, 0x02}, {0x0F, 0xA0});
-    for (size_t p = 0; p < 63; ++p) {
-        std::vector<uint8_t> chunk(64, 0);
-        size_t offset = p * 64;
-        size_t available = (offset < test::kBatch47Bank2.size()) ? (test::kBatch47Bank2.size() - offset) : 0;
-        size_t copy_len = std::min(available, static_cast<size_t>(64));
-        for (size_t k = 0; k < copy_len; ++k) {
-            chunk[k] = test::kBatch47Bank2[offset + k];
-        }
-        tr_ptr->add_transaction(static_cast<uint32_t>(26293 + p * 4), {0xA6, 0x02}, chunk);
-    }
-
+    queue_captured_bank(0x02, 26293, test::kBatch47Bank2);
     tr_ptr->add_transaction(26545, {0xC6, 0x03}, {0x0F, 0xA0});
-    for (size_t p = 0; p < 63; ++p) {
-        std::vector<uint8_t> chunk(64, 0);
-        size_t offset = p * 64;
-        size_t available = (offset < test::kBatch47Bank3.size()) ? (test::kBatch47Bank3.size() - offset) : 0;
-        size_t copy_len = std::min(available, static_cast<size_t>(64));
-        for (size_t k = 0; k < copy_len; ++k) {
-            chunk[k] = test::kBatch47Bank3[offset + k];
-        }
-        tr_ptr->add_transaction(static_cast<uint32_t>(26549 + p * 4), {0xA6, 0x03}, chunk);
-    }
+    queue_captured_bank(0x03, 26549, test::kBatch47Bank3);
 
     tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
     backends::UsbDevice dev(std::move(replay));
 
-    for (uint8_t c = 0; c < 8; ++c) {
+    for (uint8_t c = 0; c < CAPTURE_CHANNEL_COUNT; ++c) {
         core::ChannelConfig cfg{};
         cfg.enabled = true;
         cfg.range = core::VoltageRange::Range_20V;
@@ -329,7 +336,7 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
     EXPECT_TRUE(received_batch.host_arrival_ns.has_value());
     EXPECT_FALSE(received_batch.host_timestamp_ns.has_value());
     EXPECT_EQ(received_batch.time_quality, core::TimeQuality::HardwareClock);
-    for (int c = 0; c < 8; ++c) {
+    for (int c = 0; c < CAPTURE_CHANNEL_COUNT; ++c) {
         ASSERT_EQ(received_batch.channels[c].size(), 500U);
         ASSERT_EQ(received_batch.raw_channels[c].size(), 500U);
         const auto& transform = received_batch.transforms[c];
@@ -360,7 +367,7 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
         EXPECT_LE(frequency, 1021.0);
     }
 
-    for (int c = 1; c < 8; ++c) {
+    for (int c = 1; c < CAPTURE_CHANNEL_COUNT; ++c) {
         const auto& ch = received_batch.channels[c];
         auto [mn, mx] = std::ranges::minmax_element(ch);
         EXPECT_LT(*mx - *mn, 0.2F);
@@ -425,7 +432,7 @@ TEST(UsbReplayTest, ContinuousModes) {
             if (!avail) {
                 return;
             }
-            data.resize(64, 0xEE);
+            data.resize(REPLAY_PACKET_BYTES, 0xEE);
             tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xCA : 0xC8)}, std::move(data));
         };
         if (scan) {
@@ -442,8 +449,8 @@ TEST(UsbReplayTest, ContinuousModes) {
                  {0x56, 0x04, 0xFF, 0x06, 0x89, 0x07, 0xBC, 0x0A, 0xFF, 0x06});
         }
         if (oversize) {
-            poll(96, std::vector<uint8_t>(64, 1), false);
-            std::vector<uint8_t> tail(64, 0xEE);
+            poll(96, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1), false);
+            std::vector<uint8_t> tail(REPLAY_PACKET_BYTES, 0xEE);
             std::fill_n(tail.begin(), 32, 2);
             tr.add_transaction(0, {0xCA}, std::move(tail));
             tr.add_transaction(0, {0xF3}, {0xF3});
@@ -473,10 +480,12 @@ TEST(UsbReplayTest, ContinuousModes) {
         ASSERT_TRUE(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll).has_value());
         ASSERT_TRUE(dev.open().has_value());
         ASSERT_TRUE(dev.start_acquisition(mode).has_value());
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        constexpr auto STREAM_COMPLETION_TIMEOUT = std::chrono::seconds(5);
+        constexpr auto STREAM_COMPLETION_POLL_INTERVAL = std::chrono::milliseconds(2);
+        const auto deadline = std::chrono::steady_clock::now() + STREAM_COMPLETION_TIMEOUT;
         while (dev.is_acquiring() &&
                std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::this_thread::sleep_for(STREAM_COMPLETION_POLL_INTERVAL);
         }
         EXPECT_FALSE(dev.is_acquiring());
         auto stopped = dev.stop_acquisition();
@@ -518,10 +527,10 @@ TEST(UsbReplayTest, ContinuousModes) {
                 (void)dev.stop_acquisition();
             });
             ASSERT_TRUE(dev.start_acquisition(mode).has_value());
-            const auto restart_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            const auto restart_deadline = std::chrono::steady_clock::now() + STREAM_COMPLETION_TIMEOUT;
             while (dev.is_acquiring() &&
                    std::chrono::steady_clock::now() < restart_deadline) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                std::this_thread::sleep_for(STREAM_COMPLETION_POLL_INTERVAL);
             }
             EXPECT_FALSE(dev.is_acquiring());
             EXPECT_TRUE(dev.stop_acquisition().has_value());
@@ -545,7 +554,7 @@ TEST(UsbReplayTest, RollUnpublishedPartialRowOnError) {
     tr.add_transaction(0, {0xC2}, {0xC2});
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xC7}, {0, 2});
-    tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64));
+    tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(REPLAY_PACKET_BYTES));
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xC7}, {0});
     backends::UsbDevice dev(std::move(replay));
@@ -587,7 +596,7 @@ void check_rows_before_failed_drain(core::AcquisitionMode mode) {
     }
     tr.add_transaction(0, {uint8_t(scan ? 0xC9 : 0xC7)}, {0, 128});
     const uint8_t drain = scan ? 0xCA : 0xC8;
-    tr.add_transaction(0, {drain}, std::vector<uint8_t>(64, 1));
+    tr.add_transaction(0, {drain}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
     tr.add_transaction(0, {drain}, std::vector<uint8_t>(32, 2));
     backends::UsbDevice dev(std::move(replay));
     core::SampleBatch last;
@@ -655,23 +664,33 @@ TEST(UsbReplayTest, ReportsRollQueryWriteTimeout) {
 
 namespace {
 
-void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Samples samples) {
-    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
-    auto& tr = *replay;
-    queue_standard_handshake(tr, count);
-    queue_ready_trigger(tr, 666);
-    for (uint8_t bank : {2, 3}) {
+void queue_sequential_triggered_banks(protocol::CaptureReplayTransport& tr, uint8_t padding) {
+    constexpr int WORDS_PER_BANK = 2000;
+    constexpr int BYTES_PER_WORD = 2;
+    constexpr int WORDS_PER_PACKET = REPLAY_PACKET_BYTES / BYTES_PER_WORD;
+    constexpr int FIRST_BANK = 2;
+    for (uint8_t bank : {FIRST_BANK, 3}) {
         tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
-        for (size_t off = 0; off < 2000; off += 32) {
-            std::vector<uint8_t> chunk(64, 0xEE);
-            for (size_t j = 0; j < 32 && off + j < 2000; ++j) {
-                const size_t word = (bank - 2) * 2000 + off + j;
-                chunk[2 * j] = static_cast<uint8_t>(word);
-                chunk[2 * j + 1] = static_cast<uint8_t>(word >> 8);
+        for (size_t off = 0; off < WORDS_PER_BANK; off += WORDS_PER_PACKET) {
+            std::vector<uint8_t> chunk(REPLAY_PACKET_BYTES, padding);
+            for (size_t j = 0; j < WORDS_PER_PACKET && off + j < WORDS_PER_BANK; ++j) {
+                const size_t word = (bank - FIRST_BANK) * WORDS_PER_BANK + off + j;
+                chunk[BYTES_PER_WORD * j] = static_cast<uint8_t>(word);
+                chunk[BYTES_PER_WORD * j + 1] = static_cast<uint8_t>(word >> 8);
             }
             tr.add_transaction(0, {0xA6, bank}, std::move(chunk));
         }
     }
+}
+
+void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Samples samples) {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    constexpr uint8_t PHYSICAL_SCAN_WIDTH = 6;
+    constexpr int HORIZONTAL_TRIGGER_OFFSET_BYTES = 666;
+    queue_standard_handshake(tr, count, core::SampleRateCode::Rate_200kSa, PHYSICAL_SCAN_WIDTH);
+    queue_ready_trigger(tr, HORIZONTAL_TRIGGER_OFFSET_BYTES);
+    queue_sequential_triggered_banks(tr, 0xEE);
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay), samples);
     for (uint8_t ch = 0; ch < count; ++ch) {
@@ -729,18 +748,7 @@ void check_final_scans(core::SampleRateCode rate, uint8_t lanes, size_t rows) {
     tr.add_transaction(0, {0xA4, 1}, {0xA4});
     tr.add_transaction(0, {0xC0}, {0xC0});
     tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
-    for (uint8_t bank : {2, 3}) {
-        tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
-        for (size_t off = 0; off < 2000; off += 32) {
-            std::vector<uint8_t> chunk(64, 0);
-            for (size_t j = 0; j < 32 && off + j < 2000; ++j) {
-                const size_t word = (bank - 2) * 2000 + off + j;
-                chunk[2 * j] = static_cast<uint8_t>(word);
-                chunk[2 * j + 1] = static_cast<uint8_t>(word >> 8);
-            }
-            tr.add_transaction(0, {0xA6, bank}, std::move(chunk));
-        }
-    }
+    queue_sequential_triggered_banks(tr, 0);
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay), backends::UsbDevice::Samples::RawOnly);
     for (uint8_t ch = 0; ch < lanes; ++ch) {
@@ -861,9 +869,10 @@ TEST(UsbReplayTest, TriggerConfigurationDeltas) {
 
 TEST(UsbReplayTest, PeakRateInvalidAdcWindow) {
     constexpr auto rate = core::SampleRateCode::Rate_2_4MSa;
+    constexpr int PHYSICAL_SCAN_WIDTH = 6;
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
-    queue_standard_handshake(tr, 6, rate);
+    queue_standard_handshake(tr, PHYSICAL_SCAN_WIDTH, rate);
     tr.add_transaction(0, {0xAC, 2, 0x9A, 0, 3, 0x42, 0, 3, 0x42}, {0xAC});
     tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
     tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
@@ -877,10 +886,10 @@ TEST(UsbReplayTest, PeakRateInvalidAdcWindow) {
         tr.add_transaction(0, {0xA6, 3}, {0xff, static_cast<uint8_t>(invalid ? 0x1f : 0x0f)});
     }
     tr.add_transaction(0, {0xF4}, {0xF4});
-    queue_standard_handshake(tr, 6, rate);
+    queue_standard_handshake(tr, PHYSICAL_SCAN_WIDTH, rate);
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
-    for (uint8_t ch = 0; ch < 6; ++ch) {
+    for (uint8_t ch = 0; ch < PHYSICAL_SCAN_WIDTH; ++ch) {
         core::ChannelConfig cfg{};
         cfg.enabled = true;
         cfg.range = core::VoltageRange::Range_20V;
@@ -919,6 +928,7 @@ TEST(UsbReplayTest, PeakRateInvalidAdcWindow) {
 }
 
 TEST(UsbReplayTest, AutoTriggerDeadline) {
+    constexpr auto PENDING_AT_DEADLINE_DELAY = std::chrono::milliseconds(500);
     for (bool automatic : {false, true}) {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
         auto& tr = *replay;
@@ -930,7 +940,7 @@ TEST(UsbReplayTest, AutoTriggerDeadline) {
         tr.add_transaction(0, {0xC0}, {0xC0});
         tr.add_transaction({.expected_tx = {0xA5, 0x5A}, .response_rx = {0xA5, 0},
                             .description = "Pending at host deadline",
-                            .response_delay = std::chrono::milliseconds(500)});
+                            .response_delay = PENDING_AT_DEADLINE_DELAY});
         if (automatic) {
             tr.add_transaction(0, {0xC2}, {0xC2});
         }
@@ -974,7 +984,7 @@ TEST(UsbReplayTest, ShortBankFailsClosedAndReopens) {
     };
     open_and_arm();
     tr.add_transaction(10, {0xC6, 2}, {0, 64});
-    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
+    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(REPLAY_PACKET_BYTES));
     tr.add_transaction(12, {0xC6, 3}, {0, 64});
     tr.add_transaction(13, {0xA6, 3}, std::vector<uint8_t>(63));
     open_and_arm();
@@ -1048,7 +1058,8 @@ TEST(UsbReplayTest, HostDelayDoesNotAdvanceTrace) {
     backends::UsbDevice dev(std::move(replay));
     ASSERT_TRUE(dev.open().has_value());
     const auto trace_time = tr.monotonic_now();
-    std::this_thread::sleep_for(std::chrono::milliseconds(70));
+    constexpr auto HOST_ONLY_DELAY = std::chrono::milliseconds(70);
+    std::this_thread::sleep_for(HOST_ONLY_DELAY);
     EXPECT_EQ(tr.monotonic_now(), trace_time);
     auto version = dev.read_arm_version();
     ASSERT_TRUE(version.has_value());
@@ -1133,9 +1144,9 @@ void check_stop_during_roll_read(uint8_t available) {
     tr.add_transaction(0, {0xC2}, {0xC2});
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xC7}, {0, available});
-    tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64, 1));
-    if (available > 64) {
-        tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64, 1));
+    tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
+    if (available > REPLAY_PACKET_BYTES) {
+        tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
     }
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
@@ -1148,7 +1159,8 @@ void check_stop_during_roll_read(uint8_t available) {
     ASSERT_EQ(started.wait_for(std::chrono::seconds(1)), std::future_status::ready);
     auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
     wait_for_worker_exit(dev);
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    constexpr auto STOP_DURING_DRAIN_DELAY = std::chrono::milliseconds(5);
+    std::this_thread::sleep_for(STOP_DURING_DRAIN_DELAY);
     tr.release_chunk.set_value();
     EXPECT_TRUE(stopped.get().has_value());
     const std::vector<core::RawSample> expected(available / 6, 0x101);
@@ -1157,7 +1169,7 @@ void check_stop_during_roll_read(uint8_t available) {
     EXPECT_EQ(dev.unpublished_stream_bytes(), available % 6);
     const auto timing = dev.continuous_usb_timing();
     EXPECT_EQ(timing.queries, 1U);
-    EXPECT_EQ(timing.drains, (available > 64 ? 2U : 1U));
+    EXPECT_EQ(timing.drains, (available > REPLAY_PACKET_BYTES ? 2U : 1U));
     EXPECT_GT(timing.max_query_ns, 0U);
     EXPECT_GE(timing.max_drain_ns, 5'000'000U);
     EXPECT_EQ(dev.range_usb_timing().attempts, 1U);
@@ -1179,10 +1191,10 @@ void check_stop_during_bank_transfer(bool final_packet) {
     if (final_packet) {
         tr.add_transaction(9, {0xC6, 2}, {0, 0});
         tr.add_transaction(10, {0xC6, 3}, {0, 64});
-        tr.add_transaction(11, {0xA6, 3}, std::vector<uint8_t>(64));
+        tr.add_transaction(11, {0xA6, 3}, std::vector<uint8_t>(REPLAY_PACKET_BYTES));
     } else {
         tr.add_transaction(10, {0xC6, 2}, {0, 128});
-        tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
+        tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(REPLAY_PACKET_BYTES));
     }
     tr.add_transaction(12, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
@@ -1215,7 +1227,7 @@ void check_stop_during_bank_transfer(bool final_packet) {
 } // namespace
 
 TEST(UsbReplayTest, StopDuringRollRead) {
-    check_stop_during_roll_read(64);
+    check_stop_during_roll_read(REPLAY_PACKET_BYTES);
     check_stop_during_roll_read(72);
 }
 
@@ -1234,7 +1246,7 @@ TEST(UsbReplayTest, StopDuringScanRead) {
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
     tr.add_transaction(0, {0xC9}, {0, 62});
-    tr.add_transaction(0, {0xCA}, std::vector<uint8_t>(64, 1));
+    tr.add_transaction(0, {0xCA}, std::vector<uint8_t>(REPLAY_PACKET_BYTES, 1));
     tr.add_transaction(0, {0xF4}, {0xF4});
 
     backends::UsbDevice dev(std::move(replay));

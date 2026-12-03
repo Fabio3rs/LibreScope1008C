@@ -17,8 +17,10 @@ enum class ExportFormat {
 };
 
 struct ChannelExportData {
+    static constexpr double DEFAULT_CLOCK_INTERVAL_S = 1e-6;
+
     int channel_id{1}; // 1..8
-    double clock_interval_s{1e-6}; // Ex: 1 µs
+    double clock_interval_s{DEFAULT_CLOCK_INTERVAL_S};
     size_t size{0};
     int probe_attenuation{1}; // 1, 10, 20
     double volt_div{1.0}; // V/div
@@ -29,9 +31,10 @@ struct ChannelExportData {
 class LegacyTsvExporter {
 public:
     static void export_single_channel(std::ostream& os, const ChannelExportData& ch, ExportFormat /*fmt*/ = ExportFormat::Txt) {
+        constexpr int CLOCK_DECIMAL_PLACES = 9;
         // Cabeçalhos de metadados estritamente compatíveis com Scope.exe
         os << "#CHANNEL:CH" << ch.channel_id << "\n";
-        os << std::fixed << std::setprecision(9);
+        os << std::fixed << std::setprecision(CLOCK_DECIMAL_PLACES);
         os << "#CLOCK=" << ch.clock_interval_s << "\n";
         os << "#SIZE=" << ch.samples.size() << "\n";
         os << "#PROBE=" << ch.probe_attenuation << "\n";

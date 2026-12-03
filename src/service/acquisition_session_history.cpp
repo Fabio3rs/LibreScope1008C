@@ -72,7 +72,7 @@ api::HistoryStatus AcquisitionSession::history_status() {
 }
 
 rpc::Result<api::HistoryPage> AcquisitionSession::history_block(const api::HistoryBlockRequest& r) {
-    if (r.channel < 1 || r.channel > 8) {
+    if (r.channel < 1 || r.channel > api::ANALOG_CHANNEL_SLOTS) {
         return reject("history query requires channel 1..8");
     }
     const auto ch = static_cast<std::size_t>(r.channel - 1);
@@ -88,7 +88,7 @@ rpc::Result<api::HistoryPage> AcquisitionSession::history_block(const api::Histo
 }
 
 rpc::Result<api::HistoryRange> AcquisitionSession::history_range(const api::HistoryRangeRequest& r) {
-    if (r.channel < 1 || r.channel > 8) {
+    if (r.channel < 1 || r.channel > api::ANALOG_CHANNEL_SLOTS) {
         return reject("history query requires channel 1..8");
     }
     if (r.blocks < 1 || r.blocks > AcquisitionHistory::max_query_blocks) {
@@ -110,9 +110,11 @@ rpc::Result<api::HistoryRange> AcquisitionSession::history_range(const api::Hist
     if (!range) {
         return reject("invalid history generation or sequence range");
     }
-    // Each point costs 4 bytes of float32 and 2 of raw16; keep room for metadata.
+    constexpr int METADATA_RESERVE_BYTES_PER_SPAN = 1024;
+    constexpr int VOLTAGE_AND_RAW_BYTES_PER_POINT = 4 + 2; // float32 and raw16 on the wire
     const auto page_points = static_cast<std::uint32_t>(std::min<std::size_t>(
-        requested, (rpc::max_payload_size / range->size() - 1024) / 6));
+        requested, (rpc::max_payload_size / range->size() - METADATA_RESERVE_BYTES_PER_SPAN) /
+                       VOLTAGE_AND_RAW_BYTES_PER_POINT));
     api::HistoryRange result;
     result.generation = r.generation;
     result.page_points = page_points;
