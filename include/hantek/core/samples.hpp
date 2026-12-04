@@ -85,12 +85,16 @@ struct ChannelTransform {
         return transform;
     }
 
+    [[nodiscard]] constexpr float volts_to_physical(float volts) const noexcept {
+        const float val = volts * probe_attenuation + cal_offset;
+        return inverted ? -val : val;
+    }
+
     // Conversão física pura (ADC raw -> grandeza física):
     [[nodiscard]] constexpr float raw_to_physical(RawSample raw) const noexcept {
         const float counts = static_cast<float>(raw) - cal_zero;
         const float volts = voltage_curve.complete() ? voltage_curve.evaluate(counts) : counts * (v_per_lsb * cal_gain);
-        const float val = volts * probe_attenuation + cal_offset;
-        return inverted ? -val : val;
+        return volts_to_physical(volts);
     }
 
     // Conversão inversa (física -> ADC raw esperado):
@@ -116,10 +120,18 @@ struct ChannelTransform {
 
 inline void convert_adc_to_physical(std::span<const RawSample> counts, const ChannelTransform& transform,
                                     std::vector<VoltageSample>& physical) {
-    physical.clear();
-    physical.reserve(counts.size());
-    for (auto count : counts) {
-        physical.push_back(transform.raw_to_physical(count));
+    physical.resize(counts.size());
+    if (transform.voltage_curve.complete()) {
+        std::ranges::transform(counts, physical.begin(), [&](RawSample raw) {
+            const float delta = static_cast<float>(raw) - transform.cal_zero;
+            return transform.volts_to_physical(transform.voltage_curve.evaluate(delta));
+        });
+    } else {
+        const float gain = transform.v_per_lsb * transform.cal_gain;
+        std::ranges::transform(counts, physical.begin(), [&](RawSample raw) {
+            const float delta = static_cast<float>(raw) - transform.cal_zero;
+            return transform.volts_to_physical(delta * gain);
+        });
     }
 }
 
@@ -263,13 +275,7 @@ struct SampleBatch {
         if (ch >= channels.size() || raw_channels[ch].empty()) {
             return;
         }
-        const auto& raw = raw_channels[ch];
-        auto& phys = channels[ch];
-        phys.resize(raw.size());
-        const auto& tf = transforms[ch];
-        for (size_t i = 0; i < raw.size(); ++i) {
-            phys[i] = tf.raw_to_physical(raw[i]);
-        }
+        convert_adc_to_physical(raw_channels[ch], transforms[ch], channels[ch]);
     }
 
     void apply_all_physical_conversions() {
@@ -353,19 +359,20 @@ struct SampleBatch {
             std::array<double, HISTOGRAM_BINS> bin_sum{};
             const double inv_bin_w = static_cast<double>(HISTOGRAM_BINS) / (double(max_v) - double(min_v));
 
-            for (float v : s) {
-                if (!std::isfinite(v)) {
-                    continue;
-                }
-                int bin = static_cast<int>((double(v) - double(min_v)) * inv_bin_w);
-                if (bin < 0) {
-                    bin = 0;
-                }
-                if (bin >= HISTOGRAM_BINS) {
-                    bin = HISTOGRAM_BINS - 1;
-                }
+            const auto add_to_histogram = [&](float v) {
+                const int bin = std::min(static_cast<int>((double(v) - double(min_v)) * inv_bin_w),
+                                         HISTOGRAM_BINS - 1);
                 ++hist[bin];
                 bin_sum[bin] += v;
+            };
+            if (finite_count == n) {
+                std::ranges::for_each(s, add_to_histogram);
+            } else {
+                for (float v : s) {
+                    if (std::isfinite(v)) {
+                        add_to_histogram(v);
+                    }
+                }
             }
 
             // Split at the sample mean so an isolated extreme cannot move both
@@ -565,11 +572,13 @@ struct SampleBatch {
                     }
                     // Interior intervals have unit width and exact sample endpoints.
                     const auto final_full = static_cast<size_t>(end);
+                    double interior_energy = 0.0;
                     for (; i < final_full; ++i) {
                         const double a = s[i];
                         const double b = s[i + 1];
-                        cycle_sum_sq += (a * a + a * b + b * b) / 3.0;
+                        interior_energy += a * a + a * b + b * b;
                     }
+                    cycle_sum_sq += interior_energy / 3.0;
                     if (static_cast<double>(i) < end) {
                         cycle_sum_sq +=
                             partial_energy(i, static_cast<double>(i), end);
