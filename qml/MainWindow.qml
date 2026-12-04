@@ -254,7 +254,7 @@ ApplicationWindow {
             }
 
             // Tabela de Medições Automáticas Inferior
-            MeasurementsPanel {}
+            MeasurementsPanel { compact: appWindow.compact }
         }
 
         // 3. Barra Lateral Direita: Controles dos Canais Analógicos

@@ -9,7 +9,10 @@ RowLayout {
     signal timeDialogRequested()
     visible: scopeController && scopeController.replay.blockCount > 0
     enabled: scopeController && !scopeController.replay.indexing
-    Label { text: scopeController && scopeController.replay.drcLoaded ? "Quadro DRC" : "Bloco da sessão" }
+    Label {
+        color: ScopeTheme.textPrimary
+        text: scopeController && scopeController.replay.drcLoaded ? "Quadro DRC" : "Bloco da sessão"
+    }
     TouchSpinBox {
         objectName: "replayBlockSelector"
         from: 1
@@ -22,7 +25,10 @@ RowLayout {
         }
         Accessible.name: "Ir ao bloco da sessão"
     }
-    Label { text: scopeController ? "/ " + scopeController.replay.blockCount : "" }
+    Label {
+        color: ScopeTheme.textPrimary
+        text: scopeController ? "/ " + scopeController.replay.blockCount : ""
+    }
     TouchButton {
         objectName: "replayTimeButton"
         Layout.minimumHeight: 48
@@ -32,11 +38,13 @@ RowLayout {
     }
     Label {
         objectName: "replayCacheUsage"
+        color: ScopeTheme.textSecondary
         readonly property double bytes: scopeController ? scopeController.replay.cacheBytes : 0
         text: bytes >= 1048576 ? "Cache " + (bytes / 1048576).toFixed(1) + " MiB"
                                : "Cache " + Math.ceil(bytes / 1024) + " KiB"
     }
     Label {
+        color: ScopeTheme.textSecondary
         visible: sessionOverview.visible
         text: scopeController ? "CH" + scopeController.replay.overviewChannel : ""
     }

@@ -7,9 +7,11 @@ import HantekQml 1.0
 Rectangle {
     id: measurementsBox
     Layout.fillWidth: true
+    property bool compact: false
     property bool collapsed: false
     visible: scopeController ? scopeController.preferences.showMeasurements : true
-    Layout.preferredHeight: collapsed ? 32 : 120
+    Layout.preferredHeight: collapsed ? 32 : (compact ? 120 :
+        Math.max(120, tableHeader.implicitHeight + measurementRows.implicitHeight + 10))
     color: ScopeTheme.surfaceDark
     border.color: ScopeTheme.border
     radius: 3
@@ -22,15 +24,22 @@ Rectangle {
 
         // Cabeçalho da Tabela com botão de recolher
         RowLayout {
+            id: tableHeader
             Layout.fillWidth: true
             spacing: 4
             Text { text: "Canal"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.preferredWidth: 50 }
-            Text { text: "Vpp"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-            Text { text: "Vmax"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-            Text { text: "Vmin"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-            Text { text: "Vmean"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-            Text { text: "Vrms"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-            Text { text: "Freq"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+            Repeater {
+                model: ["Vpp", "Vmax", "Vmin", "Vmean", "Vrms", "Freq"]
+                Text {
+                    text: modelData
+                    color: ScopeTheme.textSecondary
+                    font.bold: true
+                    font.pixelSize: 10
+                    elide: Text.ElideRight
+                    Layout.preferredWidth: 1
+                    Layout.fillWidth: true
+                }
+            }
             TouchIconButton {
                 implicitWidth: 32
                 implicitHeight: 24
@@ -89,6 +98,8 @@ Rectangle {
                                 id: reading
                                 color: "#ECEFF1"
                                 font.pixelSize: 10
+                                elide: Text.ElideRight
+                                Layout.preferredWidth: 1
                                 Layout.fillWidth: true
                                 function refresh() {
                                     text = scopeController ? scopeController.getMeasurement(measurementRow.channel, modelData) : "---"
@@ -100,6 +111,7 @@ Rectangle {
                                 }
                             }
                         }
+                        Item { Layout.preferredWidth: 32 }
                     }
                 }
             }
