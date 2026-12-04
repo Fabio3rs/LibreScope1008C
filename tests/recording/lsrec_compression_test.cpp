@@ -334,6 +334,109 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
     }
 }
 
+TEST(LsrecCompressionTest, CalibratedHeadersSurviveCompressionAndWindowReads) {
+    using namespace recording;
+    struct HeaderCase {
+        uint32_t version;
+        bool multipoint;
+        bool rotated;
+    };
+    constexpr std::array cases{
+        HeaderCase{CAPTURE_FORMAT_VERSION_4, false, false},
+        HeaderCase{CAPTURE_FORMAT_VERSION_5, false, true},
+        HeaderCase{CAPTURE_FORMAT_VERSION_6, true, false},
+        HeaderCase{CAPTURE_FORMAT_VERSION_6, true, true},
+    };
+    const test::TempDirectory directory;
+    constexpr double sample_rate = 200'000.0;
+    constexpr uint8_t mask = 1;
+    constexpr size_t points = 3;
+    core::SampleBatch batch;
+    batch.raw_channels[0] = {1848, 2048, 2148};
+
+    for (const auto& layout : cases) {
+        SCOPED_TRACE(::testing::Message() << "LSREC version " << layout.version << ", rotated " << layout.rotated);
+        const auto stem = directory.path() / (std::to_string(layout.version) + (layout.rotated ? "-rotated" : ""));
+        const auto file = [&](const char* suffix) { return std::filesystem::path(stem.string() + suffix); };
+        const auto source = file(".lsrec");
+        const auto identity = layout.rotated
+            ? std::optional{CaptureSegmentIdentity{{1}, 2}} : std::nullopt;
+        CaptureTransformExtension extension;
+        extension.channels[0].cal_gain = 1.25F;
+        if (layout.multipoint) {
+            extension.curves[0].size = 3;
+            extension.curves[0].points[0] = {-400.0F, -0.3F};
+            extension.curves[0].points[2] = {200.0F, 0.5F};
+        }
+        CaptureWriter writer;
+        ASSERT_TRUE(writer.open(source, sample_rate, mask, SampleStorageFormat::RawAdc12_Int16,
+                                0, std::nullopt, CaptureCreation::Exclusive, std::nullopt,
+                                false, extension, identity));
+        ASSERT_TRUE(writer.write_batch(batch));
+        ASSERT_TRUE(writer.close());
+
+        CaptureReader original;
+        ASSERT_TRUE(original.open(source));
+        ASSERT_EQ(original.header().version, layout.version);
+        ASSERT_EQ(original.segment_identity(), identity);
+        const auto expected = original.raw_transform(0);
+        const auto expected_bytes = read_bytes(source);
+        const auto check_batches = [&](const std::vector<core::SampleBatch>& batches) {
+            ASSERT_EQ(batches.size(), 1U);
+            EXPECT_EQ(batches.front().raw_channels[0], batch.raw_channels[0]);
+            for (auto code : batch.raw_channels[0]) {
+                EXPECT_FLOAT_EQ(batches.front().transforms[0].raw_to_physical(code), expected.raw_to_physical(code));
+            }
+        };
+
+        ContainerBuildStats stats;
+        const auto arch_c = file("-c.zst");
+        constexpr int chunk_bytes = 16 * 1024;
+        ASSERT_TRUE(compress_file_arch_c(source, arch_c, 1, chunk_bytes, true, stats));
+        ArchCReader seekable;
+        ASSERT_TRUE(seekable.open(arch_c, false));
+        ASSERT_TRUE(seekable.build_lsrec_block_index());
+        std::vector<core::SampleBatch> batches;
+        ASSERT_TRUE(seekable.read_sample_window_blocks(0, points, batches));
+        check_batches(batches);
+
+        const auto arch_e = file("-e.lsrecx");
+        ASSERT_TRUE(compress_file_arch_e(source, arch_e, ArchEOptions{}, stats));
+        ArchEReader legacy;
+        ASSERT_TRUE(legacy.open(arch_e));
+        EXPECT_EQ(legacy.lsrec_header().identity, identity);
+        ASSERT_TRUE(legacy.read_sample_window(0, points, batches));
+        check_batches(batches);
+        size_t recovered{}, lost{};
+        const auto restored = file("-e-restored.lsrec");
+        ASSERT_TRUE(legacy.reconstruct_lsrec(restored, recovered, lost));
+        EXPECT_EQ(lost, 0U);
+        EXPECT_EQ(read_bytes(restored), expected_bytes);
+
+        const auto arch_v2 = file("-v2.lsrecx");
+        WriterTimingBreakdown timing;
+        ASSERT_TRUE(compress_file_arch_e_v2(source, arch_v2, ArchEV2Options{}, timing));
+        ArchEV2Reader reader;
+        ASSERT_TRUE(reader.open(arch_v2));
+        EXPECT_EQ(reader.lsrec_header().identity, identity);
+        ASSERT_TRUE(reader.read_sample_window(0, points, batches));
+        check_batches(batches);
+        RecoveryReport report;
+        const auto v2_restored = file("-v2-restored.lsrec");
+        ASSERT_TRUE(reader.reconstruct_lsrec(v2_restored, report));
+        EXPECT_EQ(read_bytes(v2_restored), expected_bytes);
+
+        auto corrupt = expected_bytes;
+        const size_t extension_offset = sizeof(CaptureFileHeader) +
+            (layout.multipoint ? CAPTURE_AFFINE_TRANSFORM_BYTES : 0);
+        corrupt[extension_offset] ^= 1;
+        const auto invalid = file("-corrupt.lsrec");
+        write_bytes(invalid, corrupt);
+        RawLsrecHeaderInfo invalid_header;
+        EXPECT_FALSE(stream_lsrec_raw_blocks(invalid, invalid_header, [](const auto&, auto) { return true; }));
+    }
+}
+
 TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     const auto dir = make_temp_subdir("incomp");
     const auto rand_lsrec = dir / "rand.lsrec";

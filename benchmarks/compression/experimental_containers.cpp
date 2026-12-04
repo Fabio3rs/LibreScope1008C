@@ -132,7 +132,7 @@ core::SampleBatch decode_block_to_batch(
             std::memcpy(batch.raw_channels[ch].data(), payload.data() + offset, ch_bytes);
             if (hdr_info.transforms) {
                 batch.transforms[ch] =
-                    hdr_info.transforms->channels[ch].to_transform();
+                    hdr_info.calibrated_transform(ch);
             }
         } else {
             batch.channels[ch].resize(bh.points_per_channel);
@@ -671,23 +671,8 @@ bool ArchCReader::build_lsrec_block_index() {
             if (stream_buf.size() < lsrec_header_.fixed.header_size) {
                 continue;
             }
-            lsrec_header_.raw_header_bytes.assign(
-                stream_buf.begin(), stream_buf.begin() + lsrec_header_.fixed.header_size);
-            size_t cursor = sizeof(recording::CaptureFileHeader);
-            const size_t ext_bytes = lsrec_header_.fixed.header_size - sizeof(recording::CaptureFileHeader);
-            if (lsrec_header_.fixed.version == recording::CAPTURE_FORMAT_VERSION_4 ||
-                (lsrec_header_.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-                 ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
-                recording::CaptureTransformExtension ext{};
-                std::memcpy(&ext, stream_buf.data() + cursor, sizeof(ext));
-                lsrec_header_.transforms = ext;
-                cursor += sizeof(ext);
-            }
-            if (lsrec_header_.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-                cursor + sizeof(recording::CaptureSegmentExtension) == lsrec_header_.fixed.header_size) {
-                recording::CaptureSegmentExtension seg_ext{};
-                std::memcpy(seg_ext.data(), stream_buf.data() + cursor, seg_ext.size());
-                lsrec_header_.identity = recording::decode_segment_identity(seg_ext);
+            if (!parse_lsrec_raw_header(stream_buf, lsrec_header_)) {
+                return false;
             }
             pos = lsrec_header_.fixed.header_size;
             header_parsed = true;
@@ -1272,29 +1257,8 @@ bool ArchDReader::read_sample_window(
         if (out_decompressed_bytes) {
             *out_decompressed_bytes += c0.size();
         }
-        if (c0.size() < sizeof(recording::CaptureFileHeader)) {
+        if (!parse_lsrec_raw_header(c0, hdr_info)) {
             return false;
-        }
-        std::memcpy(&hdr_info.fixed, c0.data(), sizeof(hdr_info.fixed));
-        if (hdr_info.fixed.header_size > c0.size()) {
-            return false;
-        }
-        hdr_info.raw_header_bytes.assign(c0.begin(), c0.begin() + hdr_info.fixed.header_size);
-        size_t cursor = sizeof(recording::CaptureFileHeader);
-        const size_t ext_bytes = hdr_info.fixed.header_size - sizeof(recording::CaptureFileHeader);
-        if (hdr_info.fixed.version == recording::CAPTURE_FORMAT_VERSION_4 ||
-            (hdr_info.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-             ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
-            recording::CaptureTransformExtension ext{};
-            std::memcpy(&ext, c0.data() + cursor, sizeof(ext));
-            hdr_info.transforms = ext;
-            cursor += sizeof(ext);
-        }
-        if (hdr_info.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-            cursor + sizeof(recording::CaptureSegmentExtension) == hdr_info.fixed.header_size) {
-            recording::CaptureSegmentExtension seg_ext{};
-            std::memcpy(seg_ext.data(), c0.data() + cursor, seg_ext.size());
-            hdr_info.identity = recording::decode_segment_identity(seg_ext);
         }
     }
 
@@ -1717,38 +1681,8 @@ bool ArchEReader::open(const std::filesystem::path& path) {
         return false;
     }
 
-    impl_->file.read(reinterpret_cast<char*>(&lsrec_header_.fixed), sizeof(lsrec_header_.fixed));
-    if (!impl_->file ||
-        lsrec_header_.fixed.header_size <
-            sizeof(recording::CaptureFileHeader) ||
-        lsrec_header_.fixed.header_size > MAX_EMBEDDED_LSREC_HEADER_BYTES) {
+    if (!read_lsrec_raw_header(impl_->file, lsrec_header_)) {
         return false;
-    }
-
-    lsrec_header_.raw_header_bytes.resize(lsrec_header_.fixed.header_size);
-    std::memcpy(lsrec_header_.raw_header_bytes.data(), &lsrec_header_.fixed, sizeof(lsrec_header_.fixed));
-    const size_t ext_bytes = lsrec_header_.fixed.header_size - sizeof(recording::CaptureFileHeader);
-    if (ext_bytes > 0) {
-        impl_->file.read(reinterpret_cast<char*>(lsrec_header_.raw_header_bytes.data() + sizeof(lsrec_header_.fixed)), ext_bytes);
-        if (!impl_->file) {
-            return false;
-        }
-    }
-
-    size_t cursor = sizeof(recording::CaptureFileHeader);
-    if (lsrec_header_.fixed.version == recording::CAPTURE_FORMAT_VERSION_4 ||
-        (lsrec_header_.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-         ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
-        recording::CaptureTransformExtension ext{};
-        std::memcpy(&ext, lsrec_header_.raw_header_bytes.data() + cursor, sizeof(ext));
-        lsrec_header_.transforms = ext;
-        cursor += sizeof(ext);
-    }
-    if (lsrec_header_.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-        cursor + sizeof(recording::CaptureSegmentExtension) == lsrec_header_.fixed.header_size) {
-        recording::CaptureSegmentExtension seg_ext{};
-        std::memcpy(seg_ext.data(), lsrec_header_.raw_header_bytes.data() + cursor, seg_ext.size());
-        lsrec_header_.identity = recording::decode_segment_identity(seg_ext);
     }
 
     const uint64_t data_start = kArchEFileMagic.size() + lsrec_header_.fixed.header_size;
@@ -2050,7 +1984,7 @@ bool ArchEReader::read_chunk_batches(
                     impl_->planar_u16.data() + src_off + bm.points_per_channel);
                 if (lsrec_header_.transforms) {
                     batch.transforms[c] =
-                        lsrec_header_.transforms->channels[c].to_transform();
+                        lsrec_header_.calibrated_transform(c);
                 }
             } else {
                 batch.channels[c].resize(bm.points_per_channel);

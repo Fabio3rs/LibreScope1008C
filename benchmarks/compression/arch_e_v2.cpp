@@ -132,66 +132,6 @@ bool valid_enum_dir_layout(uint8_t v) noexcept { return v <= static_cast<uint8_t
 bool valid_enum_crc_strat(uint8_t v) noexcept { return v <= static_cast<uint8_t>(CrcStrategy::OmitVerifiedReconstruct); }
 bool valid_enum_grouping(uint8_t v) noexcept { return v <= static_cast<uint8_t>(ChannelGrouping::Group4); }
 
-bool parse_lsrec_raw_header(std::span<const uint8_t> raw, RawLsrecHeaderInfo& out) {
-    out = {};
-    if (raw.size() < sizeof(recording::CaptureFileHeader) ||
-        raw.size() > MAX_EMBEDDED_LSREC_HEADER_BYTES) {
-        return false;
-    }
-    std::memcpy(&out.fixed, raw.data(), sizeof(out.fixed));
-    if (out.fixed.header_size != raw.size()) {
-        return false;
-    }
-
-    const auto hdr_crc = recording::Crc32::calculate(
-        {reinterpret_cast<const uint8_t*>(&out.fixed), sizeof(recording::CaptureFileHeader) - sizeof(uint32_t)});
-    if (out.fixed.header_crc32 != hdr_crc) {
-        return false;
-    }
-    if (out.fixed.active_channels_mask == 0 ||
-        out.fixed.channel_count != static_cast<uint8_t>(std::popcount(out.fixed.active_channels_mask))) {
-        return false;
-    }
-
-    out.raw_header_bytes.assign(raw.begin(), raw.end());
-    size_t cursor = sizeof(recording::CaptureFileHeader);
-    const size_t ext_bytes = raw.size() - sizeof(recording::CaptureFileHeader);
-
-    if (out.fixed.version == recording::CAPTURE_FORMAT_VERSION_4 ||
-        (out.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
-         ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
-        if (cursor + sizeof(recording::CaptureTransformExtension) >
-            raw.size()) {
-            return false;
-        }
-        recording::CaptureTransformExtension ext{};
-        std::memcpy(&ext, raw.data() + cursor, sizeof(ext));
-        const uint32_t ext_crc = recording::Crc32::calculate(
-            {reinterpret_cast<const uint8_t*>(&ext), offsetof(recording::CaptureTransformExtension, crc32)});
-        if (ext.crc32 != ext_crc) {
-            return false;
-        }
-        out.transforms = ext;
-        cursor += sizeof(ext);
-    }
-
-    if (out.fixed.version == recording::CAPTURE_FORMAT_VERSION_5) {
-        if (cursor + sizeof(recording::CaptureSegmentExtension) != raw.size()) {
-            return false;
-        }
-        recording::CaptureSegmentExtension seg_ext{};
-        std::memcpy(seg_ext.data(), raw.data() + cursor, seg_ext.size());
-        auto id = recording::decode_segment_identity(seg_ext);
-        if (!id) {
-            return false;
-        }
-        out.identity = *id;
-    } else if (cursor != raw.size()) {
-        return false;
-    }
-    return true;
-}
-
 uint32_t group_table_crc(
     std::span<const ArchEV2GroupDesc> groups,
     std::span<const ArchEV2Envelope> envs) noexcept {
@@ -285,7 +225,8 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open(
     if (channel_mask == 0 || (ranges && !recording::valid_channel_ranges(channel_mask, *ranges)) ||
         (identity && !recording::valid_segment_identity(*identity)) ||
         (transforms && (format != recording::SampleStorageFormat::RawAdc12_Int16 ||
-                        !std::ranges::all_of(transforms->channels, recording::valid_capture_transform))) ||
+                        (!std::ranges::all_of(transforms->channels, recording::valid_capture_transform) ||
+                         !std::ranges::all_of(transforms->curves, recording::valid_capture_curve)))) ||
         !std::isfinite(channel_rate_hz) || channel_rate_hz < 0.0 ||
         !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0 ||
         (format != recording::SampleStorageFormat::Float32_Volts &&
@@ -302,6 +243,11 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open(
         info.fixed.magic = recording::CAPTURE_FILE_MAGIC_V5;
         info.fixed.version = recording::CAPTURE_FORMAT_VERSION_5;
     }
+    const bool has_curves = transforms && std::ranges::any_of(transforms->curves, &core::VoltageCurve::complete);
+    if (has_curves) {
+        info.fixed.magic = recording::CAPTURE_FILE_MAGIC_V6;
+        info.fixed.version = recording::CAPTURE_FORMAT_VERSION_6;
+    }
     if (channel_rate_hz > 0.0) {
         info.fixed.reserved_flags |= recording::HAS_CHANNEL_RATE;
         info.fixed.channel_rate_hz = channel_rate_hz;
@@ -312,11 +258,14 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open(
     }
     info.fixed.header_size = sizeof(recording::CaptureFileHeader);
     if (transforms) {
-        info.fixed.header_size += sizeof(recording::CaptureTransformExtension);
+        info.fixed.header_size += recording::CAPTURE_AFFINE_TRANSFORM_BYTES;
         transforms->crc32 = recording::Crc32::calculate(
             {reinterpret_cast<const uint8_t*>(&*transforms),
              offsetof(recording::CaptureTransformExtension, crc32)});
         info.transforms = *transforms;
+    }
+    if (has_curves) {
+        info.fixed.header_size += EMBEDDED_LSREC_CURVE_BYTES;
     }
     if (identity) {
         info.fixed.header_size += sizeof(recording::CaptureSegmentExtension);
@@ -340,8 +289,17 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open(
     std::memcpy(info.raw_header_bytes.data(), &info.fixed, sizeof(info.fixed));
     size_t cursor = sizeof(recording::CaptureFileHeader);
     if (info.transforms) {
-        std::memcpy(info.raw_header_bytes.data() + cursor, &*info.transforms, sizeof(recording::CaptureTransformExtension));
-        cursor += sizeof(recording::CaptureTransformExtension);
+        std::memcpy(info.raw_header_bytes.data() + cursor, &*info.transforms,
+                    recording::CAPTURE_AFFINE_TRANSFORM_BYTES);
+        cursor += recording::CAPTURE_AFFINE_TRANSFORM_BYTES;
+    }
+    if (has_curves) {
+        const auto curves = std::span(reinterpret_cast<const uint8_t*>(&transforms->curves), sizeof(recording::CaptureCurves));
+        const uint32_t crc = recording::Crc32::calculate(curves);
+        std::ranges::copy(curves, info.raw_header_bytes.data() + cursor);
+        cursor += curves.size();
+        std::memcpy(info.raw_header_bytes.data() + cursor, &crc, sizeof(crc));
+        cursor += sizeof(crc);
     }
     if (info.identity) {
         const auto ext = recording::encode_segment_identity(*info.identity);
@@ -910,7 +868,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                         float lo = env.min_val;
                         float hi = env.max_val;
                         if (hdr_.transforms) {
-                            const auto xf = hdr_.transforms->channels[phys_c].to_transform();
+                            const auto xf = hdr_.calibrated_transform(phys_c);
                             for (size_t i = 0; i < pts; ++i) {
                                 const float v = xf.raw_to_physical(src_ptr[i]);
                                 if (v < lo) {
@@ -1577,7 +1535,8 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
 
     std::vector<uint8_t> raw_hdr(pre.lsrec_header_size);
     impl_->file.read(reinterpret_cast<char*>(raw_hdr.data()), raw_hdr.size());
-    if (!impl_->file || !parse_lsrec_raw_header(raw_hdr, lsrec_header_)) {
+    if (!impl_->file || !parse_lsrec_raw_header(raw_hdr, lsrec_header_) ||
+        lsrec_header_.fixed.header_size != raw_hdr.size()) {
         return false;
     }
 
@@ -2403,7 +2362,7 @@ bool ArchEV2Reader::read_chunk_batches(
                     phys_u16[phys_c].data() + sample_cursor,
                     phys_u16[phys_c].data() + sample_cursor + bm.points_per_channel);
                 if (lsrec_header_.transforms) {
-                    batch.transforms[phys_c] = lsrec_header_.transforms->channels[phys_c].to_transform();
+                    batch.transforms[phys_c] = lsrec_header_.calibrated_transform(phys_c);
                 }
             } else {
                 batch.channels[phys_c].resize(bm.points_per_channel);

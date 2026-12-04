@@ -1,4 +1,6 @@
 add_executable(benchmark_pipeline ${PROJECT_SOURCE_DIR}/tests/benchmark_pipeline.cpp)
+add_executable(benchmark_calibration benchmark_calibration.cpp)
+target_link_libraries(benchmark_calibration PRIVATE hantek_core)
 target_compile_definitions(benchmark_pipeline PRIVATE
     LIBRESCOPE_BENCH_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
     LIBRESCOPE_BENCH_CONFIG="$<CONFIG>"

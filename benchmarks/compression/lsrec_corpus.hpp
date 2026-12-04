@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <iosfwd>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +17,7 @@ namespace hantek::experimental {
 
 // Bound the header reads performed by the experimental LSREC tools.
 inline constexpr int MAX_EMBEDDED_LSREC_HEADER_BYTES = 4096;
+inline constexpr size_t EMBEDDED_LSREC_CURVE_BYTES = sizeof(recording::CaptureCurves) + sizeof(uint32_t);
 
 struct DistributionStats {
     double min{0.0};
@@ -145,7 +148,18 @@ struct RawLsrecHeaderInfo {
     std::optional<recording::CaptureTransformExtension> transforms;
     std::optional<recording::CaptureSegmentIdentity> identity;
     std::vector<uint8_t> raw_header_bytes;
+
+    // Use only when the embedded LSREC has a transform extension.
+    [[nodiscard]] core::ChannelTransform calibrated_transform(size_t channel) const noexcept {
+        auto transform = transforms->channels[channel].to_transform();
+        transform.voltage_curve = transforms->curves[channel];
+        return transform;
+    }
 };
+
+// The buffer may contain payload bytes after the embedded header.
+[[nodiscard]] bool parse_lsrec_raw_header(std::span<const uint8_t> bytes, RawLsrecHeaderInfo& out);
+[[nodiscard]] bool read_lsrec_raw_header(std::istream& input, RawLsrecHeaderInfo& out);
 
 // Streaming raw-block visitor over any LSREC file (bounded RAM).
 [[nodiscard]] bool stream_lsrec_raw_blocks(

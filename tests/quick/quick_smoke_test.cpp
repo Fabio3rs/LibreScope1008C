@@ -18,6 +18,7 @@
 #include <QSignalSpy>
 #endif
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -147,6 +148,95 @@ static int run_quick_smoke(int argc, char* argv[]) {
     window->show();
 
     const auto args = app.arguments();
+    if (const auto screenshots = args.indexOf("--exercise-readme-screenshots"); screenshots >= 0) {
+        if (screenshots + 2 >= args.size()) {
+            std::cerr << "Usage: --exercise-readme-screenshots OUTPUT_DIRECTORY LSREC_MANIFEST\n";
+            return smoke_failure(__LINE__);
+        }
+        const auto output = QDir(args[screenshots + 1]);
+        if (!QDir().mkpath(output.absolutePath())) {
+            return smoke_failure(__LINE__);
+        }
+        const auto save = [&](const QString& name) {
+            if (!settle(window)) {
+                return false;
+            }
+            const auto image = window->grabWindow();
+            return !image.isNull() && image.size() == window->size() &&
+                image.save(output.filePath(name));
+        };
+        constexpr QSize DESKTOP_VIEWPORT{1600, 900};
+        constexpr std::array live_volts_per_div{10.0, 20.0, 20.0, 20.0, 50.0, 50.0, 50.0, 50.0};
+        scope_ctrl.preferences().set_theme("automotive_dark");
+        scope_ctrl.preferences().set_show_measurements(true);
+        scope_ctrl.set_mode(0);
+        if (!resize_scene(window, DESKTOP_VIEWPORT)) {
+            return smoke_failure(__LINE__);
+        }
+        for (int ch = 0; ch < 8; ++ch) {
+            scope_ctrl.setChannelActive(ch, true);
+            const double scale = live_volts_per_div[ch];
+            scope_ctrl.setChannelVoltDiv(ch, scale);
+            scope_ctrl.setChannelOffset(ch, (0.9 * ch - 3.15) * scale);
+        }
+        scope_ctrl.start();
+        if (!QTest::qWaitFor([&] {
+                for (int ch = 0; ch < 8; ++ch) {
+                    if (scope_ctrl.get_channel_data_copy(ch).empty() ||
+                        scope_ctrl.getMeasurement(ch, "vpp") == "---") {
+                        return false;
+                    }
+                }
+                return true;
+            }) || !save("LibreScope-Live.png")) {
+            return smoke_failure(__LINE__);
+        }
+
+        for (int ch = 0; ch < 8; ++ch) {
+            scope_ctrl.setChannelActive(ch, ch < 2);
+        }
+        scope_ctrl.setChannelVoltDiv(0, 5.0);
+        scope_ctrl.setChannelVoltDiv(1, 10.0);
+        scope_ctrl.setChannelOffset(0, -10.0);
+        scope_ctrl.setChannelOffset(1, 20.0);
+        scope_ctrl.math().set_channel_a(0);
+        scope_ctrl.math().set_channel_b(1);
+        scope_ctrl.math().set_enabled(true);
+        window->setProperty("showCursorsToggle", true);
+        if (!QTest::qWaitFor([&] { return scope_ctrl.math().valid(); }) ||
+            !save("LibreScope-Analysis.png")) {
+            return smoke_failure(__LINE__);
+        }
+
+        scope_ctrl.stop();
+        scope_ctrl.math().set_enabled(false);
+        window->setProperty("showCursorsToggle", false);
+        auto& replay = scope_ctrl.replay();
+        if (!resize_scene(window, COMPACT_VIEWPORT) ||
+            !replay.loadManifest(args[screenshots + 2]) ||
+            !QTest::qWaitFor([&] { return replay.block_number() == 1 && !replay.overview_bins().isEmpty(); })) {
+            return smoke_failure(__LINE__);
+        }
+        const int middle = replay.block_count() / 2;
+        if (middle < 2 || !replay.seekBlock(middle) ||
+            !QTest::qWaitFor([&] { return replay.block_number() == middle; })) {
+            return smoke_failure(__LINE__);
+        }
+        auto* waveform = window->findChild<qml::WaveformSceneGraphItem*>("waveformItem");
+        if (!waveform) {
+            return smoke_failure(__LINE__);
+        }
+        for (int ch = 0; ch < 4; ++ch) {
+            const double scale = live_volts_per_div[ch];
+            scope_ctrl.setChannelVoltDiv(ch, scale);
+            scope_ctrl.setChannelOffset(ch, (1.6 * ch - 2.4) * scale);
+        }
+        waveform->zoomAt(8.0, 0.5);
+        if (!save("LibreScope-Replay-1024x600.png")) {
+            return smoke_failure(__LINE__);
+        }
+        return 0;
+    }
     if (args.contains("--compact-workflow")) {
         window->resize(COMPACT_VIEWPORT);
         if (!settle(window)) {
@@ -817,6 +907,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
             const auto size = args.value(sizeArg + 1);
             if (size == "1024x600") {
                 benchmarkSize = COMPACT_VIEWPORT;
+            } else if (size == "1280x720") {
+                benchmarkSize = QSize{1280, 720};
             } else if (size != "800x480") {
                 return smoke_failure(__LINE__);
             }
@@ -3852,7 +3944,8 @@ TEST(QuickSmokeTest, MainWindowAndSceneGraph) {
 int main(int argc, char* argv[]) {
     if (argc >= 2) {
         const std::string_view arg1(argv[1]);
-        if (arg1 == "--observe-service" || arg1.rfind("--exercise-", 0) == 0) {
+        if (arg1 == "--observe-service" || arg1.starts_with("--exercise-") ||
+            arg1 == "--benchmark-replay" || arg1 == "--benchmark-frames") {
             return run_quick_smoke(argc, argv);
         }
     }

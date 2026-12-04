@@ -508,6 +508,86 @@ bool generate_synthetic_lsrec(
     return writer.close(false, recording::ClosureReason::Normal, true, false).has_value();
 }
 
+bool parse_lsrec_raw_header(std::span<const uint8_t> bytes, RawLsrecHeaderInfo& out) {
+    using namespace recording;
+    out = {};
+    auto& header = out.fixed;
+    if (bytes.size() < sizeof(header)) {
+        return false;
+    }
+    std::memcpy(&header, bytes.data(), sizeof(header));
+    constexpr std::array signatures{CAPTURE_FILE_MAGIC, CAPTURE_FILE_MAGIC_V2, CAPTURE_FILE_MAGIC_V3,
+                                    CAPTURE_FILE_MAGIC_V4, CAPTURE_FILE_MAGIC_V5, CAPTURE_FILE_MAGIC_V6};
+    if (header.header_size < sizeof(header) || header.header_size > bytes.size() ||
+        header.header_size > MAX_EMBEDDED_LSREC_HEADER_BYTES ||
+        header.version < CAPTURE_FORMAT_VERSION || header.version > CAPTURE_FORMAT_VERSION_6 ||
+        header.magic != signatures[header.version - CAPTURE_FORMAT_VERSION] ||
+        header.header_crc32 != Crc32::calculate(bytes.first(offsetof(CaptureFileHeader, header_crc32))) ||
+        header.active_channels_mask == 0 ||
+        header.channel_count != std::popcount(header.active_channels_mask)) {
+        return false;
+    }
+
+    auto extensions = bytes.first(header.header_size).subspan(sizeof(header));
+    const bool curves = header.version == CAPTURE_FORMAT_VERSION_6;
+    const bool identity = header.version == CAPTURE_FORMAT_VERSION_5 ||
+        (curves && extensions.size() == CAPTURE_AFFINE_TRANSFORM_BYTES +
+            EMBEDDED_LSREC_CURVE_BYTES + sizeof(CaptureSegmentExtension));
+    const bool affine = header.version == CAPTURE_FORMAT_VERSION_4 || curves ||
+        (identity && extensions.size() == CAPTURE_AFFINE_TRANSFORM_BYTES + sizeof(CaptureSegmentExtension));
+    const size_t expected = (affine ? CAPTURE_AFFINE_TRANSFORM_BYTES : 0) +
+        (curves ? EMBEDDED_LSREC_CURVE_BYTES : 0) + (identity ? sizeof(CaptureSegmentExtension) : 0);
+    if (extensions.size() != expected) {
+        return false;
+    }
+    if (affine) {
+        CaptureTransformExtension transform{};
+        std::memcpy(&transform, extensions.data(), CAPTURE_AFFINE_TRANSFORM_BYTES);
+        if (header.sample_format != static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16) ||
+            transform.crc32 != Crc32::calculate(extensions.first(offsetof(CaptureTransformExtension, crc32))) ||
+            !std::ranges::all_of(transform.channels, valid_capture_transform)) {
+            return false;
+        }
+        extensions = extensions.subspan(CAPTURE_AFFINE_TRANSFORM_BYTES);
+        if (curves) {
+            uint32_t crc{};
+            const auto curve_data = extensions.first(sizeof(CaptureCurves));
+            std::memcpy(&crc, extensions.data() + curve_data.size(), sizeof(crc));
+            std::memcpy(&transform.curves, curve_data.data(), curve_data.size());
+            if (crc != Crc32::calculate(curve_data) ||
+                !std::ranges::all_of(transform.curves, valid_capture_curve)) {
+                return false;
+            }
+            extensions = extensions.subspan(EMBEDDED_LSREC_CURVE_BYTES);
+        }
+        out.transforms = transform;
+    }
+    if (identity) {
+        CaptureSegmentExtension segment{};
+        std::ranges::copy(extensions, segment.begin());
+        out.identity = decode_segment_identity(segment);
+        if (!out.identity) {
+            return false;
+        }
+    }
+    out.raw_header_bytes.assign(bytes.begin(), bytes.begin() + header.header_size);
+    return true;
+}
+
+bool read_lsrec_raw_header(std::istream& input, RawLsrecHeaderInfo& out) {
+    recording::CaptureFileHeader fixed{};
+    if (!input.read(reinterpret_cast<char*>(&fixed), sizeof(fixed)) ||
+        fixed.header_size < sizeof(fixed) || fixed.header_size > MAX_EMBEDDED_LSREC_HEADER_BYTES) {
+        return false;
+    }
+    std::vector<uint8_t> bytes(fixed.header_size);
+    std::memcpy(bytes.data(), &fixed, sizeof(fixed));
+    if (!input.read(reinterpret_cast<char*>(bytes.data() + sizeof(fixed)), bytes.size() - sizeof(fixed))) {
+        return false;
+    }
+    return parse_lsrec_raw_header(bytes, out);
+}
+
 bool stream_lsrec_raw_blocks(
     const std::filesystem::path& path,
     RawLsrecHeaderInfo& out_header,
@@ -519,41 +599,8 @@ bool stream_lsrec_raw_blocks(
     }
 
     std::ifstream is(path, std::ios::binary);
-    if (!is) {
+    if (!read_lsrec_raw_header(is, out_header)) {
         return false;
-    }
-
-    is.read(reinterpret_cast<char*>(&out_header.fixed), sizeof(out_header.fixed));
-    if (!is || out_header.fixed.header_size < sizeof(recording::CaptureFileHeader) ||
-        out_header.fixed.header_size > MAX_EMBEDDED_LSREC_HEADER_BYTES) {
-        return false;
-    }
-
-    out_header.raw_header_bytes.resize(out_header.fixed.header_size);
-    std::memcpy(out_header.raw_header_bytes.data(), &out_header.fixed, sizeof(out_header.fixed));
-    const size_t ext_bytes = out_header.fixed.header_size - sizeof(recording::CaptureFileHeader);
-    if (ext_bytes > 0) {
-        is.read(reinterpret_cast<char*>(out_header.raw_header_bytes.data() + sizeof(out_header.fixed)), ext_bytes);
-        if (!is) {
-            return false;
-        }
-    }
-
-    const uint32_t ver = out_header.fixed.version;
-    size_t cursor = sizeof(recording::CaptureFileHeader);
-    if (ver == recording::CAPTURE_FORMAT_VERSION_4 ||
-        (ver == recording::CAPTURE_FORMAT_VERSION_5 &&
-         ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
-        recording::CaptureTransformExtension ext{};
-        std::memcpy(&ext, out_header.raw_header_bytes.data() + cursor, sizeof(ext));
-        out_header.transforms = ext;
-        cursor += sizeof(ext);
-    }
-    if (ver == recording::CAPTURE_FORMAT_VERSION_5 &&
-        cursor + sizeof(recording::CaptureSegmentExtension) == out_header.fixed.header_size) {
-        recording::CaptureSegmentExtension seg_ext{};
-        std::memcpy(seg_ext.data(), out_header.raw_header_bytes.data() + cursor, seg_ext.size());
-        out_header.identity = recording::decode_segment_identity(seg_ext);
     }
 
     std::vector<uint8_t> payload;
