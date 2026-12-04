@@ -28,9 +28,13 @@ constexpr int REPLAY_CHANNEL_SLOTS = 8;
 
 void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8_t ch_count = 2,
                               core::SampleRateCode rate = core::SampleRateCode::Rate_200kSa,
-                              std::optional<uint8_t> expected_physical_channels = std::nullopt) {
+                              std::optional<uint8_t> expected_physical_channels = std::nullopt,
+                              bool confirm_external_inputs = false) {
     transport.add_transaction(13, {0xB0}, {0xB0}, "Handshake Init");
     transport.add_transaction(21, {0xF3}, {0xF3}, "Watchdog Ping");
+    if (confirm_external_inputs) {
+        transport.add_transaction(0, {0xF6}, {0xF6}, "Confirm external inputs after reopen");
+    }
     transport.add_transaction(65, {0xA0, expected_physical_channels.value_or(ch_count)},
                               {0xA0}, "Set Physical Channel Count");
     std::vector<uint8_t> open_mask = {0xAA};
@@ -53,6 +57,177 @@ void wait_for_worker_exit(backends::UsbDevice& dev) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     EXPECT_FALSE(dev.is_acquiring());
+}
+
+void queue_calibration_identity(protocol::CaptureReplayTransport& replay) {
+    for (uint8_t opcode : {0xB5, 0xB6, 0xF7, 0xF8, 0xFA}) {
+        replay.add_transaction(0, {opcode}, std::vector<uint8_t>(opcode == 0xFA ? 56 : 64, 1));
+    }
+}
+
+void queue_calibration_setup(protocol::CaptureReplayTransport& replay, bool ground) {
+    queue_calibration_identity(replay);
+    if (ground) {
+        replay.add_transaction(0, {0xF5}, {0xF5});
+    }
+    replay.add_transaction(0, {0xA0, 8}, {0xA0});
+    replay.add_transaction(0, {0xAA, 1, 1, 1, 1, 1, 1, 1, 1}, {0xAA});
+    replay.add_transaction(0, {0xA3, 0x11}, {0xA3});
+    replay.add_transaction(0, {0xC1, 0, 0}, {0xC1});
+    replay.add_transaction(0, {0xAC, 1, 0xF4, 0, 9, 0xC5, 0, 9, 0xC5}, {0xAC});
+}
+
+void queue_calibration_capture(protocol::CaptureReplayTransport& replay, uint8_t range,
+                               const std::array<uint16_t, 8>& codes) {
+    replay.add_transaction(0, {0xF3}, {0xF3});
+    replay.add_transaction(0, {0xA2, range, range, range, range, range, range, range, range}, {0xA2});
+    replay.add_transaction(0, {0xA4, 1}, {0xA4});
+    replay.add_transaction(0, {0xC0}, {0xC0});
+    replay.add_transaction(0, {0xC2}, {0xC2});
+    replay.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+    for (uint8_t bank : {2, 3}) {
+        std::vector<uint8_t> samples;
+        for (int scan = 0; scan < 250; ++scan) {
+            for (uint16_t code : codes) {
+                code += scan % 2;
+                samples.push_back(static_cast<uint8_t>(code));
+                samples.push_back(static_cast<uint8_t>(code >> 8));
+            }
+        }
+        replay.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
+        for (size_t offset = 0; offset < samples.size(); offset += 64) {
+            const auto end = std::min(offset + 64, samples.size());
+            replay.add_transaction(0, {0xA6, bank}, {samples.begin() + offset, samples.begin() + end});
+        }
+    }
+}
+
+void queue_calibration_restore(protocol::CaptureReplayTransport& replay, bool ground) {
+    if (ground) {
+        replay.add_transaction(0, {0xF6}, {0xF6});
+    }
+    replay.add_transaction(0, {0xA0, 2}, {0xA0});
+    replay.add_transaction(0, {0xAA, 1, 1, 0, 0, 0, 0, 0, 0}, {0xAA});
+    replay.add_transaction(0, {0xA3, 0x13}, {0xA3});
+    replay.add_transaction(0, {0xA2, 3, 3, 3, 3, 3, 3, 3, 3}, {0xA2});
+}
+
+TEST(UsbReplayTest, ManualCalibrationMeasuresAllZerosAndUpdatesOnlySelectedGain) {
+    const std::array<std::array<uint16_t, 8>, 3> zeros{{
+        {1893, 1864, 1869, 1877, 1897, 1864, 1894, 1876},
+        {1922, 1905, 1906, 1916, 1927, 1901, 1924, 1911},
+        {1988, 1981, 1970, 1979, 1987, 1967, 1973, 1971}
+    }};
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    queue_standard_handshake(*replay);
+    queue_calibration_setup(*replay, true);
+    for (uint8_t index = 0; index < zeros.size(); ++index) {
+        queue_calibration_capture(*replay, index + 1, zeros[index]);
+    }
+    queue_calibration_restore(*replay, true);
+    queue_calibration_setup(*replay, false);
+    auto reference_codes = zeros[1];
+    reference_codes[7] += 200;
+    queue_calibration_capture(*replay, 2, reference_codes);
+    queue_calibration_restore(*replay, false);
+    replay->add_transaction(0, {0xF4}, {0xF4});
+    const auto* trace = replay.get();
+    backends::UsbDevice device(std::move(replay));
+    ASSERT_TRUE(device.open());
+    auto profile = device.calibrate_zero({});
+    ASSERT_TRUE(profile) << trace->last_divergence_error();
+    for (size_t range = 0; range < zeros.size(); ++range) {
+        for (size_t channel = 0; channel < zeros[range].size(); ++channel) {
+            EXPECT_EQ(profile->zero[range][channel], zeros[range][channel]);
+            EXPECT_EQ(profile->gain[range][channel], 1);
+        }
+    }
+    const auto amplitude = device.calibrate_amplitude(*profile, 7, core::VoltageRange::Range_2V5, 0.3125, {});
+    ASSERT_TRUE(amplitude) << trace->last_divergence_error();
+    EXPECT_NEAR(profile->gain[1][7], 0.3125 / (200.5 * 0.00125), 1e-6);
+    EXPECT_EQ(profile->gain[1][6], 1);
+    EXPECT_EQ(profile->gain[2][7], 1);
+    device.close();
+    EXPECT_TRUE(trace->complete());
+}
+
+TEST(UsbReplayTest, MultipointMeasuresFreshGroundAndBuildsBothPolarities) {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    queue_standard_handshake(*replay);
+    constexpr std::array<uint16_t, 8> ground{1980, 1980, 1980, 1980, 1980, 1980, 1980, 1980};
+    queue_calibration_setup(*replay, true);
+    for (const uint8_t range : {1, 2, 3}) {
+        queue_calibration_capture(*replay, range, ground);
+    }
+    queue_calibration_restore(*replay, true);
+    for (const uint16_t reference_code : {1780, 2180}) {
+        queue_calibration_setup(*replay, true);
+        queue_calibration_capture(*replay, 2, ground);
+        queue_calibration_restore(*replay, true);
+        auto signal = ground;
+        signal[7] = reference_code;
+        queue_calibration_setup(*replay, false);
+        queue_calibration_capture(*replay, 2, signal);
+        queue_calibration_restore(*replay, false);
+    }
+    replay->add_transaction(0, {0xF4}, {0xF4});
+    const auto* trace = replay.get();
+    backends::UsbDevice device(std::move(replay));
+    ASSERT_TRUE(device.open());
+
+    auto profile = device.calibrate_zero({});
+    ASSERT_TRUE(profile) << trace->last_divergence_error();
+    ASSERT_TRUE(device.calibrate_point(*profile, 7, core::VoltageRange::Range_2V5, -0.2, {}))
+        << trace->last_divergence_error();
+    EXPECT_FALSE(profile->curves[1][7].complete());
+    ASSERT_TRUE(device.calibrate_point(*profile, 7, core::VoltageRange::Range_2V5, 0.4, {}))
+        << trace->last_divergence_error();
+    const auto& curve = profile->curves[1][7];
+    ASSERT_TRUE(curve.complete());
+    EXPECT_FLOAT_EQ(curve.points[0].counts, -199.5F);
+    EXPECT_FLOAT_EQ(curve.points[2].counts, 200.5F);
+    EXPECT_EQ(profile->curves[1][6].size, 0U);
+    device.close();
+    EXPECT_TRUE(trace->complete());
+}
+
+TEST(UsbReplayTest, ManualCalibrationRestoresHardwareOnInvalidWindow) {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    queue_standard_handshake(*replay);
+    queue_calibration_setup(*replay, true);
+    queue_calibration_capture(*replay, 1, {2000, 2000, 2000, 2000, 2000, 2000, 2000, 0x1000});
+    queue_calibration_restore(*replay, true);
+    replay->add_transaction(0, {0xF4}, {0xF4});
+    const auto* trace = replay.get();
+    backends::UsbDevice device(std::move(replay));
+    ASSERT_TRUE(device.open());
+    const auto profile = device.calibrate_zero({});
+    ASSERT_FALSE(profile);
+    EXPECT_EQ(profile.error(), core::DeviceError::InvalidAdcData);
+    EXPECT_TRUE(device.is_connected());
+    device.close();
+    EXPECT_TRUE(trace->complete()) << trace->last_divergence_error();
+}
+
+TEST(UsbReplayTest, ManualCalibrationReopenConfirmsExternalInputsAfterBadGroundExit) {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    queue_standard_handshake(*replay);
+    queue_calibration_setup(*replay, true);
+    queue_calibration_capture(*replay, 1, {2000, 2000, 2000, 2000, 2000, 2000, 2000, 0x1000});
+    replay->add_transaction(0, {0xF6}, {0xF5});
+    queue_standard_handshake(*replay, 2, core::SampleRateCode::Rate_200kSa, std::nullopt, true);
+    replay->add_transaction(0, {0xF4}, {0xF4});
+    const auto* trace = replay.get();
+    backends::UsbDevice device(std::move(replay));
+    ASSERT_TRUE(device.open());
+    const auto profile = device.calibrate_zero({});
+    ASSERT_FALSE(profile);
+    EXPECT_EQ(profile.error(), core::DeviceError::CommunicationFailed);
+    EXPECT_FALSE(device.is_connected());
+    device.close();
+    ASSERT_TRUE(device.open()) << trace->last_divergence_error();
+    device.close();
+    EXPECT_TRUE(trace->complete()) << trace->last_divergence_error();
 }
 
 constexpr int DEFAULT_TRIGGER_OFFSET_BYTES = 2000;

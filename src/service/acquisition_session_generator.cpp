@@ -27,8 +27,8 @@ std::string device_error(std::string_view prefix, core::DeviceError error) {
 } // namespace
 
 core::IDevice* AcquisitionSession::generator_device(std::string& error) {
-    if (worker_.joinable()) {
-        error = "stop acquisition before accessing the generator";
+    if (worker_.joinable() || calibration_status_.busy) {
+        error = "stop acquisition or calibration before accessing the generator";
         return nullptr;
     }
     if (!idle_device_) {

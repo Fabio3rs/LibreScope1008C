@@ -1,5 +1,6 @@
 #include <QGuiApplication>
 #include "capture_maintenance.hpp"
+#include "usb_calibration_tool.hpp"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -127,6 +128,7 @@ int main(int argc, char* argv[]) {
     qml::bind_interface_preferences(scope_ctrl, *preferences);
 
     qml::CaptureMaintenance capture_maintenance;
+    qml::UsbCalibrationTool usb_calibration(scope_ctrl);
     QQmlApplicationEngine engine;
 
     // Registra caminhos de importação do QML
@@ -135,6 +137,7 @@ int main(int argc, char* argv[]) {
     // Injeta os controladores no contexto raiz do QML
     engine.rootContext()->setContextProperty("scopeController", &scope_ctrl);
     engine.rootContext()->setContextProperty("captureMaintenance", &capture_maintenance);
+    engine.rootContext()->setContextProperty("usbCalibrationTool", &usb_calibration);
     engine.rootContext()->setContextProperty("generatorController", &gen_ctrl);
 
     const QUrl url("qrc:/qml/MainWindow.qml");

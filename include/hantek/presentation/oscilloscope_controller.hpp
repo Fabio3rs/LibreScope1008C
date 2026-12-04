@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <vector>
+#include <functional>
 #include <array>
 #include <mutex>
 #include <memory>
@@ -177,6 +178,11 @@ public:
     bool service_starting() const { return service_starting_; }
     QString service_error() const { return service_error_; }
     Q_INVOKABLE void startLocalService();
+    Q_INVOKABLE void setUsbCalibrationProfile(const QString& path);
+    using UsbCalibrationReply = std::function<void(bool busy, bool saved, const QString& error)>;
+    void measure_usb_calibration(const QString& input, const QString& output, int channel, int range,
+                                 double volts, UsbCalibrationReply done, bool check_temperature = false);
+    void get_usb_calibration(const QString& output, bool cancel, UsbCalibrationReply done);
     QString recording_manifest() const { return recording_manifest_; }
     [[nodiscard]] RecordingSettings& recording() noexcept { return recording_; }
     [[nodiscard]] RecordingSettings* recording_object() noexcept { return &recording_; }

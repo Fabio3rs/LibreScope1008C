@@ -55,13 +55,21 @@ Dialog {
     signal selectGenerator()
     signal selectOpenFile()
     signal selectCaptureMaintenance()
+    signal selectUsbCalibration()
     property bool captureMaintenanceAvailable: false
+    property bool usbCalibrationAvailable: false
 
     footer: DialogButtonBox {
-        visible: root.captureMaintenanceAvailable
+        visible: root.captureMaintenanceAvailable || root.usbCalibrationAvailable
         TouchButton {
             text: "Ferramentas da captura"
+            visible: root.captureMaintenanceAvailable
             onClicked: { root.selectCaptureMaintenance(); root.close(); }
+        }
+        TouchButton {
+            text: qsTr("Calibração USB")
+            visible: root.usbCalibrationAvailable
+            onClicked: { root.selectUsbCalibration(); root.close(); }
         }
     }
     signal selectExportCsv()

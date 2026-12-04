@@ -50,8 +50,11 @@ inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION_5 = 5;
 inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC_V5{'L','S','R','E','C','0','5',0};
 
+inline constexpr uint32_t CAPTURE_FORMAT_VERSION_6 = 6;
+inline constexpr std::array<uint8_t, CAPTURE_SIGNATURE_BYTES> CAPTURE_FILE_MAGIC_V6{'L','S','R','E','C','0','6',0};
+
 constexpr bool has_extended_capture_header(uint32_t version) noexcept {
-    return version >= CAPTURE_FORMAT_VERSION_2 && version <= CAPTURE_FORMAT_VERSION_5;
+    return version >= CAPTURE_FORMAT_VERSION_2 && version <= CAPTURE_FORMAT_VERSION_6;
 }
 
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
@@ -219,11 +222,23 @@ static_assert(sizeof(CaptureChannelTransform) == 24);
 
 // V4 appends this extension to the fixed header. The CRC covers all eight
 // channel records, in physical channel order.
+#pragma pack(pop)
+
 struct CaptureTransformExtension {
     std::array<CaptureChannelTransform, CAPTURE_CHANNEL_SLOTS> channels;
     uint32_t crc32{};
+    std::array<core::VoltageCurve, CAPTURE_CHANNEL_SLOTS> curves{};
 };
-static_assert(sizeof(CaptureTransformExtension) == 196);
+inline constexpr size_t CAPTURE_AFFINE_TRANSFORM_BYTES = offsetof(CaptureTransformExtension, curves);
+static_assert(CAPTURE_AFFINE_TRANSFORM_BYTES == 196);
+static_assert(sizeof(core::VoltageCurve) == 76);
+using CaptureCurves = decltype(CaptureTransformExtension::curves);
+
+inline bool valid_capture_curve(const core::VoltageCurve& curve) noexcept {
+    return curve.valid() && (curve.size == 0 || (curve.complete() &&
+        std::isfinite(curve.evaluate(-core::MAX_RAW_ADC_CODE)) &&
+        std::isfinite(curve.evaluate(core::MAX_RAW_ADC_CODE))));
+}
 
 inline bool valid_capture_transform(const CaptureChannelTransform& channel) noexcept {
     if (!(std::isfinite(channel.v_per_lsb) && channel.v_per_lsb > 0 &&
@@ -242,6 +257,8 @@ inline bool valid_capture_transform(const CaptureChannelTransform& channel) noex
     return std::isfinite(transform.raw_to_physical(0)) &&
            std::isfinite(transform.raw_to_physical(core::MAX_RAW_ADC_CODE));
 }
+
+#pragma pack(push, 1)
 
 /// Cabeçalho de bloco append-only (36 bytes exatos)
 struct BlockHeader {
@@ -421,7 +438,7 @@ inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
 inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noexcept {
     static_assert(offsetof(BlockHeader, block_crc32) == 32);
     if (version < CAPTURE_FORMAT_VERSION_3 ||
-        version > CAPTURE_FORMAT_VERSION_5) {
+        version > CAPTURE_FORMAT_VERSION_6) {
         return Crc32::INITIAL_REMAINDER;
     }
     return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),

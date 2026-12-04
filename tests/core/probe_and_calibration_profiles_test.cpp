@@ -222,3 +222,19 @@ TEST(ProbeAndCalibrationProfilesTest, NonDestructiveReprocessing) {
     EXPECT_EQ(reprocessed.transforms[0].probe_attenuation, 20.0F);
     EXPECT_TRUE(reprocessed.transforms[0].inverted);
 }
+
+TEST(ProbeAndCalibrationProfilesTest, MultipointTriggerUsesEdgeAndMeasuredCoverage) {
+    ChannelTransform transform;
+    transform.voltage_curve.size = 3;
+    transform.voltage_curve.points[0] = {-400.0F, -0.3F};
+    transform.voltage_curve.points[2] = {200.0F, 0.5F};
+    ASSERT_TRUE(transform.voltage_curve.valid());
+    using hantek::protocol::trigger_level_code;
+    EXPECT_EQ(trigger_level_code(transform, 0.001F, TriggerSlope::Rising), 2049);
+    EXPECT_EQ(trigger_level_code(transform, 0.001F, TriggerSlope::Falling), 2048);
+    EXPECT_FALSE(trigger_level_code(transform, 0.6F));
+    transform.inverted = true;
+    EXPECT_EQ(trigger_level_code(transform, -0.001F, TriggerSlope::Rising), 2048);
+    transform.voltage_curve.points[2].volts = -0.5F;
+    EXPECT_FALSE(transform.voltage_curve.valid());
+}

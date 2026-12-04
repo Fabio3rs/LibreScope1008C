@@ -122,7 +122,9 @@ private:
                                   "unsupported protocol version"});
             }
             return a::HelloReply{rpc::protocol_version, "librescope_acqd",
-                {a::Hello::id, a::GetStatus::id, a::Configure::id, a::Start::id, a::StartInDirectory::id, a::Stop::id, a::Cancel::id,
+                {a::Hello::id, a::GetStatus::id, a::Configure::id, a::SetUsbCalibration::id,
+                 a::PrepareUsbCalibration::id, a::MeasureUsbCalibration::id, a::GetUsbCalibration::id,
+                 a::CancelUsbCalibration::id, a::Start::id, a::StartInDirectory::id, a::Stop::id, a::Cancel::id,
                  a::Reconnect::id, a::GetRecording::id, a::GetPreview::id, a::Subscribe::id, a::Unsubscribe::id,
                  a::ConfigureHistory::id, a::GetHistory::id, a::GetHistoryBlock::id, a::GetHistoryRange::id,
                  a::ConfigureGenerator::id, a::StartGenerator::id, a::StopGenerator::id, a::ReadGenerator::id},
@@ -130,6 +132,11 @@ private:
         });
         on<a::GetStatus>([this](const rpc::Empty&) -> rpc::Result<a::ServiceStatus> { return session_.status(); });
         on<a::Configure>([this](const a::AcquisitionConfig& c) { return session_.configure(c); });
+        on<a::SetUsbCalibration>([this](const std::string& path) { return session_.set_usb_calibration(path); });
+        on<a::PrepareUsbCalibration>([this](const rpc::Empty&) { return session_.prepare_usb_calibration(); });
+        on<a::MeasureUsbCalibration>([this](const a::UsbCalibrationRequest& request) { return session_.measure_usb_calibration(request); });
+        on<a::GetUsbCalibration>([this](const rpc::Empty&) -> rpc::Result<a::UsbCalibrationStatus> { return session_.usb_calibration_status(); });
+        on<a::CancelUsbCalibration>([this](const std::string& output) -> rpc::Result<a::UsbCalibrationStatus> { return session_.usb_calibration_status(output); });
         on<a::Start>([this](const a::StartRequest& r) { return session_.start(r); });
         on<a::StartInDirectory>([this](const a::StartInDirectoryRequest& r) {
             return session_.start(r.start, r.directory);
@@ -260,7 +267,9 @@ private:
 } // namespace
 
 std::string rpc_schema() {
-    return rpc::contract_schema<a::Hello, a::GetStatus, a::Configure, a::Start, a::StartInDirectory, a::Stop, a::Cancel, a::Reconnect,
+    return rpc::contract_schema<a::Hello, a::GetStatus, a::Configure, a::SetUsbCalibration, a::PrepareUsbCalibration, a::MeasureUsbCalibration, a::GetUsbCalibration,
+        a::CancelUsbCalibration,
+                                a::Start, a::StartInDirectory, a::Stop, a::Cancel, a::Reconnect,
                                 a::GetRecording, a::GetPreview, a::Subscribe, a::Unsubscribe, a::ConfigureHistory,
                                 a::GetHistory, a::GetHistoryBlock, a::GetHistoryRange, a::ConfigureGenerator,
                                 a::StartGenerator, a::StopGenerator, a::ReadGenerator, a::StatusChanged,

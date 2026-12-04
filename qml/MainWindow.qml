@@ -22,6 +22,11 @@ ApplicationWindow {
     property bool channelPanelCollapsed: false
     property url selectedCapture
     readonly property var maintenance: typeof captureMaintenance === "undefined" ? null : captureMaintenance
+    readonly property var usbCalibration: typeof usbCalibrationTool === "undefined" ? null : usbCalibrationTool
+    onClosing: function(event) {
+        if (usbCalibration && usbCalibration.busy)
+            event.accepted = false
+    }
 
     function openCapture(url) {
         selectedCapture = url
@@ -271,6 +276,8 @@ ApplicationWindow {
         onSelectOpenFile: fileDialog.open()
         captureMaintenanceAvailable: appWindow.maintenance !== null
         onSelectCaptureMaintenance: Qt.callLater(maintenanceDialog.open)
+        usbCalibrationAvailable: appWindow.usbCalibration !== null
+        onSelectUsbCalibration: Qt.callLater(usbCalibrationDialog.open)
         onSelectExportCsv: exportFileDialog.open()
         onSelectExportReport: reportExportDialog.open()
         onSelectSession: sessionDialog.open()
@@ -336,6 +343,11 @@ ApplicationWindow {
         tools: appWindow.maintenance
         currentCapture: appWindow.selectedCapture
         onOpenRequested: (file) => appWindow.openCapture(file)
+    }
+
+    UsbCalibrationDialog {
+        id: usbCalibrationDialog
+        tools: appWindow.usbCalibration
     }
 
     FileDialog {

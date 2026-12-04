@@ -893,3 +893,42 @@ TEST(CaptureRecordingTest, PreviewUsbRecovery) {
     EXPECT_FALSE(unrelated.last_host_recovery_ns.has_value());
     EXPECT_FALSE(unrelated.last_usb_cause.has_value());
 }
+
+TEST(CaptureRecordingTest, MultipointRawHeaderPreservesCurveAndChecksCrc) {
+    test::TempDirectory temp;
+    const auto path = temp.path() / "multipoint.lsrec";
+    CaptureTransformExtension extension;
+    extension.curves[0].size = 3;
+    extension.curves[0].points[0] = {-400.0F, -0.3F};
+    extension.curves[0].points[2] = {200.0F, 0.5F};
+
+    CaptureWriter writer;
+    ASSERT_TRUE(writer.open(path, 200'000, 1, SampleStorageFormat::RawAdc12_Int16,
+                            0, std::nullopt, CaptureCreation::Exclusive, std::nullopt, false, extension));
+    core::SampleBatch batch;
+    batch.raw_channels[0] = {1848, 2048, 2148};
+    ASSERT_TRUE(writer.write_batch(batch));
+    ASSERT_TRUE(writer.close());
+
+    CaptureReader reader;
+    ASSERT_TRUE(reader.open(path));
+    EXPECT_EQ(reader.header().version, CAPTURE_FORMAT_VERSION_6);
+    EXPECT_FLOAT_EQ(reader.raw_transform(0).raw_to_physical(2148), 0.25F);
+    EXPECT_FLOAT_EQ(reader.raw_transform(0).raw_to_physical(1848), -0.15F);
+    const auto read = reader.read_next_block();
+    ASSERT_TRUE(read);
+    EXPECT_EQ(read->raw_channels[0], batch.raw_channels[0]);
+    EXPECT_FLOAT_EQ(read->transforms[0].raw_to_physical(read->raw_channels[0][2]), 0.25F);
+    EXPECT_TRUE(reader.verify_remaining());
+    reader.close();
+
+    {
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(sizeof(CaptureFileHeader) + CAPTURE_AFFINE_TRANSFORM_BYTES);
+        file.put(1);
+        ASSERT_TRUE(file);
+    }
+    const auto corrupted = reader.open(path);
+    ASSERT_FALSE(corrupted);
+    EXPECT_EQ(corrupted.error(), ReadError::CorruptedHeader);
+}

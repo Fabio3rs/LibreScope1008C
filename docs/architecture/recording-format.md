@@ -192,3 +192,8 @@ Na gravação com rotação em Linux, `--sync-on-close` sincroniza o segmento fe
 Ao gravar um único LSREC em Linux com `--sync-on-close`, o daemon sincroniza o arquivo e depois o diretório que contém sua entrada. Uma falha na segunda sincronização retorna erro de E/S mesmo que o LSREC ainda possa ser lido.
 
 Em um build Linux sem sanitizers, defina `LIBRESCOPE_STRACE` com o caminho do strace antes de rodar `TestRecordingIoFailure` para testar a injeção de erro no fsync do diretório. O teste cobre gravação simples e com rotação.
+## LSREC v6 e curvas multiponto
+
+O gravador seleciona `LSREC06\0` para Raw16 com uma curva multiponto ativa. O cabeçalho fixo de 64 bytes e os 196 bytes da transformação afim são seguidos pelo bloco de curvas. Esse bloco contém oito registros de 76 bytes, em ordem de canal físico. Cada registro contém nove pares `(delta_adc, volts)` em Float32 e uma contagem UInt32 de pontos em uso. Todos os campos usam little-endian. Uma contagem zero significa escala afim para o canal. Após os registros vem um CRC32 UInt32 sobre os 608 bytes. A extensão de identidade da sessão, quando presente, vem depois do CRC32.
+
+O leitor aplica a curva à amostra centrada no zero registrado, e depois aplica ponta, offset físico e inversão. Replay, prévia indexada e exportação usam a mesma transformação dos dados ao vivo. Capturas afins continuam nos formatos anteriores. Cada segmento v6 contém todos os coeficientes necessários para leitura autônoma.

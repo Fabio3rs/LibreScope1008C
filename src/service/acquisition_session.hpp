@@ -4,8 +4,10 @@
 // every public method is thread safe.
 #include "hantek/service/acquisition.hpp"
 #include "hantek/service/rpc_contracts.hpp"
+#include "hantek/calibration/usb_profile.hpp"
 
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,6 +26,10 @@ public:
 
     [[nodiscard]] api::ServiceStatus status();
     rpc::Result<api::ServiceStatus> configure(const api::AcquisitionConfig& config);
+    rpc::Result<api::ServiceStatus> set_usb_calibration(const std::string& path);
+    rpc::Result<api::ServiceStatus> prepare_usb_calibration();
+    rpc::Result<api::UsbCalibrationStatus> measure_usb_calibration(api::UsbCalibrationRequest request);
+    api::UsbCalibrationStatus usb_calibration_status(const std::string& cancel_output = {});
     rpc::Result<api::ServiceStatus> start(const api::StartRequest& request, std::string_view directory = {});
     api::ServiceStatus stop();
     api::ServiceStatus cancel();
@@ -55,6 +61,7 @@ public:
 
 private:
     void refresh();
+    void refresh_calibration();
     api::ServiceStatus status_locked(const Preview::GapStatus* gaps = nullptr) const;
     core::IDevice* generator_device(std::string& error);
     bool generator_may_be_active() const { return generator_.running || generator_.output_uncertain; }
@@ -68,6 +75,7 @@ private:
     double channel_rate_hz_;
     api::State state_{api::State::Idle};
     std::string file_, manifest_, last_error_;
+    std::optional<calibration::UsbProfile> usb_calibration_;
     bool sync_on_close_{false};
     bool single_mode_{false};
     bool cancel_pending_{false};
@@ -78,6 +86,9 @@ private:
     std::atomic_bool done_{false};
     std::string worker_error_;   // written by the worker, read after join
     std::jthread worker_;
+    api::UsbCalibrationStatus calibration_status_;
+    std::future<std::string> calibration_result_;
+    std::jthread calibration_worker_;
 
     api::GeneratorStatus generator_;
     std::vector<std::uint8_t> generator_pattern_;

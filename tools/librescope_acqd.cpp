@@ -20,6 +20,7 @@
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
 #include "hantek/service/acquisition_options.hpp"
+#include "hantek/service/usb_calibration.hpp"
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
@@ -365,6 +366,105 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving);
 std::string rpc_schema();
 }
 
+static int run_calibration(int argc, char** argv, bool amplitude, bool multipoint) {
+    using hantek::backends::UsbDevice;
+    using hantek::core::VoltageRange;
+    using namespace hantek::service;
+    if ((!amplitude && argc != 3 && argc != 4) || (amplitude && argc != 7)) {
+        std::cerr << "Uso: --calibrate-zero <novo-perfil.json> [perfil-existente.json]\n"
+                  << "     --calibrate-point <perfil.json> <novo-perfil.json> CH FAIXA VOLTS\n"
+                  << "     --calibrate-amplitude <perfil.json> <novo-perfil.json> CH FAIXA VOLTS\n";
+        return 1;
+    }
+    unsigned channel{};
+    VoltageRange range{};
+    double volts{};
+    std::optional<UsbDevice::Calibration> profile;
+    const auto output = argument_path(argv[amplitude ? 3 : 2]);
+    std::error_code error;
+    if (output.empty() || std::filesystem::exists(output, error) || error) {
+        std::cerr << "Escolha um arquivo de destino novo.\n";
+        return 1;
+    }
+    if (amplitude) {
+        const std::string_view name(argv[5]);
+        if (name == "400mV") range = VoltageRange::Range_400mV;
+        else if (name == "2.5V") range = VoltageRange::Range_2V5;
+        else if (name == "20V") range = VoltageRange::Range_20V;
+        if (!parse_number(argv[4], channel) || channel == 0 ||
+            channel > hantek::protocol::ANALOG_INPUT_CHANNELS || range == VoltageRange{} ||
+            !parse_number(argv[6], volts) || !std::isfinite(volts) || volts == 0 ||
+            std::abs(volts) >= hantek::core::range_span_volts(range) / 2) {
+            std::cerr << "Informe CH 1–8, faixa 400mV, 2.5V ou 20V e uma tensão DC dentro da faixa.\n";
+            return 1;
+        }
+        auto loaded = read_usb_calibration(argument_path(argv[2]));
+        if (!loaded) {
+            std::cerr << loaded.error() << '\n';
+            return 1;
+        }
+        profile = std::move(*loaded);
+    }
+    if (!amplitude && argc == 4) {
+        auto loaded = read_usb_calibration(argument_path(argv[3]));
+        if (!loaded) {
+            std::cerr << loaded.error() << '\n';
+            return 1;
+        }
+        profile = std::move(*loaded);
+    }
+    UsbDevice device;
+    if (const auto opened = device.open(); !opened) {
+        std::cerr << "USB: " << hantek::core::to_string(opened.error()) << '\n';
+        return 1;
+    }
+    std::stop_source operation;
+    std::jthread watch([&](std::stop_token done) {
+        while (!done.stop_requested() && g_running) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        if (!g_running) {
+            operation.request_stop();
+        }
+    });
+    if (amplitude) {
+        const auto measure = multipoint ? &UsbDevice::calibrate_point : &UsbDevice::calibrate_amplitude;
+        const auto measured = (device.*measure)(*profile, static_cast<uint8_t>(channel - 1), range,
+                                                volts, operation.get_token());
+        if (!measured) {
+            std::cerr << "Calibração de amplitude: " << hantek::core::to_string(measured.error()) << '\n';
+            return 1;
+        }
+    } else {
+        auto measured = device.calibrate_zero(operation.get_token());
+        if (!measured) {
+            std::cerr << "Calibração de zero: " << hantek::core::to_string(measured.error()) << '\n';
+            return 1;
+        }
+        if (profile && profile->device_id != measured->device_id) {
+            std::cerr << "O perfil pertence a outro aparelho.\n";
+            return 1;
+        }
+        if (profile) {
+            profile->zero = measured->zero;
+        } else {
+            profile = std::move(*measured);
+        }
+        const auto temperature = device.read_temperature();
+        profile->zero_temperature = temperature ? std::optional(*temperature) : std::nullopt;
+        profile->zero_timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    }
+    if (!g_running) {
+        return 1;
+    }
+    const auto saved = write_usb_calibration(output, *profile);
+    if (!saved) {
+        std::cerr << saved.error() << '\n';
+        return 1;
+    }
+    return 0;
+}
+
 [[maybe_unused]] static int run_command(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--rpc-schema") {
         // Machine-readable description of the binary RPC for external tools.
@@ -441,6 +541,12 @@ std::string rpc_schema();
 #ifdef SIGBREAK
     std::signal(SIGBREAK, signal_handler);
 #endif
+    if (argc > 1 && (std::string_view(argv[1]) == "--calibrate-zero" ||
+                     std::string_view(argv[1]) == "--calibrate-amplitude" ||
+                     std::string_view(argv[1]) == "--calibrate-point")) {
+        return run_calibration(argc, argv, std::string_view(argv[1]) != "--calibrate-zero",
+                               std::string_view(argv[1]) == "--calibrate-point");
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
         return hantek::service::serve(argc, argv, g_running);
     }

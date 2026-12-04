@@ -51,6 +51,7 @@ target_link_libraries(hantek_usb PUBLIC libusb Threads::Threads librescope_build
 
 # Local acquisition server library
 add_library(librescope_local_server STATIC
+    service/usb_calibration.cpp
     service/acquisition_options.cpp
     service/acquisition_run.cpp
     service/acquisition_session.cpp

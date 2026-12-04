@@ -2,6 +2,7 @@
 // Typed options of one acquisition run. The headless CLI parses them from its
 // arguments; the local service fills them from its confirmed configuration.
 #include "hantek/core/types.hpp"
+#include "hantek/calibration/usb_profile.hpp"
 #include "hantek/core/samples.hpp"
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -24,6 +25,7 @@ struct AcquisitionOptions {
 
     std::string device_type = "sim";             // "sim" or "usb"
     std::string output_path = "capture.lsrec";
+    std::optional<calibration::UsbProfile> usb_calibration;
     double duration_sec = DEFAULT_DURATION_S;    // 0 = until stopped
     uint64_t max_samples = 0;
     bool rate_specified = false;

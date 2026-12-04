@@ -266,8 +266,35 @@ inline constexpr int TEMPERATURE_ADC_WORD_BYTES = 2;
     return static_cast<uint16_t>(std::lround(level));
 }
 
-[[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelTransform& transform, float physical_level) {
+[[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelTransform& transform, float physical_level,
+                                                                 core::TriggerSlope slope = core::TriggerSlope::Rising) {
     const float y_uninv = transform.inverted ? -physical_level : physical_level;
+    if (transform.voltage_curve.complete()) {
+        const auto& curve = transform.voltage_curve;
+        const float volts = (y_uninv - transform.cal_offset) / transform.probe_attenuation;
+        const auto first = curve.points.front();
+        const auto last = curve.points[curve.size - 1];
+        if (!(volts >= first.volts && volts <= last.volts)) {
+            return std::nullopt;
+        }
+        const bool rising = (slope == core::TriggerSlope::Rising) != transform.inverted;
+        const int minimum = std::max(0, static_cast<int>(std::ceil(transform.cal_zero + first.counts)));
+        const int maximum = std::min(static_cast<int>(core::MAX_RAW_ADC_CODE),
+                                     static_cast<int>(std::floor(transform.cal_zero + last.counts)));
+        int lo = minimum;
+        int hi = maximum + 1;
+        while (lo < hi) {
+            const int mid = lo + (hi - lo) / 2;
+            const auto value = curve.evaluate(static_cast<float>(mid) - transform.cal_zero);
+            if (rising ? value < volts : value <= volts) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        const int code = rising ? lo : lo - 1;
+        return code >= minimum && code <= maximum ? std::optional(static_cast<uint16_t>(code)) : std::nullopt;
+    }
     const float denom = (transform.v_per_lsb * transform.cal_gain) * transform.probe_attenuation;
     if (!(denom > 0.0F) || !std::isfinite(denom)) {
         return std::nullopt;

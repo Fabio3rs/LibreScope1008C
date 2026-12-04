@@ -22,6 +22,10 @@ using namespace std::chrono_literals;
 namespace {
 constexpr auto KEEPALIVE_INTERVAL = 30ms;
 constexpr int GENERATOR_OUTPUT_TRACKS = protocol::DigitalPattern::TRACK_SLOTS;
+constexpr auto CALIBRATION_RATE = core::SampleRateCode::Rate_800kSa;
+constexpr std::array CALIBRATION_RANGES{core::VoltageRange::Range_400mV,
+    core::VoltageRange::Range_2V5, core::VoltageRange::Range_20V};
+constexpr int CALIBRATION_POINTS_PER_CHANNEL = 500;
 
 // A data callback may request a stop without joining its own thread.
 thread_local UsbDevice* delivering_device = nullptr;
@@ -165,6 +169,21 @@ UsbDevice::Result UsbDevice::open_session(bool apply_configuration) {
     auto result = acknowledge(protocol::encode_init());
     if (result) {
         result = acknowledge(protocol::encode_watchdog_ping());
+    }
+    if (result && (ground_unconfirmed_ || (usb && apply_configuration))) {
+        // A prior process could have lost the connection after entering GND.
+        // Confirm the external input path before making acquisition available.
+        ground_unconfirmed_ = true;
+        result = acknowledge(protocol::encode_exit_gnd());
+        if (result) {
+            ground_unconfirmed_ = false;
+        }
+    }
+    if (result && calibration_) {
+        const auto identity = calibration_identity(calibration_->device_id.starts_with("factory:"));
+        if (!identity || *identity != calibration_->device_id) {
+            result = std::unexpected(identity ? DeviceError::DeviceNotFound : identity.error());
+        }
     }
     if (result && apply_configuration) {
         result = sync_hardware_configuration();
@@ -421,7 +440,9 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     }
     if (mode == AcquisitionMode::Triggered) {
         const auto& ch = channels_config_[trigger_config_.channel];
-        const auto code = protocol::trigger_level_code(ch, trigger_config_.level_volts);
+        const auto code = calibration_
+            ? protocol::trigger_level_code(calibrated_transform(trigger_config_.channel), trigger_config_.level_volts, trigger_config_.slope)
+            : protocol::trigger_level_code(ch, trigger_config_.level_volts);
         if (!code) {
             return std::unexpected(DeviceError::InvalidParameter);
         }
@@ -1035,16 +1056,16 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     core::SampleBatch batch{};
     std::array<uint8_t, protocol::ANALOG_INPUT_CHANNELS> active_indices{};
     size_t active_count = 0;
-    std::array<core::ChannelConfig, protocol::ANALOG_INPUT_CHANNELS> config;
+    std::array<core::ChannelTransform, protocol::ANALOG_INPUT_CHANNELS> transforms;
     core::SampleRateCode rate;
     {
         std::scoped_lock io(io_mutex_);
-        config = channels_config_;
         rate = sample_rate_;
-    }
-    for (uint8_t ch = 0; ch < config.size(); ++ch) {
-        if (config[ch].enabled) {
-            active_indices[active_count++] = ch;
+        for (uint8_t ch = 0; ch < channels_config_.size(); ++ch) {
+            if (channels_config_[ch].enabled) {
+                active_indices[active_count++] = ch;
+                transforms[ch] = calibrated_transform(ch);
+            }
         }
     }
     const auto active = std::span<const uint8_t>(active_indices).first(active_count);
@@ -1091,7 +1112,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     batch.host_arrival_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         arrival.time_since_epoch()).count();
     for (uint8_t ch : active) {
-        batch.transforms[ch] = core::ChannelTransform::from_config(config[ch]);
+        batch.transforms[ch] = transforms[ch];
         if (samples_ == Samples::RawOnly) {
             continue;
         }
@@ -1117,6 +1138,326 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     return {};
 }
 
+core::ChannelTransform UsbDevice::channel_transform(uint8_t channel) const {
+    std::scoped_lock io(io_mutex_);
+    return calibrated_transform(channel);
+}
+
+core::ChannelTransform UsbDevice::calibrated_transform(uint8_t channel) const {
+    const auto& config = channels_config_.at(channel);
+    return calibration_ ? calibration_->transform(config, channel) : core::ChannelTransform::from_config(config);
+}
+
+UsbDevice::Result UsbDevice::set_calibration(const Calibration& profile) {
+    std::scoped_lock io(io_mutex_);
+    if (!is_connected()) {
+        return std::unexpected(DeviceError::InvalidState);
+    }
+    if (acquiring_) {
+        return std::unexpected(DeviceError::DeviceBusy);
+    }
+    for (size_t range = 0; range < profile.zero.size(); ++range) {
+        for (size_t channel = 0; channel < profile.zero[range].size(); ++channel) {
+            const float zero = profile.zero[range][channel];
+            const float gain = profile.gain[range][channel];
+            if (!(zero >= Calibration::minimum_zero && zero <= Calibration::maximum_zero &&
+                  gain >= Calibration::minimum_gain && gain <= Calibration::maximum_gain) ||
+                !profile.curves[range][channel].valid()) {
+                return std::unexpected(DeviceError::InvalidParameter);
+            }
+        }
+    }
+    const auto identity = calibration_identity(profile.device_id.starts_with("factory:"));
+    if (!identity || *identity != profile.device_id) {
+        return std::unexpected(identity ? DeviceError::DeviceNotFound : identity.error());
+    }
+    calibration_ = profile;
+    applied_trigger_level_.reset();
+    return {};
+}
+
+std::expected<UsbDevice::Calibration, DeviceError> UsbDevice::calibrate_zero(std::stop_token stop) {
+    Calibration profile;
+    const auto measured = measure_calibration(CALIBRATION_RANGES, true, profile.device_id, stop);
+    if (!measured) {
+        return std::unexpected(measured.error());
+    }
+    for (size_t range = 0; range < profile.zero.size(); ++range) {
+        for (size_t channel = 0; channel < profile.zero[range].size(); ++channel) {
+            const auto zero = std::trunc((*measured)[range].mean[channel]);
+            if (zero < Calibration::minimum_zero || zero > Calibration::maximum_zero) {
+                return std::unexpected(DeviceError::InvalidAdcData);
+            }
+            profile.zero[range][channel] = zero;
+        }
+        profile.gain[range].fill(1.0F);
+    }
+    return profile;
+}
+
+UsbDevice::Result UsbDevice::calibrate_point(Calibration& profile, uint8_t channel,
+        core::VoltageRange range, double reference_volts, std::stop_token stop) {
+    if (channel >= protocol::ANALOG_INPUT_CHANNELS || profile.device_id.empty() ||
+        std::ranges::find(CALIBRATION_RANGES, range) == CALIBRATION_RANGES.end() ||
+        !std::isfinite(reference_volts) || reference_volts == 0.0 ||
+        std::abs(reference_volts) >= core::range_span_volts(range) / 2) {
+        return std::unexpected(DeviceError::InvalidParameter);
+    }
+    const auto ranges = std::span(&range, 1);
+    const auto ground = measure_calibration(ranges, true, profile.device_id, stop);
+    if (!ground) {
+        return std::unexpected(ground.error());
+    }
+    const auto signal = measure_calibration(ranges, false, profile.device_id, stop);
+    if (!signal) {
+        return std::unexpected(signal.error());
+    }
+    const auto& window = signal->front();
+    const auto zero = std::trunc(ground->front().mean[channel]);
+    const auto counts = static_cast<float>(window.mean[channel] - zero);
+    constexpr float MIN_REFERENCE_DISTANCE_CODES = 32;
+    constexpr float MIN_SIGNAL_TO_SPREAD = 4;
+    if (!(zero >= Calibration::minimum_zero && zero <= Calibration::maximum_zero) ||
+        window.minimum[channel] == 0 || window.maximum[channel] >= core::MAX_RAW_ADC_CODE ||
+        std::abs(counts) < MIN_REFERENCE_DISTANCE_CODES ||
+        std::abs(counts) < MIN_SIGNAL_TO_SPREAD * (window.maximum[channel] - window.minimum[channel])) {
+        return std::unexpected(DeviceError::InvalidAdcData);
+    }
+    auto& saved = profile.curves[static_cast<uint8_t>(range) - 1U][channel];
+    auto candidate = saved;
+    if (candidate.size == 0) {
+        candidate.points[candidate.size++] = {};
+    }
+    const auto end = candidate.points.begin() + candidate.size;
+    auto point = std::lower_bound(candidate.points.begin(), end, static_cast<float>(reference_volts),
+        [](const core::VoltageCurve::Point& entry, float volts) { return entry.volts < volts; });
+    if (point == end || point->volts != static_cast<float>(reference_volts)) {
+        if (candidate.size == candidate.capacity) {
+            return std::unexpected(DeviceError::InvalidParameter);
+        }
+        std::move_backward(point, end, end + 1);
+        ++candidate.size;
+    }
+    *point = {counts, static_cast<float>(reference_volts)};
+    if (!candidate.valid()) {
+        return std::unexpected(DeviceError::InvalidAdcData);
+    }
+    saved = candidate;
+    return {};
+}
+
+UsbDevice::Result UsbDevice::calibrate_amplitude(Calibration& profile, uint8_t channel,
+        core::VoltageRange range, double reference_volts, std::stop_token stop) {
+    if (channel >= protocol::ANALOG_INPUT_CHANNELS || std::ranges::find(CALIBRATION_RANGES, range) == CALIBRATION_RANGES.end() ||
+        !std::isfinite(reference_volts) || reference_volts == 0 ||
+        std::abs(reference_volts) >= core::range_span_volts(range) / 2) {
+        return std::unexpected(DeviceError::InvalidParameter);
+    }
+    if (profile.device_id.empty()) {
+        return std::unexpected(DeviceError::InvalidParameter);
+    }
+    const auto measured = measure_calibration(std::span(&range, 1), false, profile.device_id, stop);
+    if (!measured) {
+        return std::unexpected(measured.error());
+    }
+    const auto range_index = static_cast<uint8_t>(range) - 1U;
+    const auto& window = measured->front();
+    const double delta = window.mean[channel] - profile.zero[range_index][channel];
+    constexpr double MIN_REFERENCE_DISTANCE_CODES = 32;
+    constexpr double MIN_SIGNAL_TO_SPREAD = 4;
+    if (window.minimum[channel] <= 0 || window.maximum[channel] >= core::MAX_RAW_ADC_CODE ||
+        std::abs(delta) < MIN_REFERENCE_DISTANCE_CODES ||
+        std::abs(delta) < MIN_SIGNAL_TO_SPREAD * (window.maximum[channel] - window.minimum[channel])) {
+        return std::unexpected(DeviceError::InvalidAdcData);
+    }
+    const auto gain = reference_volts / (delta * core::volts_per_lsb(range));
+    if (!(gain >= Calibration::minimum_gain && gain <= Calibration::maximum_gain)) {
+        return std::unexpected(DeviceError::InvalidAdcData);
+    }
+    profile.gain[range_index][channel] = static_cast<float>(gain);
+    return {};
+}
+
+std::expected<UsbDevice::CalibrationWindows, DeviceError> UsbDevice::measure_calibration(
+        std::span<const core::VoltageRange> ranges, bool grounded, std::string& identity, std::stop_token stop) {
+    if (delivering_device == this) {
+        return std::unexpected(DeviceError::DeviceBusy);
+    }
+    std::scoped_lock lifecycle(lifecycle_mutex_);
+    if (acquiring_ || generator_running_) {
+        return std::unexpected(DeviceError::DeviceBusy);
+    }
+    join_acquisition();
+    std::scoped_lock io(io_mutex_);
+    if (!is_connected() || !applied_) {
+        return std::unexpected(DeviceError::InvalidState);
+    }
+    if (stop.stop_requested()) {
+        return std::unexpected(DeviceError::OperationCancelled);
+    }
+    auto actual = calibration_identity(identity.starts_with("factory:"));
+    if (!actual || (!identity.empty() && identity != *actual)) {
+        return std::unexpected(actual ? DeviceError::DeviceNotFound : actual.error());
+    }
+    identity = std::move(*actual);
+
+    const auto previous = *applied_;
+    const auto previous_position = applied_position_;
+    const auto previous_trigger_info = applied_trigger_info_;
+    const auto count = protocol::encode_set_channel_count(protocol::ANALOG_INPUT_CHANNELS, CALIBRATION_RATE);
+    std::array<bool, protocol::ANALOG_INPUT_CHANNELS> all{};
+    all.fill(true);
+    const auto mask = protocol::encode_set_channel_open(all);
+    const auto rate = protocol::encode_set_sample_rate(CALIBRATION_RATE);
+    const auto trigger = protocol::encode_set_trigger_info(0, 0);
+    const auto position = protocol::triggered_position(CALIBRATION_RATE, protocol::ANALOG_INPUT_CHANNELS, 50);
+    applied_.reset();
+    applied_position_.reset();
+    applied_trigger_info_.reset();
+    applied_trigger_level_.reset();
+
+    const auto measure = [&]() -> std::expected<CalibrationWindows, DeviceError> {
+        if (grounded) {
+            ground_unconfirmed_ = true;
+            if (const auto result = acknowledge(protocol::encode_set_gnd()); !result) {
+                return std::unexpected(result.error());
+            }
+        }
+        for (const auto command : std::array<std::span<const uint8_t>, 5>{count, mask, rate, trigger, position}) {
+            if (const auto result = acknowledge(command); !result) {
+                return std::unexpected(result.error());
+            }
+        }
+        CalibrationWindows windows{};
+        for (size_t index = 0; index < ranges.size(); ++index) {
+            if (stop.stop_requested()) {
+                return std::unexpected(DeviceError::OperationCancelled);
+            }
+            std::array<core::VoltageRange, protocol::ANALOG_INPUT_CHANNELS> channel_ranges{};
+            channel_ranges.fill(ranges[index]);
+            if (const auto result = ping(); !result) {
+                return std::unexpected(result.error());
+            }
+            if (const auto result = acknowledge(protocol::encode_set_channel_volt(channel_ranges)); !result) {
+                return std::unexpected(result.error());
+            }
+            auto window = capture_calibration_window(stop);
+            if (!window) {
+                return std::unexpected(window.error());
+            }
+            windows[index] = *window;
+        }
+        return windows;
+    };
+
+    auto windows = measure();
+    if (grounded) {
+        const auto exit_gnd = protocol::encode_exit_gnd();
+        if (session_error_ != DeviceError::None) {
+            // A pending reply prevents validation of another exchange. Attempt to
+            // release GND, then keep the transport invalid until it is reopened.
+            (void)transport_->write_bulk(exit_gnd, DEFAULT_COMMAND_TIMEOUT_MS);
+            return std::unexpected(session_error_.load());
+        }
+        if (const auto result = acknowledge(exit_gnd); !result) {
+            return std::unexpected(result.error());
+        }
+        ground_unconfirmed_ = false;
+    }
+    for (const auto command : std::array<std::span<const uint8_t>, 4>{
+             previous.count, previous.mask, previous.rate, previous.ranges}) {
+        if (const auto result = acknowledge(command); !result) {
+            return std::unexpected(result.error());
+        }
+    }
+    if (previous_position) {
+        if (const auto result = apply_position(*previous_position); !result) {
+            return std::unexpected(result.error());
+        }
+    }
+    if (previous_trigger_info) {
+        if (const auto result = acknowledge(*previous_trigger_info); !result) {
+            return std::unexpected(result.error());
+        }
+        applied_trigger_info_ = previous_trigger_info;
+    }
+    applied_ = previous;
+    return windows;
+}
+
+std::expected<UsbDevice::CalibrationWindow, DeviceError> UsbDevice::capture_calibration_window(std::stop_token stop) {
+    if (const auto result = acknowledge(protocol::encode_start_capture(AcquisitionMode::Triggered)); !result) {
+        return std::unexpected(result.error());
+    }
+    std::this_thread::sleep_for(5ms);
+    if (const auto result = acknowledge(protocol::encode_trigger_enable()); !result) {
+        return std::unexpected(result.error());
+    }
+    std::this_thread::sleep_for(5ms);
+    if (const auto result = acknowledge(protocol::encode_force_trigger()); !result) {
+        return std::unexpected(result.error());
+    }
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    for (;;) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return std::unexpected(DeviceError::Timeout);
+        }
+        if (const auto result = keepalive_if_due(); !result) {
+            return std::unexpected(result.error());
+        }
+        std::array<uint8_t, protocol::USB_BULK_PACKET_BYTES> reply{};
+        auto size = exchange(protocol::encode_poll_capture(), reply, protocol::CAPTURE_POLL_REPLY_BYTES);
+        if (!size) {
+            return std::unexpected(size.error());
+        }
+        if (*size != protocol::CAPTURE_POLL_REPLY_BYTES ||
+            reply[0] != static_cast<uint8_t>(protocol::CommandOpcode::PollCapture)) {
+            return std::unexpected(DeviceError::CommunicationFailed);
+        }
+        if (protocol::decode_poll_capture_response(std::span(reply).first(*size))) {
+            break;
+        }
+        if (stop.stop_requested()) {
+            return std::unexpected(DeviceError::OperationCancelled);
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    // Consume both banks once ready, even when cancellation arrives mid-window.
+    std::vector<uint8_t> bytes;
+    for (uint8_t bank : {2, 3}) {
+        const auto received = append_bank(bank, bytes, {});
+        if (!received || !*received) {
+            return std::unexpected(received ? DeviceError::CommunicationFailed : received.error());
+        }
+    }
+    if (stop.stop_requested()) {
+        return std::unexpected(DeviceError::OperationCancelled);
+    }
+    constexpr size_t CHANNELS = protocol::ANALOG_INPUT_CHANNELS;
+    constexpr size_t BYTES_PER_WORD = sizeof(core::RawSample);
+    if (bytes.size() != CHANNELS * CALIBRATION_POINTS_PER_CHANNEL * BYTES_PER_WORD) {
+        return std::unexpected(DeviceError::InvalidAdcData);
+    }
+    CalibrationWindow window{};
+    window.minimum.fill(core::MAX_RAW_ADC_CODE);
+    for (size_t sample = 0; sample < CALIBRATION_POINTS_PER_CHANNEL; ++sample) {
+        for (size_t channel = 0; channel < CHANNELS; ++channel) {
+            const auto at = (sample * CHANNELS + channel) * BYTES_PER_WORD;
+            const auto code = static_cast<float>(bytes[at] | (bytes[at + 1] << 8));
+            if (code > core::MAX_RAW_ADC_CODE) {
+                return std::unexpected(DeviceError::InvalidAdcData);
+            }
+            window.mean[channel] += code;
+            window.minimum[channel] = std::min(window.minimum[channel], code);
+            window.maximum[channel] = std::max(window.maximum[channel], code);
+        }
+    }
+    for (auto& mean : window.mean) {
+        mean /= CALIBRATION_POINTS_PER_CHANNEL;
+    }
+    return window;
+}
+
 std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factory_calibration() {
     std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
@@ -1125,7 +1466,33 @@ std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factor
     if (acquiring_) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
+    return read_factory_calibration_locked();
+}
 
+std::expected<std::string, DeviceError> UsbDevice::calibration_identity(bool use_factory_tables) {
+    if (const auto* usb = dynamic_cast<const UsbTransport*>(transport_.get()); usb && !use_factory_tables) {
+        const auto serial = usb->serial_number();
+        if (!serial.empty()) {
+            return "serial:" + serial;
+        }
+    }
+    const auto tables = read_factory_calibration_locked();
+    if (!tables) {
+        return std::unexpected(tables.error());
+    }
+    std::string identity = "factory:";
+    constexpr std::string_view HEX = "0123456789abcdef";
+    for (const auto bank : {std::span<const uint8_t>(tables->offset_bytes),
+                            std::span<const uint8_t>(tables->amplitude_bytes)}) {
+        for (const auto byte : bank) {
+            identity += HEX[byte >> 4];
+            identity += HEX[byte & 0x0f];
+        }
+    }
+    return identity;
+}
+
+std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factory_calibration_locked() {
     FactoryCalibration calibration;
     const auto offsets = std::span(calibration.offset_bytes);
     const auto amplitude = std::span(calibration.amplitude_bytes);

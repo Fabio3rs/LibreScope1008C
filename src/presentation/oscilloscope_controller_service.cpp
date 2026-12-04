@@ -224,6 +224,59 @@ void OscilloscopeController::service_failed(const QString& error, bool history) 
     emit serviceChanged();
 }
 
+void OscilloscopeController::setUsbCalibrationProfile(const QString& path) {
+    if (!service_link_.ready()) {
+        return;
+    }
+    service_link_.client().call<api::SetUsbCalibration>(path.toStdString(), [this, path](auto result) {
+        if (!result) {
+            return service_failed(QString::fromStdString(result.error().message));
+        }
+        apply_remote_status(describe_status(*result));
+        service_status_ = path.isEmpty() ? tr("Perfil de calibração removido")
+                                         : tr("Perfil selecionado para a próxima aquisição USB");
+        emit serviceChanged();
+    });
+}
+
+void OscilloscopeController::measure_usb_calibration(const QString& input, const QString& output,
+        int channel, int range, double volts, UsbCalibrationReply done, bool check_temperature) {
+    if (!service_link_.ready()) {
+        done(false, false, tr("Conecte-se ao serviço de aquisição."));
+        return;
+    }
+    api::UsbCalibrationRequest request{input.toStdString(), output.toStdString(),
+        static_cast<uint8_t>(channel), static_cast<uint8_t>(range), volts, check_temperature};
+    service_link_.client().call<api::MeasureUsbCalibration>(request, [done = std::move(done)](auto result) {
+        if (result) {
+            done(result->busy, result->saved, QString::fromStdString(result->error));
+        } else {
+            done(false, false, QString::fromStdString(result.error().message));
+        }
+    });
+}
+
+void OscilloscopeController::get_usb_calibration(const QString& output, bool cancel, UsbCalibrationReply done) {
+    if (!service_link_.ready()) {
+        done(false, false, tr("Conexão com o serviço perdida."));
+        return;
+    }
+    auto reply = [output, done = std::move(done)](auto result) {
+        if (result && QString::fromStdString(result->output) != output) {
+            done(false, false, tr("A medição já foi encerrada pelo serviço."));
+        } else if (result) {
+            done(result->busy, result->saved, QString::fromStdString(result->error));
+        } else {
+            done(false, false, QString::fromStdString(result.error().message));
+        }
+    };
+    if (cancel) {
+        service_link_.client().call<api::CancelUsbCalibration>(output.toStdString(), std::move(reply));
+    } else {
+        service_link_.client().call<api::GetUsbCalibration>({}, std::move(reply));
+    }
+}
+
 void OscilloscopeController::configureService(const QString& device, int channels, int rate) {
     if (channels < 1 || channels > api::ANALOG_CHANNEL_SLOTS) {
         return;

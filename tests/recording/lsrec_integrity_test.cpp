@@ -786,7 +786,7 @@ void check_integrity_across_byte_boundaries(bool raw,
     const auto recovered = LsrecIntegrityTest_temp_dir() / "byte_boundary_recovered.lsrec";
     constexpr size_t points = 4;
     constexpr size_t block_count = 2;
-    const size_t header_bytes = sizeof(CaptureFileHeader) + (raw ? sizeof(CaptureTransformExtension) : 0) +
+    const size_t header_bytes = sizeof(CaptureFileHeader) + (raw ? CAPTURE_AFFINE_TRANSFORM_BYTES : 0) +
                                 (identity ? sizeof(CaptureSegmentExtension) : 0);
     const size_t block_bytes = sizeof(BlockHeader) + points * 4 * (raw ? sizeof(core::RawSample) : sizeof(float));
     const bool check_index = raw || identity.has_value();
@@ -934,7 +934,7 @@ void check_integrity_across_byte_boundaries(bool raw,
             const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*extension),
                                          offsetof(CaptureTransformExtension, crc32));
             extension->crc32 = Crc32::calculate(bytes);
-            std::memcpy(changed.data() + sizeof(CaptureFileHeader), &*extension, sizeof(*extension));
+            std::memcpy(changed.data() + sizeof(CaptureFileHeader), &*extension, CAPTURE_AFFINE_TRANSFORM_BYTES);
             check_candidate(changed, 0, false, false, "invalid transform with valid CRC " + std::to_string(i));
             const auto opened = writer.open(recovered, 100'000.0, 0x0F, format, 0, {}, CaptureCreation::Exclusive,
                                             {}, false, extension);
@@ -993,7 +993,7 @@ void check_recovery_with_intact_final_block_and_trailer(bool raw,
     EXPECT_TRUE(static_cast<bool>(final_block));
     index.close();
     auto damaged = read_entire_file(source);
-    const auto header_bytes = sizeof(CaptureFileHeader) + (extension ? sizeof(CaptureTransformExtension) : 0) +
+    const auto header_bytes = sizeof(CaptureFileHeader) + (extension ? CAPTURE_AFFINE_TRANSFORM_BYTES : 0) +
                               (identity ? sizeof(CaptureSegmentExtension) : 0);
     damaged[header_bytes + block_bytes + sizeof(BlockHeader)] ^= 1;
     write_entire_file(source, damaged);

@@ -9,6 +9,7 @@
 #include <array>
 #include <memory>
 #include "hantek/core/device.hpp"
+#include "hantek/calibration/usb_profile.hpp"
 #include "hantek/backends/usb_transport.hpp"
 #include "hantek/protocol/commands.hpp"
 #include "hantek/protocol/packets.hpp"
@@ -58,6 +59,14 @@ public:
         std::array<uint8_t, protocol::AMPLITUDE_CALIBRATION_BYTES> amplitude_bytes{};
     };
     std::expected<FactoryCalibration, core::DeviceError> read_factory_calibration();
+    using Calibration = calibration::UsbProfile;
+    std::expected<Calibration, core::DeviceError> calibrate_zero(std::stop_token stop);
+    std::expected<void, core::DeviceError> calibrate_point(Calibration& profile, uint8_t channel,
+        core::VoltageRange range, double reference_volts, std::stop_token stop);
+    std::expected<void, core::DeviceError> calibrate_amplitude(Calibration& profile, uint8_t channel,
+        core::VoltageRange range, double reference_volts, std::stop_token stop);
+    std::expected<void, core::DeviceError> set_calibration(const Calibration& profile);
+    [[nodiscard]] core::ChannelTransform channel_transform(uint8_t channel) const;
     std::expected<double, core::DeviceError> read_temperature();
     std::expected<protocol::ArmVersion, core::DeviceError> read_arm_version();
     std::expected<uint16_t, core::DeviceError> read_cal_temperature();
@@ -122,6 +131,18 @@ private:
     std::expected<void, core::DeviceError> sync_hardware_configuration();
     std::expected<bool, core::DeviceError> append_bank(
         uint8_t bank_id, std::vector<uint8_t>& bytes, std::stop_token stop_tok);
+    struct CalibrationWindow {
+        Calibration::RangeValues mean{};
+        Calibration::RangeValues minimum{};
+        Calibration::RangeValues maximum{};
+    };
+    using CalibrationWindows = std::array<CalibrationWindow, 3>;
+    std::expected<CalibrationWindows, core::DeviceError> measure_calibration(
+        std::span<const core::VoltageRange> ranges, bool grounded, std::string& identity, std::stop_token stop);
+    std::expected<CalibrationWindow, core::DeviceError> capture_calibration_window(std::stop_token stop);
+    [[nodiscard]] core::ChannelTransform calibrated_transform(uint8_t channel) const;
+    std::expected<FactoryCalibration, core::DeviceError> read_factory_calibration_locked();
+    std::expected<std::string, core::DeviceError> calibration_identity(bool use_factory_tables);
 
     // Callers hold io_mutex_ through each command/response group.
     std::expected<size_t, core::DeviceError> exchange(std::span<const uint8_t> command,
@@ -176,6 +197,8 @@ private:
         std::array<uint8_t, protocol::CHANNEL_SETTINGS_COMMAND_BYTES> ranges;
     };
     std::optional<HardwareConfiguration> applied_;
+    std::optional<Calibration> calibration_;
+    bool ground_unconfirmed_{false}; // Protected by io_mutex_. Survives a transport reopen.
     std::optional<uint16_t> applied_trigger_level_;
     std::optional<std::array<uint8_t, 3>> applied_trigger_info_;
     std::optional<std::array<uint8_t, protocol::HORIZONTAL_TRIGGER_COMMAND_BYTES>> applied_position_;

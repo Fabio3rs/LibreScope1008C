@@ -8,6 +8,7 @@
 #include "hantek/service/acquisition_options.hpp"
 #include "hantek/service/ipc_limits.hpp"
 #include "hantek/recording/recording_queue.hpp"
+#include "hantek/service/usb_calibration.hpp"
 
 #include <bit>
 #include <charconv>
@@ -30,7 +31,120 @@ AcquisitionSession::AcquisitionSession(std::filesystem::path recording_directory
 
 AcquisitionSession::~AcquisitionSession() { (void)shutdown(); }
 
+void AcquisitionSession::refresh_calibration() {
+    using namespace std::chrono_literals;
+    if (!calibration_result_.valid() || calibration_result_.wait_for(0s) != std::future_status::ready) {
+        return;
+    }
+    calibration_worker_.join();
+    calibration_status_.error = calibration_result_.get();
+    calibration_status_.busy = false;
+    calibration_status_.saved = calibration_status_.error.empty();
+}
+
+api::UsbCalibrationStatus AcquisitionSession::usb_calibration_status(const std::string& cancel_output) {
+    std::scoped_lock lock(mutex_);
+    refresh_calibration();
+    if (!cancel_output.empty() && calibration_status_.output == cancel_output && calibration_worker_.joinable()) {
+        calibration_worker_.request_stop();
+    }
+    return calibration_status_;
+}
+
+rpc::Result<api::UsbCalibrationStatus> AcquisitionSession::measure_usb_calibration(api::UsbCalibrationRequest request) {
+    std::scoped_lock lock(mutex_);
+    refresh();
+    if (worker_.joinable() || calibration_status_.busy || generator_may_be_active()) {
+        return reject("Pare a aquisição ou o gerador antes de calibrar.");
+    }
+    const auto output = argument_path(request.output);
+    const auto input = argument_path(request.input);
+    if (!output.is_absolute() || request.output.find(char{}) != std::string::npos ||
+        (!request.input.empty() && (!input.is_absolute() || request.input.find(char{}) != std::string::npos)) ||
+        (request.channel && request.input.empty())) {
+        return reject("Informe os caminhos dos perfis de calibração.");
+    }
+    std::error_code path_error;
+    if (std::filesystem::exists(output, path_error) || path_error) {
+        return reject("Escolha um arquivo de destino novo.");
+    }
+    release_generator_device();
+    const auto output_id = request.output;
+    std::packaged_task<std::string(std::stop_token)> task(
+        [request = std::move(request), input, output](std::stop_token stop) -> std::string {
+            try {
+                using Device = backends::UsbDevice;
+                std::optional<Device::Calibration> profile;
+                if (!input.empty()) {
+                    auto loaded = read_usb_calibration(input);
+                    if (!loaded) {
+                        return loaded.error();
+                    }
+                    profile = std::move(*loaded);
+                }
+                Device device;
+                const auto opened = request.check_temperature ? device.open_for_diagnostics() : device.open();
+                if (!opened) {
+                    return std::string(core::to_string(opened.error()));
+                }
+                if (request.check_temperature) {
+                    if (!profile || !profile->zero_temperature || !profile->zero_timestamp) {
+                        return "Perfil sem temperatura de referência do zero.";
+                    }
+                    if (const auto selected = device.set_calibration(*profile); !selected) {
+                        return std::string(core::to_string(selected.error()));
+                    }
+                    const auto temperature = device.read_temperature();
+                    if (!temperature) {
+                        return "Leitura de temperatura indisponível.";
+                    }
+                    const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+                    const auto delta = std::abs(*temperature - *profile->zero_temperature);
+                    if (delta >= 2.0 || (delta >= 1.0 && now - profile->zero_timestamp > 120)) {
+                        return "A temperatura mudou. Considere reajustar o zero.";
+                    }
+                    return "Temperatura próxima à referência do zero.";
+                }
+                if (request.channel) {
+                    const auto result = device.calibrate_point(*profile, static_cast<uint8_t>(request.channel - 1),
+                        static_cast<core::VoltageRange>(request.range), request.volts, stop);
+                    if (!result) {
+                        return std::string(core::to_string(result.error()));
+                    }
+                } else {
+                    auto zero = device.calibrate_zero(stop);
+                    if (!zero) {
+                        return std::string(core::to_string(zero.error()));
+                    }
+                    if (profile) {
+                        if (profile->device_id != zero->device_id) {
+                            return "O perfil pertence a outro aparelho.";
+                        }
+                        profile->zero = zero->zero;
+                    } else {
+                        profile = std::move(*zero);
+                    }
+                    const auto temperature = device.read_temperature();
+                    profile->zero_temperature = temperature ? std::optional(*temperature) : std::nullopt;
+                    profile->zero_timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+                }
+                if (stop.stop_requested()) {
+                    return "Calibração cancelada.";
+                }
+                const auto saved = write_usb_calibration(output, *profile);
+                return saved ? std::string{} : saved.error();
+            } catch (const std::exception& error) {
+                return error.what();
+            }
+        });
+    calibration_result_ = task.get_future();
+    calibration_worker_ = std::jthread([task = std::move(task)](std::stop_token stop) mutable { task(stop); });
+    calibration_status_ = {.busy = true, .saved = false, .error = {}, .output = output_id};
+    return calibration_status_;
+}
+
 void AcquisitionSession::refresh() {
+    refresh_calibration();
     if (done_.exchange(false)) {
         worker_.join();
         last_error_ = worker_error_;
@@ -129,6 +243,9 @@ api::ServiceStatus AcquisitionSession::status() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::AcquisitionConfig& c) {
     std::scoped_lock lock(mutex_);
     refresh();
+    if (calibration_status_.busy) {
+        return reject("calibration in progress");
+    }
     if (worker_.joinable()) {
         return reject("acquisition in progress");
     }
@@ -183,10 +300,19 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
         calibration::get_standard_probe(c.probes[static_cast<std::size_t>(source_channel - 1)]).scale_factor);
     const bool source_inverted = (c.invert_mask >> (source_channel - 1)) & 1U;
     const auto level = static_cast<float>(source_inverted ? -trigger.level_volts : trigger.level_volts);
+    const auto edge = static_cast<core::TriggerSlope>(trigger.edge);
+    core::ChannelTransform orientation{};
+    orientation.inverted = source_inverted;
+    const auto effective_edge = protocol::effective_trigger_slope(orientation, edge);
+    const auto trigger_code = usb_calibration_ && triggered_usb
+        ? protocol::trigger_level_code(
+            usb_calibration_->transform(trigger_input, static_cast<uint8_t>(source_channel - 1)), level,
+            effective_edge)
+        : protocol::trigger_level_code(trigger_input, level);
     if (triggered_usb &&
         (!std::isfinite(trigger.level_volts) ||
          std::abs(trigger.level_volts) > std::numeric_limits<float>::max() ||
-         !protocol::trigger_level_code(trigger_input, level))) {
+         !trigger_code)) {
         return reject(
             "trigger_level_volts must lie within the trigger input range");
     }
@@ -230,9 +356,51 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
     return status_locked();
 }
 
+rpc::Result<api::ServiceStatus> AcquisitionSession::set_usb_calibration(const std::string& path) {
+    std::optional<calibration::UsbProfile> selected;
+    if (!path.empty()) {
+        if (path.find('\0') != std::string::npos || !argument_path(path).is_absolute()) {
+            return reject("USB calibration requires an absolute profile path");
+        }
+        auto profile = read_usb_calibration(argument_path(path));
+        if (!profile) {
+            return reject(profile.error());
+        }
+        selected = std::move(*profile);
+    }
+    std::scoped_lock lock(mutex_);
+    refresh();
+    if (calibration_status_.busy) {
+        return reject("calibration in progress");
+    }
+    if (worker_.joinable()) {
+        return reject("acquisition in progress");
+    }
+    usb_calibration_ = std::move(selected);
+    return status_locked();
+}
+
+rpc::Result<api::ServiceStatus> AcquisitionSession::prepare_usb_calibration() {
+    std::scoped_lock lock(mutex_);
+    refresh();
+    if (worker_.joinable() || calibration_status_.busy) {
+        return reject("stop acquisition or calibration first");
+    }
+    if (config_.device == api::Device::Usb) {
+        if (generator_may_be_active()) {
+            return reject("confirm generator stop before calibrating");
+        }
+        release_generator_device();
+    }
+    return status_locked();
+}
+
 rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartRequest& request, std::string_view directory) {
     std::scoped_lock lock(mutex_);
     refresh();
+    if (calibration_status_.busy) {
+        return reject("calibration in progress");
+    }
     if (worker_.joinable()) {
         return reject("acquisition in progress");
     }
@@ -326,6 +494,9 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
     // configuration instead of command-line strings.
     AcquisitionOptions run;
     run.device_type = std::string(api::to_string(config_.device));
+    if (config_.device == api::Device::Usb) {
+        run.usb_calibration = usb_calibration_;
+    }
     run.storage = config_.storage == api::Storage::Raw ? recording::SampleStorageFormat::RawAdc12_Int16
                                                        : recording::SampleStorageFormat::Float32_Volts;
     run.acq_mode_str = std::string(api::mode_name(config_.mode));
@@ -443,8 +614,8 @@ api::ServiceStatus AcquisitionSession::cancel() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
     std::scoped_lock lock(mutex_);
     refresh();
-    if (worker_.joinable()) {
-        return reject("stop acquisition before reconnecting");
+    if (worker_.joinable() || calibration_status_.busy) {
+        return reject("stop acquisition or calibration before reconnecting");
     }
     if (generator_may_be_active()) {
         return reject("stop the generator before reconnecting");
@@ -509,6 +680,12 @@ AcquisitionSession::PreviewSource AcquisitionSession::preview_source() {
 
 std::string AcquisitionSession::shutdown() {
     std::scoped_lock lock(mutex_);
+    if (calibration_worker_.joinable()) {
+        calibration_worker_.request_stop();
+        calibration_worker_.join();
+        calibration_status_.busy = false;
+        calibration_result_ = {};
+    }
     if (worker_.joinable()) {
         worker_.request_stop();
         worker_.join();

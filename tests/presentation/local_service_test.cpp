@@ -224,7 +224,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         const auto supported = client.call_sync<api::Hello>(api::HelloRequest{});
         require(supported.has_value(), "handshake failed for the supported version");
         constexpr std::array expectedMethods{
-            api::Hello::id, api::GetStatus::id, api::Configure::id, api::Start::id,
+            api::Hello::id, api::GetStatus::id, api::Configure::id,
+            api::SetUsbCalibration::id, api::PrepareUsbCalibration::id, api::MeasureUsbCalibration::id,
+            api::GetUsbCalibration::id, api::CancelUsbCalibration::id, api::Start::id,
             api::StartInDirectory::id, api::Stop::id, api::Cancel::id, api::Reconnect::id,
             api::GetRecording::id, api::GetPreview::id, api::Subscribe::id, api::Unsubscribe::id,
             api::ConfigureHistory::id, api::GetHistory::id, api::GetHistoryBlock::id,

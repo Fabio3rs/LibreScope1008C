@@ -10,12 +10,54 @@
 #include <optional>
 #include <algorithm>
 #include <limits>
+#include <iterator>
 
 namespace hantek::core {
 
 using RawSample = uint16_t;      // Amostra crua do ADC de 12 bits (0..4095)
 using VoltageSample = float;     // Amostra convertida em Volts
 inline constexpr RawSample MAX_RAW_ADC_CODE = 4095;
+
+struct VoltageCurve {
+    struct Point {
+        float counts{};
+        float volts{};
+    };
+    static constexpr size_t capacity = 9;
+    std::array<Point, capacity> points{};
+    uint32_t size{};
+
+    [[nodiscard]] constexpr bool complete() const noexcept {
+        return size >= 3 && size <= capacity && points.front().counts < 0 &&
+               points[size - 1].counts > 0;
+    }
+
+    [[nodiscard]] bool valid() const noexcept {
+        if (size > capacity) {
+            return false;
+        }
+        bool has_zero = false;
+        for (size_t i = 0; i < size; ++i) {
+            const auto [counts, volts] = points[i];
+            if (!std::isfinite(counts) || !std::isfinite(volts) ||
+                std::abs(counts) > MAX_RAW_ADC_CODE ||
+                (counts == 0) != (volts == 0) || (counts < 0) != (volts < 0) ||
+                (i && (counts <= points[i - 1].counts || volts <= points[i - 1].volts))) {
+                return false;
+            }
+            has_zero |= counts == 0;
+        }
+        return size == 0 || has_zero;
+    }
+
+    [[nodiscard]] constexpr float evaluate(float counts) const noexcept {
+        const auto end = points.begin() + size - 1;
+        const auto right = std::lower_bound(points.begin() + 1, end, counts,
+            [](const Point& point, float value) { return point.counts < value; });
+        const auto& left = *std::prev(right);
+        return std::lerp(left.volts, right->volts, (counts - left.counts) / (right->counts - left.counts));
+    }
+};
 
 // Representação de transformação rastreável (G09): separa ganho/offset de calibração,
 // fator de ponta/transdutor e parâmetros de exibição na interface visual.
@@ -33,6 +75,7 @@ struct ChannelTransform {
     float display_offset_div{0.0F};    // Posição vertical da grade em divisões
     float display_v_per_div{1.0F};     // Escala visual da grade (V/div)
     float display_time_offset_s{0.0F}; // Posição horizontal / pan
+    VoltageCurve voltage_curve{};
 
     [[nodiscard]] static constexpr ChannelTransform from_config(const ChannelConfig& config) noexcept {
         ChannelTransform transform;
@@ -44,13 +87,24 @@ struct ChannelTransform {
 
     // Conversão física pura (ADC raw -> grandeza física):
     [[nodiscard]] constexpr float raw_to_physical(RawSample raw) const noexcept {
-        const float val = (static_cast<float>(raw) - cal_zero) * (v_per_lsb * cal_gain) * probe_attenuation + cal_offset;
+        const float counts = static_cast<float>(raw) - cal_zero;
+        const float volts = voltage_curve.complete() ? voltage_curve.evaluate(counts) : counts * (v_per_lsb * cal_gain);
+        const float val = volts * probe_attenuation + cal_offset;
         return inverted ? -val : val;
     }
 
     // Conversão inversa (física -> ADC raw esperado):
     [[nodiscard]] constexpr RawSample physical_to_raw(float physical_value) const noexcept {
         const float val = inverted ? -physical_value : physical_value;
+        if (voltage_curve.complete()) {
+            const float volts = (val - cal_offset) / probe_attenuation;
+            const auto end = voltage_curve.points.begin() + voltage_curve.size - 1;
+            const auto right = std::lower_bound(voltage_curve.points.begin() + 1, end, volts,
+                [](const VoltageCurve::Point& point, float value) { return point.volts < value; });
+            const auto& left = *std::prev(right);
+            const float counts = std::lerp(left.counts, right->counts, (volts - left.volts) / (right->volts - left.volts));
+            return static_cast<RawSample>(std::clamp(cal_zero + counts, 0.0F, static_cast<float>(MAX_RAW_ADC_CODE)));
+        }
         const float denom = (v_per_lsb * cal_gain) * probe_attenuation;
         if (denom == 0.0F) {
             return static_cast<RawSample>(cal_zero);

@@ -413,6 +413,25 @@ using rpc::Empty;
 using Hello = rpc::Method<"service.hello", HelloRequest, HelloReply>;
 using GetStatus = rpc::Method<"service.status", Empty, ServiceStatus>;
 using Configure = rpc::Method<"acquisition.configure", AcquisitionConfig, ServiceStatus>;
+using SetUsbCalibration = rpc::Method<"acquisition.usb_calibration", std::string, ServiceStatus>;
+struct UsbCalibrationRequest {
+    std::string input;
+    std::string output;
+    std::uint8_t channel{}; // 1..8, zero means autozero
+    std::uint8_t range{};
+    double volts{};
+    bool check_temperature{};
+};
+struct UsbCalibrationStatus {
+    bool busy{};
+    bool saved{};
+    std::string error;
+    std::string output;
+};
+using MeasureUsbCalibration = rpc::Method<"calibration.measure", UsbCalibrationRequest, UsbCalibrationStatus>;
+using GetUsbCalibration = rpc::Method<"calibration.status", Empty, UsbCalibrationStatus>;
+using CancelUsbCalibration = rpc::Method<"calibration.cancel", std::string, UsbCalibrationStatus>;
+using PrepareUsbCalibration = rpc::Method<"acquisition.prepare_usb_calibration", Empty, ServiceStatus>;
 using Start = rpc::Method<"acquisition.start", StartRequest, ServiceStatus>;
 using StartInDirectory = rpc::Method<"recording.start_in_directory", StartInDirectoryRequest, ServiceStatus>;
 using Stop = rpc::Method<"acquisition.stop", Empty, ServiceStatus>;
@@ -505,6 +524,8 @@ LIBRESCOPE_WIRE(GapReport, F(pending_sequence), F(recovering_usb), F(expected_se
                 F(host_recovery_ns), F(usb_cause));
 LIBRESCOPE_WIRE(GeneratorStatus, F(running), F(output_uncertain), F(configured), F(points), F(period_us), F(origin),
                 F(error));
+LIBRESCOPE_WIRE(UsbCalibrationRequest, F(input), F(output), F(channel), F(range), F(volts), F(check_temperature));
+LIBRESCOPE_WIRE(UsbCalibrationStatus, F(busy), F(saved), F(error), F(output));
 LIBRESCOPE_WIRE(ServiceStatus, F(state), F(config), F(configured_channel_rate_hz), F(file), F(manifest),
                 F(sync_on_close), F(recording), F(single), F(blocks), F(history), F(error), F(gaps), F(generator));
 LIBRESCOPE_WIRE(RecordingReport, F(status), F(peak_queue_blocks), F(rejected_blocks), F(abandoned_blocks),

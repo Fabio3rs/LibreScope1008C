@@ -13,6 +13,18 @@
 
 namespace hantek::recording {
 
+static uint32_t transform_fingerprint(const CaptureReader& reader) noexcept {
+    const auto& extension = reader.transform_extension();
+    if (!extension) {
+        return 0;
+    }
+    if (reader.header().version != CAPTURE_FORMAT_VERSION_6) {
+        return extension->crc32;
+    }
+    return Crc32::calculate({reinterpret_cast<const uint8_t*>(&extension->curves), sizeof(CaptureCurves)},
+                           ~extension->crc32);
+}
+
 namespace {
 
 core::DeviceError indexed_read_error(ReadError error) {
@@ -518,7 +530,14 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     if (expected_crc) {
         accumulate_crc(header);
         if (reader.transform_extension()) {
-            accumulate_crc(*reader.transform_extension());
+            const auto& transform = *reader.transform_extension();
+            file_crc = Crc32::calculate({reinterpret_cast<const uint8_t*>(&transform),
+                                         CAPTURE_AFFINE_TRANSFORM_BYTES}, ~file_crc);
+            if (header.version == CAPTURE_FORMAT_VERSION_6) {
+                const auto curves = std::span(reinterpret_cast<const uint8_t*>(&transform.curves), sizeof(CaptureCurves));
+                file_crc = Crc32::calculate(curves, ~file_crc);
+                accumulate_crc(Crc32::calculate(curves));
+            }
         }
         if (reader.segment_identity()) {
             accumulate_crc(encode_segment_identity(*reader.segment_identity()));
@@ -686,7 +705,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.path = path;
     seg.header = header;
     if (reader.transform_extension()) {
-        seg.transform_crc32 = reader.transform_extension()->crc32;
+        seg.transform_crc32 = transform_fingerprint(reader);
         for (size_t ch = 0; ch < seg.channel_units.size(); ++ch) {
             seg.channel_units[ch] = reader.raw_transform(ch).unit;
         }
@@ -980,8 +999,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
         }
         if (reader.header().header_crc32 != seg.header.header_crc32 ||
             reader.segment_identity() != seg.identity ||
-            (reader.transform_extension() ? reader.transform_extension()->crc32
-                                          : 0) != seg.transform_crc32) {
+            transform_fingerprint(reader) != seg.transform_crc32) {
             return std::unexpected(core::DeviceError::IoError);
         }
         cursor.segment = entry.segment_index;

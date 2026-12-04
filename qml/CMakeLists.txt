@@ -4,6 +4,7 @@ add_library(hantek_quick_frontend STATIC
     waveform_scenegraph_item.hpp
     generator_scenegraph_item.hpp
     capture_maintenance.hpp
+    usb_calibration_tool.hpp
     waveform_scenegraph_item.cpp
     generator_scenegraph_item.cpp
     qml.qrc
@@ -23,5 +24,5 @@ if(TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
 endif()
 
 add_executable(hantek_quick main.cpp)
-add_dependencies(hantek_quick librescope_recovery)
+add_dependencies(hantek_quick librescope_recovery librescope_acqd)
 target_link_libraries(hantek_quick PRIVATE hantek_quick_frontend)

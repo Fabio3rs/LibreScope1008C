@@ -2,6 +2,7 @@
     <qresource prefix="/qml">
         <file>MainWindow.qml</file>
         <file>CaptureMaintenanceDialog.qml</file>
+        <file>UsbCalibrationDialog.qml</file>
         <file>MainToolBar.qml</file>
         <file>WaveformView.qml</file>
         <file>CaptureStatusBar.qml</file>

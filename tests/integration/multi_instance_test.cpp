@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "hantek/service/rpc_contracts.hpp"
+#include "hantek/service/usb_calibration.hpp"
 #include "support/process_runner.hpp"
 #include "support/rpc_client.hpp"
 #include "support/test_sandbox.hpp"
@@ -12,6 +13,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace {
 
@@ -87,6 +91,58 @@ api::ServiceStatus wait_status(hantek::test::RpcClient& client,
         }
         std::this_thread::sleep_for(STATUS_POLL_INTERVAL);
     }
+}
+
+TEST(MultiInstanceTest, UsbCalibrationKeepsTheSelectedSnapshotAndRejectsNonRegularFiles) {
+    constexpr float SELECTED_ZERO_COUNTS = 1977.0F;
+    constexpr float REPLACEMENT_ZERO_COUNTS = 2110.0F;
+    constexpr double PROFILE_SENSITIVE_TRIGGER_LEVEL_V = 21.0;
+    hantek::test::TestSandbox box("cal");
+    auto daemon = ManagedDaemon::launch(box, box.endpoint("c"));
+    ASSERT_TRUE(daemon) << daemon.error();
+    auto client = daemon->connect();
+    ASSERT_TRUE(client) << client.error() << "\n" << daemon->read_log();
+    EXPECT_TRUE(client->call<api::PrepareUsbCalibration>());
+
+    const auto path = box.recordings() / "profile.json";
+    hantek::calibration::UsbProfile profile;
+    profile.device_id = "serial:test";
+    for (auto& range : profile.zero) range.fill(SELECTED_ZERO_COUNTS);
+    for (auto& range : profile.gain) range.fill(1.0F);
+    profile.curves[0][0].size = 3;
+    profile.curves[0][0].points[0] = {-400, -0.1F};
+    profile.curves[0][0].points[2] = {400, 0.15F};
+    ASSERT_TRUE(hantek::service::write_usb_calibration(path, profile));
+    const auto decoded = hantek::service::read_usb_calibration(path);
+    ASSERT_TRUE(decoded);
+    EXPECT_FLOAT_EQ(decoded->curves[0][0].evaluate(200), 0.075F);
+    api::UsbCalibrationRequest invalid_output;
+    invalid_output.output = path.string();
+    EXPECT_FALSE(client->call<api::MeasureUsbCalibration>(invalid_output));
+    const auto status = client->call<api::GetUsbCalibration>();
+    ASSERT_TRUE(status);
+    EXPECT_FALSE(status->busy);
+    ASSERT_TRUE(client->call<api::SetUsbCalibration>(path.string()));
+    ASSERT_TRUE(std::filesystem::remove(path));
+    for (auto& range : profile.zero) range.fill(REPLACEMENT_ZERO_COUNTS);
+    ASSERT_TRUE(hantek::service::write_usb_calibration(path, profile));
+
+#ifndef _WIN32
+    const auto fifo = box.recordings() / "not-a-profile";
+    ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
+    EXPECT_FALSE(client->call<api::SetUsbCalibration>(fifo.string()));
+    EXPECT_TRUE(client->call<api::GetStatus>());
+#endif
+
+    api::AcquisitionConfig config;
+    config.device = api::Device::Usb;
+    config.channel_mask = 1;
+    config.trigger = api::TriggerSettings{};
+    config.trigger->level_volts = PROFILE_SENSITIVE_TRIGGER_LEVEL_V;
+    EXPECT_TRUE(client->call<api::Configure>(config));
+    ASSERT_TRUE(client->call<api::SetUsbCalibration>(path.string()));
+    EXPECT_FALSE(client->call<api::Configure>(config));
+    EXPECT_EQ(daemon->stop(), 0);
 }
 
 TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {

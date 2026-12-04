@@ -182,6 +182,25 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
                   << to_string(open_res.error()) << "\n";
         return nullptr;
     }
+    if (o.usb_calibration) {
+        auto& usb = static_cast<backends::UsbDevice&>(*device);
+        if (const auto installed = usb.set_calibration(*o.usb_calibration); !installed) {
+            errors << "Perfil USB: " << to_string(installed.error()) << '\n';
+            return nullptr;
+        }
+        if (transforms) {
+            for (int ch = 0; ch < AcquisitionOptions::CHANNEL_SLOTS; ++ch) {
+                if (o.channel_settings[ch].enabled) {
+                    const auto effective = usb.channel_transform(static_cast<uint8_t>(ch));
+                    transforms->channels[ch].cal_zero = effective.cal_zero;
+                    transforms->channels[ch].cal_gain = effective.cal_gain;
+                    if (effective.voltage_curve.complete()) {
+                        transforms->curves[ch] = effective.voltage_curve;
+                    }
+                }
+            }
+        }
+    }
 
     auto* sim_dev = dynamic_cast<hantek::backends::SimulatedDevice*>(device.get());
     if (sim_dev && o.sim_ch1_hz) {

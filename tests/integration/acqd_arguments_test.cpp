@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "hantek/recording/capture_format.hpp"
+#include "hantek/service/usb_calibration.hpp"
 #include "support/process_runner.hpp"
 #include "support/temp_directory.hpp"
 #include "vendor/json11/json11.hpp"
@@ -190,6 +191,26 @@ TEST(AcqdArgumentsTest, SingleShotFlushIntervalAndInvert) {
         EXPECT_FLOAT_EQ(waveforms[1][i], -waveforms[0][i]);
     }
     EXPECT_TRUE(any_nonzero);
+}
+
+TEST(AcqdArgumentsTest, CalibratedTriggerUsesEffectiveRangeBeforeOpeningRecording) {
+    constexpr float PROFILE_ZERO_COUNTS = 1977.0F;
+    test::TempDirectory tmp("acqd_calibrated_trigger");
+    const auto& dir = tmp.path();
+    const auto profile_file = dir / "zero.json";
+    hantek::calibration::UsbProfile profile;
+    profile.device_id = "serial:test";
+    for (auto& range : profile.zero) range.fill(PROFILE_ZERO_COUNTS);
+    for (auto& range : profile.gain) range.fill(1.0F);
+    ASSERT_TRUE(hantek::service::write_usb_calibration(profile_file, profile));
+    const auto rejected = run_acqd(dir, {"--device", "usb", "--usb-calibration", "zero.json",
+        "--channel-mask", "1", "--trigger-level", "-20", "--output", "rejected.lsrec"});
+    EXPECT_FALSE(rejected.ok());
+    EXPECT_NE(rejected.stderr_bytes.find("--trigger-level fora da faixa"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(dir / "rejected.lsrec"));
+    const auto valid = run_acqd(dir, {"--describe-rate", "--device", "usb", "--usb-calibration", "zero.json",
+        "--channel-mask", "1", "--trigger-level", "21"});
+    EXPECT_TRUE(valid.ok()) << valid.stderr_bytes;
 }
 
 TEST(AcqdArgumentsTest, DescribeRateAndInvalidArguments) {

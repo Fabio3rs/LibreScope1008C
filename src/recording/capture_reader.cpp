@@ -7,7 +7,9 @@ namespace hantek::recording {
 core::ChannelTransform CaptureReader::raw_transform(size_t channel) const noexcept {
     if (transform_extension_ &&
         channel < transform_extension_->channels.size()) {
-        return transform_extension_->channels[channel].to_transform();
+        auto transform = transform_extension_->channels[channel].to_transform();
+        transform.voltage_curve = transform_extension_->curves[channel];
+        return transform;
     }
     core::ChannelTransform transform;
     if (channel < header_.channel_ranges.size() && has_extended_capture_header(header_.version) &&
@@ -119,7 +121,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     // 1. Valida Magic
     if (header_.magic != CAPTURE_FILE_MAGIC && header_.magic != CAPTURE_FILE_MAGIC_V2 &&
         header_.magic != CAPTURE_FILE_MAGIC_V3 && header_.magic != CAPTURE_FILE_MAGIC_V4 &&
-        header_.magic != CAPTURE_FILE_MAGIC_V5) {
+        header_.magic != CAPTURE_FILE_MAGIC_V5 && header_.magic != CAPTURE_FILE_MAGIC_V6) {
         close();
         return std::unexpected(ReadError::InvalidMagic);
     }
@@ -132,9 +134,14 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     uint32_t expected_crc = Crc32::calculate(header_span);
     const bool v4 = header_.version == CAPTURE_FORMAT_VERSION_4 && header_.magic == CAPTURE_FILE_MAGIC_V4;
     const bool v5 = header_.version == CAPTURE_FORMAT_VERSION_5 && header_.magic == CAPTURE_FILE_MAGIC_V5;
-    const size_t base_size = sizeof(header_) + (v5 ? sizeof(CaptureSegmentExtension) : 0);
-    const bool has_transforms = v4 || (v5 && header_.header_size == base_size + sizeof(CaptureTransformExtension));
-    const bool supported_version = v4 || v5 || (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
+    const bool v6 = header_.version == CAPTURE_FORMAT_VERSION_6 && header_.magic == CAPTURE_FILE_MAGIC_V6;
+    constexpr size_t curve_bytes = sizeof(CaptureCurves) + sizeof(uint32_t);
+    const bool has_identity = v5 || (v6 && header_.header_size == sizeof(header_) +
+        CAPTURE_AFFINE_TRANSFORM_BYTES + curve_bytes + sizeof(CaptureSegmentExtension));
+    const size_t base_size = sizeof(header_) + (has_identity ? sizeof(CaptureSegmentExtension) : 0) +
+        (v6 ? curve_bytes : 0);
+    const bool has_transforms = v4 || v6 || (v5 && header_.header_size == base_size + CAPTURE_AFFINE_TRANSFORM_BYTES);
+    const bool supported_version = v4 || v5 || v6 || (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
                                    (header_.version == CAPTURE_FORMAT_VERSION_2 && header_.magic == CAPTURE_FILE_MAGIC_V2) ||
                                    (header_.version == CAPTURE_FORMAT_VERSION_3 && header_.magic == CAPTURE_FILE_MAGIC_V3);
     const bool invalid_channel_rate = has_extended_capture_header(header_.version) &&
@@ -143,7 +150,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     const bool invalid_ranges = has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES) && !valid_channel_ranges(header_.active_channels_mask, header_.channel_ranges);
     if (invalid_ranges || invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
-        header_.header_size != base_size + (has_transforms ? sizeof(CaptureTransformExtension) : 0) || header_.active_channels_mask == 0 ||
+        header_.header_size != base_size + (has_transforms ? CAPTURE_AFFINE_TRANSFORM_BYTES : 0) || header_.active_channels_mask == 0 ||
         header_.channel_count != std::popcount(header_.active_channels_mask) ||
         !std::isfinite(header_.sample_rate_hz) || header_.sample_rate_hz <= 0 ||
         header_.sample_format > static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16)) {
@@ -153,16 +160,27 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
 
     if (has_transforms) {
         CaptureTransformExtension extension;
-        file_.read(reinterpret_cast<char*>(&extension), sizeof(extension));
+        file_.read(reinterpret_cast<char*>(&extension), CAPTURE_AFFINE_TRANSFORM_BYTES);
         const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&extension), offsetof(CaptureTransformExtension, crc32));
         if (!file_ || header_.sample_format != static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16) ||
             Crc32::calculate(bytes) != extension.crc32 || !std::ranges::all_of(extension.channels, valid_capture_transform)) {
             close();
             return std::unexpected(ReadError::CorruptedHeader);
         }
+        if (v6) {
+            uint32_t curve_crc{};
+            file_.read(reinterpret_cast<char*>(&extension.curves), sizeof(CaptureCurves));
+            file_.read(reinterpret_cast<char*>(&curve_crc), sizeof(curve_crc));
+            const auto curve_data = std::span(reinterpret_cast<const uint8_t*>(&extension.curves), sizeof(CaptureCurves));
+            if (!file_ || Crc32::calculate(curve_data) != curve_crc ||
+                !std::ranges::all_of(extension.curves, valid_capture_curve)) {
+                close();
+                return std::unexpected(ReadError::CorruptedHeader);
+            }
+        }
         transform_extension_ = extension;
     }
-    if (v5) {
+    if (has_identity) {
         CaptureSegmentExtension extension{};
         file_.read(reinterpret_cast<char*>(extension.data()), extension.size());
         if (!file_ || !(segment_identity_ = decode_segment_identity(extension))) {
@@ -643,6 +661,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     if (header_.version == CAPTURE_FORMAT_VERSION) {
         report.demonstrated_guarantees = "Versao 1 (legada): CRC32 por bloco e cabecalho; sem trailer de conclusao";
+    } else if (header_.version == CAPTURE_FORMAT_VERSION_6) {
+        report.demonstrated_guarantees = "Versao 6: CRC32 do cabecalho, curvas e blocos, com trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_5) {
         report.demonstrated_guarantees = "Versao 5: CRC32 do cabecalho, identidade de sessao, blocos e suporte a trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_4) {

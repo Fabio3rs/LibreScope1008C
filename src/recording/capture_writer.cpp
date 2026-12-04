@@ -88,7 +88,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     if (channel_mask == 0 || (ranges && !valid_channel_ranges(channel_mask, *ranges)) ||
         (identity && !valid_segment_identity(*identity)) ||
         (transforms && (format != SampleStorageFormat::RawAdc12_Int16 ||
-                        !std::ranges::all_of(transforms->channels, valid_capture_transform))) ||
+                        (!std::ranges::all_of(transforms->channels, valid_capture_transform) ||
+                         !std::ranges::all_of(transforms->curves, valid_capture_curve)))) ||
         !std::isfinite(channel_rate_hz) || channel_rate_hz < 0 ||
         !std::isfinite(sample_rate) || sample_rate <= 0 ||
         (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
@@ -129,6 +130,13 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         header_.magic = CAPTURE_FILE_MAGIC_V5;
         header_.version = CAPTURE_FORMAT_VERSION_5;
     }
+    const bool has_curves = transforms && std::ranges::any_of(transforms->curves, &core::VoltageCurve::complete);
+    uint32_t curve_crc{};
+    if (has_curves) {
+        header_.magic = CAPTURE_FILE_MAGIC_V6;
+        header_.version = CAPTURE_FORMAT_VERSION_6;
+        curve_crc = Crc32::calculate(std::span(reinterpret_cast<const uint8_t*>(&transforms->curves), sizeof(CaptureCurves)));
+    }
     if (channel_rate_hz > 0) {
         header_.reserved_flags = HAS_CHANNEL_RATE;
         header_.channel_rate_hz = channel_rate_hz;
@@ -138,11 +146,14 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         header_.first_sequence = *first_sequence;
     }
     header_.header_size = sizeof(CaptureFileHeader);
+    if (has_curves) {
+        header_.header_size += sizeof(CaptureCurves) + sizeof(curve_crc);
+    }
     if (identity) {
         header_.header_size += sizeof(CaptureSegmentExtension);
     }
     if (transforms) {
-        header_.header_size += sizeof(CaptureTransformExtension);
+        header_.header_size += CAPTURE_AFFINE_TRANSFORM_BYTES;
         const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*transforms), offsetof(CaptureTransformExtension, crc32));
         transforms->crc32 = Crc32::calculate(bytes);
     }
@@ -175,7 +186,9 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     file_crc32_ = 0;
     file_bytes_ = 0;
     if (!write_bytes(&header_, sizeof(header_)) ||
-        (transforms && !write_bytes(&*transforms, sizeof(*transforms))) ||
+        (transforms && !write_bytes(&*transforms, CAPTURE_AFFINE_TRANSFORM_BYTES)) ||
+        (has_curves && (!write_bytes(&transforms->curves, sizeof(CaptureCurves)) ||
+                        !write_bytes(&curve_crc, sizeof(curve_crc)))) ||
         (identity && !write_bytes(encode_segment_identity(*identity).data(), sizeof(CaptureSegmentExtension))) ||
         std::fflush(file_) != 0 || std::ferror(file_)) {
         std::fclose(std::exchange(file_, nullptr));

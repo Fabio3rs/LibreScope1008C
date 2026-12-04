@@ -4,6 +4,7 @@
 #include "hantek/core/device.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/service/acquisition.hpp"
+#include "hantek/service/usb_calibration.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -65,6 +66,9 @@ void print_help(const char* prog) {
               << "  --inspect-scope-csv <arquivo> Audita amostras e metadados de CSV nativo Scope.exe (JSON)\n"
               << "  --convert-scope-csv <entrada> <saida> Cria um CSV compativel com o Scope.exe 1.0.30\n"
               << "  --inspect-usb [--calibration] Le diagnosticos USB e, opcionalmente, tabelas brutas (JSON)\n"
+              << "  --calibrate-zero <perfil.json> Mede zero USB nas tres faixas e salva um novo perfil\n"
+              << "  --calibrate-amplitude <perfil> <novo-perfil> CH FAIXA VOLTS Mede ganho com uma referencia DC\n"
+              << "  --usb-calibration <perfil.json> Aplica um perfil a uma aquisicao USB\n"
               << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
@@ -119,6 +123,19 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
+        if (arg == "--usb-calibration") {
+            if (i + 1 == argc || !*argv[i + 1] || std::string_view(argv[i + 1]).starts_with("--")) {
+                errors << "--usb-calibration requer um perfil JSON\n";
+                return 1;
+            }
+            auto profile = read_usb_calibration(argument_path(argv[++i]));
+            if (!profile) {
+                errors << profile.error() << '\n';
+                return 1;
+            }
+            o.usb_calibration = std::move(*profile);
+            continue;
+        }
         if (arg == "--describe-rate") {
             describe_rate = true;
             continue;
@@ -331,6 +348,10 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         errors << "--usb-timing requer dispositivo USB.\n";
         return std::nullopt;
     }
+    if (o.usb_calibration && o.device_type != "usb") {
+        errors << "--usb-calibration requer --device usb\n";
+        return std::nullopt;
+    }
 
     if (o.count_specified && o.channel_mask) {
         errors << "Escolha --channels ou --channel-mask\n";
@@ -368,7 +389,14 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         (o.inverted_channels_mask & (1U << plan.trigger_source)) != 0;
     if (o.trigger_level) {
         const float check_level = plan.trigger_inverted ? -(*o.trigger_level) : *o.trigger_level;
-        if (!hantek::protocol::trigger_level_code(o.channel_settings[plan.trigger_source], check_level)) {
+        const auto& config = o.channel_settings[plan.trigger_source];
+        core::ChannelTransform orientation{};
+        orientation.inverted = plan.trigger_inverted;
+        const auto edge = protocol::effective_trigger_slope(orientation, o.trigger_edge.value_or(core::TriggerSlope::Rising));
+        const auto code = o.usb_calibration
+            ? protocol::trigger_level_code(o.usb_calibration->transform(config, plan.trigger_source), check_level, edge)
+            : protocol::trigger_level_code(config, check_level);
+        if (!code) {
             errors << "--trigger-level fora da faixa do canal de disparo\n";
             return std::nullopt;
         }
