@@ -1196,6 +1196,47 @@ TEST_F(IndexedCaptureReplayTest, CacheBudgetIncludesPartialScan) {
     test_cache_budget_includes_partial_scan();
 }
 
+TEST_F(IndexedCaptureReplayTest, LargeSelectiveRawWindowCachesOnReuse) {
+    const auto path = IndexedCaptureReplayTest_temp_dir() / "selective_raw_window.lsrec";
+    constexpr size_t points = 20'000;
+    constexpr size_t window_points = 64;
+    constexpr size_t first_sample = 123;
+    constexpr uint8_t recorded_channels = 0x81;
+    constexpr uint8_t selected_channel = 0x01;
+    constexpr double rate = 50'000;
+    CaptureTransformExtension extension;
+    extension.curves[0].size = 3;
+    extension.curves[0].points[0] = {-400.0F, -0.3F};
+    extension.curves[0].points[2] = {200.0F, 0.5F};
+    CaptureWriter writer;
+    ASSERT_TRUE(writer.open(path, rate, recorded_channels, SampleStorageFormat::RawAdc12_Int16,
+                            0, 0, CaptureCreation::Exclusive, std::nullopt, false, extension));
+    core::SampleBatch batch;
+    batch.raw_channels[0].assign(points, 2148);
+    batch.raw_channels[7].assign(points, 1848);
+    ASSERT_TRUE(writer.write_batch(batch));
+    ASSERT_TRUE(writer.close());
+
+    IndexedCaptureReader reader;
+    ASSERT_TRUE(reader.open_file(path));
+    const auto read = [&] { return reader.read_window(first_sample, window_points, 0, nullptr, selected_channel); };
+    const auto first = read();
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->channels[0], std::vector<float>(window_points, 0.25F));
+    EXPECT_TRUE(first->channels[7].empty());
+    EXPECT_EQ(reader.cache_memory_bytes(), 0U);
+
+    const auto second = read();
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->channels, first->channels);
+    EXPECT_GT(reader.cache_memory_bytes(), 0U);
+    const auto third = read();
+    ASSERT_TRUE(third);
+    EXPECT_EQ(third->channels, first->channels);
+    EXPECT_EQ(reader.cache_misses(), 2U);
+    EXPECT_EQ(reader.cache_hits(), 1U);
+}
+
 TEST_F(IndexedCaptureReplayTest, SessionEnvelopeOverviewZeroLoad) {
     test_session_envelope_overview_zero_load();
 }

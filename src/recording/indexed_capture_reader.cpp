@@ -88,6 +88,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
     lru_map_ = std::move(other.lru_map_);
+    previous_window_ = std::exchange(other.previous_window_, std::nullopt);
     cache_limit_bytes_ = other.cache_limit_bytes_;
     current_cache_bytes_ = other.current_cache_bytes_;
     cache_hits_ = other.cache_hits_;
@@ -116,6 +117,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
     lru_map_ = std::move(other.lru_map_);
+    previous_window_ = std::exchange(other.previous_window_, std::nullopt);
     cache_limit_bytes_ = other.cache_limit_bytes_;
     current_cache_bytes_ = other.current_cache_bytes_;
     cache_hits_ = other.cache_hits_;
@@ -140,6 +142,7 @@ void IndexedCaptureReader::close() {
     timestamp_order_.clear();
     lru_list_.clear();
     lru_map_.clear();
+    previous_window_.reset();
     current_cache_bytes_ = 0;
     cache_hits_ = 0;
     cache_misses_ = 0;
@@ -1093,6 +1096,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block(size_t block_index) {
     std::scoped_lock lock(mutex_);
+    previous_window_.reset();
     if (block_index >= entries_.size()) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
@@ -1163,6 +1167,8 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
     size_t curr_block = *start_block_opt;
     const uint64_t end_sample = start_sample + count;
+    const auto previous = std::exchange(previous_window_, std::nullopt);
+    const bool sequential = previous && previous->end_sample == start_sample;
 
     core::SampleBatch result;
     result.source = core::SignalSource::RecordingReplay;
@@ -1189,23 +1195,33 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                                       segment.channel_count * sizeof(core::VoltageSample);
         const bool sparse_channels =
             (channel_mask & segment.active_channels_mask) != segment.active_channels_mask;
+        const bool partial_block = slice_begin != 0 || slice_end != entry.points_per_channel;
         const bool large_partial_block = entry.points_per_channel >= minimum_streamed_points &&
-            (slice_begin != 0 || slice_end != entry.points_per_channel);
+            partial_block;
         const bool raw_block = has_extended_capture_header(segment.version) &&
             segment.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
-        const bool read_slice = physical_bytes > cache_limit_bytes_ &&
+        const bool exceeds_cache = physical_bytes > cache_limit_bytes_ &&
             (raw_block || sparse_channels || large_partial_block);
 
         // Leitura do bloco via cache interno
         auto it = lru_map_.find(curr_block);
         std::optional<core::SampleBatch> uncached;
         const core::SampleBatch* block;
+        bool read_slice = false;
         if (it != lru_map_.end()) {
             ++cache_hits_;
             lru_list_.splice(lru_list_.begin(), lru_list_, it->second);
             block = &it->second->batch;
         } else {
             ++cache_misses_;
+            // Avoid converting and retaining a large Raw16 block for a small
+            // selection on a random seek. Retain full blocks during local or
+            // sequential access, when subsequent windows can reuse them.
+            const size_t raw_bytes = physical_bytes / sizeof(core::VoltageSample) * sizeof(core::RawSample);
+            const bool selective = raw_block && sparse_channels && partial_block &&
+                raw_bytes > CaptureReader::verification_chunk_bytes;
+            const bool same_block = previous && previous->last_block == curr_block;
+            read_slice = exceeds_cache || (selective && !same_block && !sequential);
             const auto slice = read_slice
                 ? std::optional(BlockSlice{slice_begin, slice_end, channel_mask}) : std::nullopt;
             auto disk_res = read_block_from_disk(curr_block, cursor, slice);
@@ -1302,6 +1318,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     if (samples_collected != count) {
         return std::unexpected(core::DeviceError::IoError);
     }
+    previous_window_ = PreviousWindow{curr_block - 1, end_sample};
 
     if (max_display_points > 0 && samples_collected > max_display_points) {
         result.time_quality = core::TimeQuality::Unknown;
@@ -1317,6 +1334,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
 void IndexedCaptureReader::set_cache_memory_limit(size_t max_bytes) noexcept {
     std::scoped_lock lock(mutex_);
+    previous_window_.reset();
     cache_limit_bytes_ = max_bytes;
     while (current_cache_bytes_ > cache_limit_bytes_ && !lru_list_.empty()) {
         auto last = --lru_list_.end();

@@ -122,6 +122,7 @@ public:
 
 private:
     friend class IndexedCaptureReader;
+    static constexpr size_t verification_chunk_bytes = 64 * 1024;
 
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
     std::expected<BlockHeader, ReadError> recover_next_block(

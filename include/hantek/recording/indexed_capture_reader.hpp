@@ -300,6 +300,11 @@ private:
     };
     std::list<CacheNode> lru_list_;
     std::unordered_map<size_t, std::list<CacheNode>::iterator> lru_map_;
+    struct PreviousWindow {
+        size_t last_block;
+        uint64_t end_sample;
+    };
+    std::optional<PreviousWindow> previous_window_;
     size_t cache_limit_bytes_{default_cache_memory_bytes};
     size_t current_cache_bytes_{0};
     mutable uint64_t cache_hits_{0};
