@@ -901,6 +901,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         struct FrameTimes {
             std::mutex mutex;
             std::vector<Clock::time_point> swaps;
+            size_t data_updates{};
         };
         QSize benchmarkSize = TOUCH_KIOSK_VIEWPORT;
         if (const auto sizeArg = args.indexOf("--benchmark-size"); sizeArg >= 0) {
@@ -967,7 +968,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
             std::scoped_lock lock(times->mutex);
             times->swaps.push_back(swap);
         }, Qt::DirectConnection);
+        const auto updates = QObject::connect(&scope_ctrl, &presentation::OscilloscopeController::dataUpdated,
+                                              window, [times] { ++times->data_updates; });
         QTest::qWait(benchmarkSeconds * MILLISECONDS_PER_SECOND);
+        QObject::disconnect(updates);
         QObject::disconnect(connection);
         std::vector<Clock::time_point> swaps;
         {
@@ -989,8 +993,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return intervals[static_cast<size_t>(std::ceil(intervals.size() * rank)) - 1];
         };
         std::cout << "Frame swaps: " << swaps.size() << ", FPS: " << intervals.size() / seconds
-                  << ", interval P50/P95/P99 (ms): " << percentile(P50) << " / " << percentile(P95)
-                  << " / " << percentile(P99) << ", window: " << window->width() << "x" << window->height()
+                  << ", data updates: " << times->data_updates
+                  << ", interval P50/P95/P99/max (ms): " << percentile(P50) << " / " << percentile(P95)
+                  << " / " << percentile(P99) << " / " << intervals.back()
+                  << ", window: " << window->width() << "x" << window->height()
                   << ", source: " << (service ? "recording service" : "local simulator")
                   << ", FFT and MATH: " << (analysis ? "on" : "off")
                   << ", channels: " << channelCount << '\n';

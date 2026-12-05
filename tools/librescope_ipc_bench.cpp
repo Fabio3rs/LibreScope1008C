@@ -7,11 +7,11 @@
 // while frames stream.
 //
 // Usage: librescope_ipc_bench ACQD [--channels N] [--rate CODE] [--seconds S]
-//        [--interval-ms MS] [--no-analysis] [--record] [--fft-points N] [--push [HZ]]
+//        [--interval-ms MS] [--no-analysis] [--record] [--fft-points N] [--push [HZ]] [--history-mib N]
 //
 // --push subscribes to preview frames (at most HZ per second, default 20)
-// instead of requesting them; the first latency line then reports the age of
-// each frame from its host arrival in the daemon to its decoding in the client.
+// instead of requesting them. It reports the interval between pushes and, for
+// frames with a host arrival timestamp, age at client decoding.
 #include "hantek/service/ipc_limits.hpp"
 #include "hantek/service/socket_name.hpp"
 #include "bench_ipc_client.hpp"
@@ -28,8 +28,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <charconv>
 #include <cstdio>
 #include <iostream>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -103,13 +105,17 @@ double percentile(std::vector<double> values, double fraction) {
 }
 
 void print_latency(const char* name, const std::vector<double>& ms) {
+    if (ms.empty()) {
+        std::printf("%-26s n=0 unavailable\n", name);
+        return;
+    }
     constexpr double P50_FRACTION = 0.50;
     constexpr double P95_FRACTION = 0.95;
     constexpr double P99_FRACTION = 0.99;
     std::printf("%-26s n=%zu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms\n", name,
                 ms.size(), percentile(ms, P50_FRACTION), percentile(ms, P95_FRACTION),
                 percentile(ms, P99_FRACTION),
-                ms.empty() ? 0.0 : *std::ranges::max_element(ms));
+                *std::ranges::max_element(ms));
 }
 
 } // namespace
@@ -118,7 +124,8 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     if (argc < 2) {
         std::cerr << "Usage: librescope_ipc_bench ACQD [--channels N] [--rate CODE] [--seconds S] "
-                     "[--interval-ms MS] [--no-analysis] [--record] [--fft-points N]\n";
+                     "[--interval-ms MS] [--no-analysis] [--record] [--fft-points N] "
+                     "[--push [HZ]] [--history-mib N] [--device sim|usb] [--mode triggered|roll|scan]\n";
         return 2;
     }
     bench::Load load;
@@ -149,6 +156,17 @@ int main(int argc, char** argv) {
             load.mode = argv[++i];
         } else if (arg == "--fft-points") {
             load.analysis_points = static_cast<int>(next());
+        } else if (arg == "--history-mib" && i + 1 < argc) {
+            const std::string_view value(argv[++i]);
+            uint64_t mib{};
+            constexpr auto bytes_per_mib = static_cast<uint64_t>(bench::BYTES_PER_MIB);
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), mib);
+            if (error != std::errc{} || end != value.data() + value.size() ||
+                mib > hantek::service::MAX_HISTORY_BYTES / bytes_per_mib) {
+                std::cerr << "Invalid history budget in MiB\n";
+                return 2;
+            }
+            load.history_bytes = mib * bytes_per_mib;
         } else if (arg == "--push") {
             constexpr int DEFAULT_PUSH_FREQUENCY_HZ = 20;
             push_hz = (i + 1 < argc && argv[i + 1][0] != '-')
@@ -220,15 +238,23 @@ int main(int argc, char** argv) {
 
     const auto daemon_before = process_usage(daemon.processId());
     const auto client_before = process_usage(0);
-    std::vector<double> frame_ms, decode_ms;
+    std::vector<double> frame_ms, decode_ms, push_interval_ms;
+    std::optional<std::chrono::steady_clock::time_point> previous_push;
     size_t frames = 0, new_frames = 0;
     uint64_t bytes = 0, samples = 0;
     QElapsedTimer clock;
     clock.start();
     auto deadline = std::chrono::steady_clock::now();
     if (push_hz > 0) {
-        stream.subscribe(load, push_hz, [&](const bench::FrameResult& result, double age_ms) {
-            frame_ms.push_back(age_ms);
+        stream.subscribe(load, push_hz, [&](const bench::FrameResult& result, std::optional<double> age_ms) {
+            const auto now = std::chrono::steady_clock::now();
+            if (previous_push) {
+                push_interval_ms.push_back(std::chrono::duration<double, std::milli>(now - *previous_push).count());
+            }
+            previous_push = now;
+            if (age_ms) {
+                frame_ms.push_back(*age_ms);
+            }
             decode_ms.push_back(result.decode_ms);
             ++frames;
             bytes += result.bytes;
@@ -265,7 +291,13 @@ int main(int argc, char** argv) {
     std::printf("protocol=%s%s channels=%d rate=%d analysis=%d fft_points=%d record=%d interval_ms=%d seconds=%.1f\n",
                 bench::protocol_name, push_hz ? "-push" : "", load.channels, load.rate, load.analysis, load.analysis_points, load.record,
                 interval_ms, elapsed);
+    if (load.history_bytes) {
+        std::cout << "history_bytes=" << *load.history_bytes << '\n';
+    }
     print_latency(push_hz ? "frame age (arrival->client)" : "frame round trip", frame_ms);
+    if (push_hz) {
+        print_latency("push interval", push_interval_ms);
+    }
     print_latency("client decode", decode_ms);
     // The first command of a connection includes its setup; report it apart.
     if (!control_ms.empty()) {

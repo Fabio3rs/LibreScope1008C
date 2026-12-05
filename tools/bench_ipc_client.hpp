@@ -7,6 +7,7 @@
 
 #include <QElapsedTimer>
 
+#include <optional>
 #include <string>
 
 namespace bench {
@@ -21,6 +22,7 @@ struct Load {
     bool analysis{true};
     bool record{false};
     int analysis_points{0};
+    std::optional<std::uint64_t> history_bytes;
     std::string device{"sim"};      // "sim" or "usb"
     std::string mode{"triggered"};  // "triggered", "roll" or "scan"
 };
@@ -57,6 +59,7 @@ public:
         config.rate = static_cast<std::uint8_t>(load.rate);
         config.channel_mask = static_cast<std::uint8_t>((1 << load.channels) - 1);
         config.record = load.record;
+        config.history_bytes = load.history_bytes;
         config.device = load.device == "usb" ? api::Device::Usb : api::Device::Sim;
         config.mode = load.mode == "roll" ? hantek::core::AcquisitionMode::Roll
                     : load.mode == "scan" ? hantek::core::AcquisitionMode::Scan
@@ -108,13 +111,15 @@ public:
                 result.samples += channel.analysis.size();
             }
             result.decode_ms = std::chrono::duration<double, std::milli>(client_.last_decode()).count();
-            double age_ms = 0;
-            if (frame.host_arrival_ns) {
+            std::optional<double> age_ms;
+            if (frame.has_data && frame.host_arrival_ns) {
                 constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
                 const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count();
-                age_ms = (static_cast<double>(now) - static_cast<double>(*frame.host_arrival_ns)) /
-                    NANOSECONDS_PER_MILLISECOND;
+                if (now >= 0 && static_cast<std::uint64_t>(now) >= *frame.host_arrival_ns) {
+                    age_ms = static_cast<double>(static_cast<std::uint64_t>(now) - *frame.host_arrival_ns) /
+                        NANOSECONDS_PER_MILLISECOND;
+                }
             }
             done(result, age_ms);
         };

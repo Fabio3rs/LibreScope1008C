@@ -542,7 +542,8 @@ bool parse_lsrec_raw_header(std::span<const uint8_t> bytes, RawLsrecHeaderInfo& 
     }
     if (affine) {
         CaptureTransformExtension transform{};
-        std::memcpy(&transform, extensions.data(), CAPTURE_AFFINE_TRANSFORM_BYTES);
+        std::ranges::copy(extensions.first(CAPTURE_AFFINE_TRANSFORM_BYTES),
+                          reinterpret_cast<uint8_t*>(&transform));
         if (header.sample_format != static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16) ||
             transform.crc32 != Crc32::calculate(extensions.first(offsetof(CaptureTransformExtension, crc32))) ||
             !std::ranges::all_of(transform.channels, valid_capture_transform)) {
