@@ -1318,7 +1318,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     if (samples_collected != count) {
         return std::unexpected(core::DeviceError::IoError);
     }
-    previous_window_ = PreviousWindow{curr_block - 1, end_sample};
+    previous_window_ = PreviousWindow{.last_block = curr_block - 1, .end_sample = end_sample};
 
     if (max_display_points > 0 && samples_collected > max_display_points) {
         result.time_quality = core::TimeQuality::Unknown;

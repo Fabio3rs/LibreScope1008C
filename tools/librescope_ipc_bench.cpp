@@ -106,7 +106,7 @@ double percentile(std::vector<double> values, double fraction) {
 
 void print_latency(const char* name, const std::vector<double>& ms) {
     if (ms.empty()) {
-        std::printf("%-26s n=0 unavailable\n", name);
+        std::cout << name << " n=0 unavailable\n";
         return;
     }
     constexpr double P50_FRACTION = 0.50;

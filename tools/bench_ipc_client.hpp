@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace bench {
 
@@ -116,7 +117,7 @@ public:
                 constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
                 const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count();
-                if (now >= 0 && static_cast<std::uint64_t>(now) >= *frame.host_arrival_ns) {
+                if (std::cmp_greater_equal(now, *frame.host_arrival_ns)) {
                     age_ms = static_cast<double>(static_cast<std::uint64_t>(now) - *frame.host_arrival_ns) /
                         NANOSECONDS_PER_MILLISECOND;
                 }

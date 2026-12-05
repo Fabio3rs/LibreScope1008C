@@ -86,6 +86,7 @@ static int smoke_failure(int line) {
 static int run_quick_smoke(int argc, char* argv[]) {
     constexpr QSize TOUCH_KIOSK_VIEWPORT{800, 480};
     constexpr QSize COMPACT_VIEWPORT{1024, 600};
+    constexpr QSize DESKTOP_BENCHMARK_VIEWPORT{1280, 720};
     constexpr auto EVENT_PUMP_INTERVAL = std::chrono::milliseconds{25};
     constexpr int SMOKE_FONT_POINTS = 9;
     constexpr int MIN_TOUCH_TARGET_PX = 44;
@@ -166,22 +167,25 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 image.save(output.filePath(name));
         };
         constexpr QSize DESKTOP_VIEWPORT{1600, 900};
-        constexpr std::array live_volts_per_div{10.0, 20.0, 20.0, 20.0, 50.0, 50.0, 50.0, 50.0};
+        constexpr std::array LIVE_VOLTS_PER_DIV{10.0, 20.0, 20.0, 20.0, 50.0, 50.0, 50.0, 50.0};
+        constexpr int LIVE_CHANNELS = static_cast<int>(LIVE_VOLTS_PER_DIV.size());
+        constexpr double LIVE_CHANNEL_SPACING_DIV = 0.9;
+        constexpr double LIVE_FIRST_CHANNEL_OFFSET_DIV = -3.15;
         scope_ctrl.preferences().set_theme("automotive_dark");
         scope_ctrl.preferences().set_show_measurements(true);
         scope_ctrl.set_mode(0);
         if (!resize_scene(window, DESKTOP_VIEWPORT)) {
             return smoke_failure(__LINE__);
         }
-        for (int ch = 0; ch < 8; ++ch) {
+        for (int ch = 0; ch < LIVE_CHANNELS; ++ch) {
             scope_ctrl.setChannelActive(ch, true);
-            const double scale = live_volts_per_div[ch];
+            const double scale = LIVE_VOLTS_PER_DIV.at(static_cast<size_t>(ch));
             scope_ctrl.setChannelVoltDiv(ch, scale);
-            scope_ctrl.setChannelOffset(ch, (0.9 * ch - 3.15) * scale);
+            scope_ctrl.setChannelOffset(ch, ((LIVE_CHANNEL_SPACING_DIV * ch) + LIVE_FIRST_CHANNEL_OFFSET_DIV) * scale);
         }
         scope_ctrl.start();
         if (!QTest::qWaitFor([&] {
-                for (int ch = 0; ch < 8; ++ch) {
+                for (int ch = 0; ch < LIVE_CHANNELS; ++ch) {
                     if (scope_ctrl.get_channel_data_copy(ch).empty() ||
                         scope_ctrl.getMeasurement(ch, "vpp") == "---") {
                         return false;
@@ -192,13 +196,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         }
 
-        for (int ch = 0; ch < 8; ++ch) {
-            scope_ctrl.setChannelActive(ch, ch < 2);
+        constexpr int ANALYSIS_CHANNELS = 2;
+        constexpr double ANALYSIS_CH1_VOLTS_PER_DIV = 5.0;
+        constexpr double ANALYSIS_CH2_VOLTS_PER_DIV = 10.0;
+        constexpr double ANALYSIS_OFFSET_DIV = 2.0;
+        for (int ch = 0; ch < LIVE_CHANNELS; ++ch) {
+            scope_ctrl.setChannelActive(ch, ch < ANALYSIS_CHANNELS);
         }
-        scope_ctrl.setChannelVoltDiv(0, 5.0);
-        scope_ctrl.setChannelVoltDiv(1, 10.0);
-        scope_ctrl.setChannelOffset(0, -10.0);
-        scope_ctrl.setChannelOffset(1, 20.0);
+        scope_ctrl.setChannelVoltDiv(0, ANALYSIS_CH1_VOLTS_PER_DIV);
+        scope_ctrl.setChannelVoltDiv(1, ANALYSIS_CH2_VOLTS_PER_DIV);
+        scope_ctrl.setChannelOffset(0, -ANALYSIS_OFFSET_DIV * ANALYSIS_CH1_VOLTS_PER_DIV);
+        scope_ctrl.setChannelOffset(1, ANALYSIS_OFFSET_DIV * ANALYSIS_CH2_VOLTS_PER_DIV);
         scope_ctrl.math().set_channel_a(0);
         scope_ctrl.math().set_channel_b(1);
         scope_ctrl.math().set_enabled(true);
@@ -223,15 +231,20 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         }
         auto* waveform = window->findChild<qml::WaveformSceneGraphItem*>("waveformItem");
-        if (!waveform) {
+        if (waveform == nullptr) {
             return smoke_failure(__LINE__);
         }
-        for (int ch = 0; ch < 4; ++ch) {
-            const double scale = live_volts_per_div[ch];
+        constexpr int REPLAY_CHANNELS = 4;
+        constexpr double REPLAY_CHANNEL_SPACING_DIV = 1.6;
+        constexpr double REPLAY_FIRST_CHANNEL_OFFSET_DIV = -2.4;
+        constexpr double REPLAY_ZOOM = 8.0;
+        constexpr double WAVEFORM_CENTER = 0.5;
+        for (int ch = 0; ch < REPLAY_CHANNELS; ++ch) {
+            const double scale = LIVE_VOLTS_PER_DIV.at(static_cast<size_t>(ch));
             scope_ctrl.setChannelVoltDiv(ch, scale);
-            scope_ctrl.setChannelOffset(ch, (1.6 * ch - 2.4) * scale);
+            scope_ctrl.setChannelOffset(ch, ((REPLAY_CHANNEL_SPACING_DIV * ch) + REPLAY_FIRST_CHANNEL_OFFSET_DIV) * scale);
         }
-        waveform->zoomAt(8.0, 0.5);
+        waveform->zoomAt(REPLAY_ZOOM, WAVEFORM_CENTER);
         if (!save("LibreScope-Replay-1024x600.png")) {
             return smoke_failure(__LINE__);
         }
@@ -909,7 +922,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
             if (size == "1024x600") {
                 benchmarkSize = COMPACT_VIEWPORT;
             } else if (size == "1280x720") {
-                benchmarkSize = QSize{1280, 720};
+                benchmarkSize = DESKTOP_BENCHMARK_VIEWPORT;
             } else if (size != "800x480") {
                 return smoke_failure(__LINE__);
             }
