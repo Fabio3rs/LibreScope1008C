@@ -4,6 +4,9 @@
 
 Osciloscópio automotivo e gravador de dados open-source em C++23 para o **Hantek 1008C** de oito canais. O serviço headless pode gravar continuamente em um Raspberry Pi. A interface opcional Qt Quick permite observar, analisar e reproduzir as capturas.
 
+> [!WARNING]
+> Este é um projeto pessoal e, até o momento, foi pouco testado em condições reais de uso.
+
 ![LibreScope em tema escuro com oito canais simulados e medições](docs/screenshots/LibreScope-Live.png)
 
 ## Funcionalidades
@@ -89,6 +92,12 @@ No benchmark sintético de oito canais Raw16 com sincronização no fechamento, 
 - O roteiro do Pi 4 registra os ensaios pendentes de toque real, reconexão por retirada de cabo e operação física de oito horas.
 
 [Matriz de funcionalidades](docs/parity/feature-matrix.md) · [Guia de toque e kiosk](docs/architecture/raspberry-pi-touch-kiosk.md) · [Protocolo e formatos legados](docs/reverse-engineering/) · [Inventário de licenças](docs/licenses/license-inventory.md)
+
+## TODO
+
+- [ ] Migrar as traduções da interface Qt Quick para o Qt Linguist. Marcar textos com `qsTr()` no QML e `tr()` no C++, atualizar os catálogos `.ts` com `lupdate` e gerar os arquivos `.qm` com `lrelease` no build CMake da GUI.
+- [ ] Carregar os catálogos com `QTranslator` e testar a troca de idioma, os textos sem tradução e a formatação numérica na interface. Preservar as unidades e os formatos de exportação.
+- [ ] Traduzir o README e a documentação do projeto para inglês, começando pelo guia de instalação e uso.
 
 ## Licença
 
