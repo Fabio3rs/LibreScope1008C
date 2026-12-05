@@ -1,12 +1,21 @@
 #include "hantek/core/samples.hpp"
+#include "tools/benchmark_units.hpp"
 
 #include <array>
 #include <bit>
 #include <chrono>
 #include <ctime>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <string_view>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -14,6 +23,22 @@ using namespace hantek::core;
 using Clock = std::chrono::steady_clock;
 using Samples = std::vector<VoltageSample>;
 using VoltageTable = std::array<VoltageSample, MAX_RAW_ADC_CODE + 1>;
+
+double process_cpu_seconds() {
+#ifdef _WIN32
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const auto ticks = [](FILETIME time) {
+        return (static_cast<uint64_t>(time.dwHighDateTime) << bench::FILETIME_HIGH_WORD_BITS) |
+            time.dwLowDateTime;
+    };
+    return static_cast<double>(ticks(kernel) + ticks(user)) / bench::FILETIME_TICKS_PER_SECOND;
+#else
+    return static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
 
 void measure(std::string_view profile, std::string_view input, std::string_view method,
              std::span<const RawSample> codes, const auto& convert, double setup_ns = 0) {
@@ -26,14 +51,14 @@ void measure(std::string_view profile, std::string_view input, std::string_view 
     }
     std::array<double, trials> timings{};
     double checksum = 0.0;
-    const auto cpu_start = std::clock();
+    const double cpu_start = process_cpu_seconds();
     for (size_t i = 0; i < trials; ++i) {
         const auto start = Clock::now();
         convert(codes, result);
         timings[i] = std::chrono::duration<double, std::nano>(Clock::now() - start).count() / codes.size();
         checksum += result[i % result.size()];
     }
-    const double cpu_seconds = static_cast<double>(std::clock() - cpu_start) / CLOCKS_PER_SEC;
+    const double cpu_seconds = process_cpu_seconds() - cpu_start;
     std::ranges::sort(timings);
     const auto percentile = [&](double p) { return timings[static_cast<size_t>(std::ceil(trials * p)) - 1]; };
     std::cout << profile << ',' << input << ',' << method << ',' << codes.size() << ',' << trials << ','
