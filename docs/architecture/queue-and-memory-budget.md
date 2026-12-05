@@ -1,18 +1,18 @@
-# Controle de Filas, Perdas e Orçamento de Memória (G15)
+# Queue Control, Losses and Memory Budget (G15)
 
-## 1. Visão Geral e Motivação
+## 1. Overview and Motivation
 
-Durante a aquisição contínua de alta taxa do Hantek 1008C (até 2,4 MSa/s agregado em varredura ou taxas contínuas de 440 Sa/s a dezenas de kSa/s por canal), a escrita persistente em disco (formato `.lsrec`) e o consumo para renderização gráfica (`Preview` a 10–60 Hz) possuem características temporais e restrições de latência substancialmente distintas:
+During the continuous high-rate acquisition of the Handek 1008C (up to 2.4 MSa/s added scanning or continuous rates of 440 Sa/s to dozens of kSa/s per channel), persistent disk writing (`.lsrec` format) and consumption for graphical rendering (`Preview` to 10–60 Hz) have substantially different temporal characteristics and latency constraints:
 
-1. **Escrita em Disco:** Sujeita a variações de latência do sistema de arquivos do sistema operacional (I/O burst, flush de cache de disco, gravação em pendrive USB ou SSD saturado).
-2. **Interface Gráfica / Visualização:** A renderização de formas de onda na GPU/Scene Graph ou na CPU pode sofrer congelamentos temporários por janelas modais, redimensionamento ou carga pesada do sistema operacional.
-3. **Hardware USB / ADC:** O buffer interno do microcontrolador Hantek 1008C e o endpoint USB isócrono/bulk não toleram paradas não drenadas, gerando perda imediata de pacotes e estouro de buffer de hardware (`Flag_BufferOverrun`).
+1. **Disk Writing:** Subjects to system file system latency variations (I/O burst, disk cache flush, pendrive writing USB or SSD saturated).
+2. **Graphic Interface / View:** The rendering of waveforms in the GPU/Scene Graph or in the CPU may undergo temporary freezes by modal windows, resize or heavy load of the operating system.
+3. **USB / ADC:**The internal buffer of the Handek 1008C microcontroller and the USB isócrono/bulk endpoint do not tolerate undrained stops, generating immediate loss of packages and hardware buffer burst (`Flag_BufferOverrun`).
 
-A tarefa **G15** implementa controle estrito de filas, políticas configuráveis de descarte/bloqueio, contabilidade explícita de bytes em trânsito e teto determinístico de consumo de RAM, garantindo que lentidão de I/O ou de interface nunca degrade a integridade dos dados nem estoure os limites de memória da aplicação.
+The task **G15** implements strict queue control, configurable descarte/bloqueio policies, explicit byte accounting in transit and deterministic RAM consumption ceiling, ensuring that slow I/O or interface never degrade data integrity nor break application memory limits.
 
 ---
 
-## 2. Arquitetura do Pipeline Desacoplado
+## 2. Uncoupled Pipeline Architecture
 
 ```
                      +----------------------------+
@@ -40,113 +40,113 @@ A tarefa **G15** implementa controle estrito de filas, políticas configuráveis
 +-------------------+                               +--------------------+
 ```
 
-### 2.1 Desacoplamento entre Gravação e Preview
-- O `Preview` opera através de `publish()` com lock não-bloqueante (`std::try_to_lock`) e limitação de taxa (mínimo de 100 ms entre publicações de tela).
-- Caso a interface gráfica esteja ocupada processando um frame, o `Preview` incrementa atomicamente o contador `preview_drops_` sem bloquear o thread produtor.
-- A gravação em disco (`RecordingQueue`) opera de forma totalmente independente e isolada, garantindo que lentidão na UI nunca provoque drop na gravação em disco.
+### 2.1 Decoupling between Recording and Preview
+- `Preview` operates through `publish()` with non-blocking lock (`std::try_to_lock`) and rate limitation (minimum 100 ms between screen posts).
+- If the graphical interface is busy processing a frame, the `Preview` atomically increases the `preview_drops_` counter without blocking the producer thread.
+- The disk recording (`RecordingQueue`) operates completely independently and isolatedly, ensuring that slowness in UI never causes drop in disk recording.
 
 ---
 
-## 3. Políticas de Overflow (`QueueOverflowPolicy`)
+## 3. Overflow Policies (`QueueOverflowPolicy`)
 
-A `RecordingQueue` suporta três políticas explícitas e configuráveis para quando o disco não consegue acompanhar a taxa de aquisição (`size_ == capacity`):
+`RecordingQueue` supports three explicit and configurable policies for when the disk cannot track the acquisition rate (`size_ == capacity`):
 
-| Política | Identificador | Comportamento sob Fila Cheia | Tratamento no Formato LSREC | Caso de Uso Recomendado |
+| Policy | Identificador | Behaviour under Full Row | Treatment in LSREC Format | Recommended Use Case |
 |---|---|---|---|---|
-| **StopOnOverflow** | `0` | Rejeita bloco excedente, define erro fatal `DeviceError::BufferOverflow` e encerra a gravação. | Gravação finalizada imediatamente, preservando integridade dos blocos aceitos antes do erro. | Testes de certificação, gravações que não toleram nenhuma perda pontual de amostras. |
-| **DropAndRecordGap** | `1` | Descarta o bloco excedente, incrementa estatísticas de descarte/gap (`rejected`, `gaps_detected`) e não aborta. | O próximo bloco aceito recebe a flag `BlockFlags::Flag_GapDetected` (0x01) no cabeçalho binário do bloco `.lsrec`. | Datalogging de longa duração (sessões de diagnóstico automotivo de várias horas em pendrive lento). |
-| **BlockProducer** | `2` | Bloqueia a thread produtora através de `condition_variable::wait_for` até liberação de vaga ou timeout configurado. | Preserva todos os blocos sequenciais sem perda enquanto a drenagem ocorrer antes do timeout. | Benchmarks controlados, sinks síncronos e processamento em lote (batch processing). |
+| **StopOnOverflow** | `0` | Rejects excess block, defines fatal error `DeviceError::BufferOverflow` and closes the recording. | Recording completed immediately, preserving integrity of the accepted blocks before error. | Certification tests, recordings that don't tolerate any point loss of samples. |
+| **DropAndRecordGap** | `1` | Discard the excess block, increase statistics of descarte/gap (`rejected`, `gaps_detected`) and do not abort. | The next accepted block receives the `BlockFlags::Flag_GapDetected` flag (0x01) in the binary header of the `.lsrec` block. | Long-lasting datalogging (multi-hour automotive diagnostic sessions on slow pendrive). |
+| **BlockProducer** | `2` | Block the producer thread through `condition_variable::wait_for` until vacancy or timeout is set. | Preserves all sequential blocks without loss while drainage occurs before the timeout. | Controlled benchmarks, synchronous sinks and batch processing. |
 
-### 3.1 Sinalização de Lacuna (`Flag_GapDetected`)
-Quando a política `DropAndRecordGap` descarta blocos:
-- A fila marca `pending_gap_ = true`.
-- Quando uma vaga é liberada e o próximo lote é aceito na fila, o pulo de `sequence_id` assegura que `CaptureWriter::write_batch` detecte `batch.sequence_id != expected_seq_` e aplique `Flag_GapDetected = 0x01` no cabeçalho do bloco de 36 bytes.
-- Na leitura pelo `CaptureReader`, a função `gaps_detected()` contabiliza exatamente as descontinuidades introduzidas pelos descartes.
-
----
-
-## 4. Orçamento e Teto de Memória RAM
-
-Para evitar alocações dinâmicas repetidas e fragmentação de heap durante sessões longas de datalogging:
-
-1. **Slots pré-alocados:** A capacidade é fixa durante a sessão, entre 2 e 4.096 blocos, com padrão de 4.096 desde 01/12/2026 (64 até 29/11/2026; 1.024 entre essas datas). A CLI aceita `--queue-blocks N` e o serviço aceita `queue_blocks` ao iniciar a gravação. Os vetores de amostras crescem conforme os lotes ocupam cada slot.
-2. **Preservação de `raw16`:**
-   - As amostras brutas de 12 bits (`RawSample`, inteiros de 16 bits `0..4095`) são preservadas diretamente em `raw_channels` sem recálculo de ponto flutuante nem reconversão para Volts na fila.
-   - Quando a gravação é configurada como `--storage raw`, o `CaptureWriter` grava diretamente da memória bruta de 16 bits para o payload binário do arquivo.
-3. **Métricas de Ocupação:**
-   - `in_flight_bytes()` contabiliza a capacidade dos slots ocupados, inclusive o bloco em escrita.
-   - `allocated_memory_bytes()` inclui a reserva dos slots vazios. Após drenar, a reserva permanece disponível para reutilização até a destruição da fila.
-4. **Dimensionamento:** A fila limita a quantidade de blocos. Para estimar a reserva de amostras, multiplique a capacidade em blocos pelos pontos por canal, canais presentes e bytes por representação mantida. Some a estrutura dos slots e a capacidade excedente dos vetores. Em teste com o consumidor bloqueado, 64 blocos de oito canais Float32 com 4.000 pontos por canal retiveram aproximadamente 8,25 MB na fila. Com 1.024 blocos, a reserva chegou a 132,07 MB. Esses valores descrevem o cenário medido. Consulte [as evidências de consolidação](../goal/consolidation-evidence.md).
-
-   Desde 29/11/2026 a fila volta ao slot 0 sempre que esvazia. Assim, só crescem os slots usados pelo maior acúmulo da sessão, e a capacidade deixa de determinar a memória retida. No Raspberry Pi 4, com o simulador em oito canais Float32 (cerca de 33 KB por bloco) e rotação a cada 10 s com sincronização, o pico de RSS foi de 30 MB com 4.096 blocos (antes, 321 MB) e de 40 MB com 1.024 (antes, 134 MB). O padrão passou de 64 para 1.024 blocos. Com 64, as duas capturas físicas longas registradas pararam por fila cheia: a de 5 h 25 min no WSL2 e a de 42 min no Pi, em que um `fflush` levou 1,59 s enquanto outro processo escrevia no mesmo volume. Em Roll de oito canais (44 blocos/s no Pi), 1.024 blocos cobrem cerca de 23 s de escrita parada; em Triggered de oito canais (28 blocos/s), cerca de 36 s. O pior caso continua sendo capacidade × tamanho do bloco, atingido só se o disco parar por todo esse tempo.
-
-### 4.1 Teto de RAM, capacidade por tempo e fsync fora da thread de escrita (01/12/2026)
-
-A capacidade em blocos dá folgas muito diferentes conforme o modo: com 1.024 blocos eram ~34 s em Triggered de 8 canais (30 blocos/s), mas só ~11 s em Roll de 1 canal (93 blocos/s), justamente o modo que quase não usa memória. Por isso o limite passou a ser medido em bytes:
-
-- **Teto de RAM da fila** (`RecordingQueue::set_memory_budget`, CLI `--queue-memory-bytes N`). Ao atingir o teto, aplica-se a política de overflow, como numa fila cheia. Por padrão o `librescope_acqd` usa 5% da `MemAvailable` na abertura, entre 16 MiB e 512 MiB (~350 MiB no Pi 4 com 7 GiB livres; ~30 MiB no Pi 3B+). `0` desliga o teto. Um bloco sempre entra numa fila vazia, mesmo que sozinho passe do teto.
-- **Capacidade padrão de 4.096 blocos** (antes 1.024). Com o teto em bytes, a contagem de blocos deixa de ser o limite de memória e passa a definir a folga em tempo nos modos de muitos blocos pequenos (Roll 1ch: ~44 s). O vetor de slots vazios custa ~4 MB.
-- **Devolução de memória após picos.** Quando a fila esvazia e a reserva passa de ¼ do teto (16 MiB sem teto), os slots além dos 64 primeiros liberam seus vetores. Sem isso, um único stall deixava a memória do pico retida até o fim da sessão.
-- **Novos contadores:** `memory_rejections` (overflows causados pelo teto), `trimmed_bytes` e `memory_budget_bytes`, exibidos na linha de status.
-- **fsync da rotação em segundo plano.** Com `--sync-on-close`, a rotação fazia fsync do segmento fechado e do checkpoint do manifesto na thread de escrita, segurando o mutex. Agora o `RotatingCaptureWriter` só fecha o segmento (`fflush`) e entrega a uma thread própria, em ordem: fsync do segmento → manifesto → fsync do manifesto → publicação → fsync do diretório. Um manifesto publicado continua listando só segmentos já sincronizados. Falhas aparecem no próximo `write_batch`/`flush` e no `close()`, que espera os syncs pendentes. `RotationPolicy::background_sync = false` volta ao comportamento anterior. A linha de status mostra `Sync segmento max ns`.
-- **Unit `librescope-record@`:** passa a usar `--queue-policy drop` (um overflow numa sessão sem operador vira lacuna marcada, não o fim da gravação) e `OOMScoreAdjust=-500` (com a RAM da fila limitada, o gravador é o último processo que o OOM killer deve escolher).
-
-Medição no Pi 4 (simulador, 4 canais Float32, ~3,2 MB/s, rotação a cada 10 s com `--sync-on-close`, 75 s, outro processo gravando 256 MB com fsync em loop no mesmo pendrive): veja [`lsrec-compression-realtime-policy.md`](../benchmarks/lsrec-compression-realtime-policy.md#9-produção-fsync-da-rotação-fora-da-thread-de-escrita).
+### 3.1 Gap Signal (`Flag_GapDetected`)
+When the `DropAndRecordGap` policy discards blocks:
+- The queue marks `pending_gap_ = true`.
+- When a vacancy is released and the next batch is accepted in the queue, the `sequence_id` jump ensures that `CaptureWriter::write_batch` detects `batch.sequence_id != expected_seq_` and applies `Flag_GapDetected = 0x01` to the 36 bytes block header.
+- When reading by `CaptureReader`, the `gaps_detected()` function accounts for exactly the discontinuities introduced by the discards.
 
 ---
 
-## 5. Abort de Emergência (`emergency_abort`)
+## 4. Budget and Memory Ceiling RAM
 
-Para situações de encerramento forçado da sessão (cancelamento pelo usuário, perda de conexão USB ou erro irrecuperável de hardware):
+To avoid repeated dynamic allocations and heap fragmentation during long datalogging sessions:
 
-- Método: `queue.emergency_abort(std::optional<core::DeviceError> error)`
-- Marca o aborto sob o mutex e acorda produtores e consumidor. O produtor que aguarda capacidade recebe rejeição.
-- O aborto aguarda a escrita ou o flush já em execução e então descarta os blocos ainda pendentes. Uma escrita que já retornou sucesso fica fora da contagem de abandonados. O tempo de retorno depende da operação de E/S em andamento.
+1. **Pre-allocated slots:** Capacity is fixed during the session, between 2 and 4,096 blocks, with 4.096 pattern from 01/12/2026 (64 to 29/11/2026; 1.024 between these dates). CLI accepts `--queue-blocks N` and the service accepts `queue_blocks` when starting the recording. Sample vectors grow as batches occupy each slot.
+2. **Preservation of `raw16`:**
+   - The raw samples of 12 bits (`RawSample`, 16 integers bits `0..4095`) are preserved directly in `raw_channels` without floating point recalculation or conversion to Volts in the queue.
+   - When writing is set to `--storage raw`, `CaptureWriter` records directly from the raw memory of 16 bits to the binary payload of the file.
+3. **Occupation Metrics:**
+   - `in_flight_bytes()` accounts for the capacity of busy slots, including the writing block.
+   - `allocated_memory_bytes()` includes the reserve of empty slots. After draining, the reserve remains available for reuse until the queue is destroyed.
+4. **Dimensionation:** The queue limits the amount of blocks. To estimate the sample reserve, multiply the block capacity by the points per channel, channels present and bytes per representation maintained. Add the slot structure and the excess vector capacity. In a locked consumer test, 64 blocks of eight channels Float32 with 4,000 points per channel retained approximately 8.25 MB in the queue. With 1,024 blocks, the reserve reached 132.07 MB. These values describe the measured scenario. See [the evidence of consolidation](../goal/consolidation-evidence.md).
+
+   Since 29/11/2026 the queue returns to the 0 slot whenever it empties. Thus, only the slots used by the larger session accumulation grow, and the ability stops determining the retained memory. In the Raspberry Pi 4, with the eight-channel Float32 simulator (about 33 KB per block) and rotation with each 10 s synchronised, the peak RSS was 30 MB with 4,096 blocks (before, 321 MB) and 40 MB with 1.024 (before, 134 MB). The pattern has passed from 64 to 1,024 blocks. With 64, the two long physical captures recorded stopped by full queue: 5 h 25 min in WSL2 and 42 min in Pi, where a `fflush` took 1.59 s while another process wrote in the same volume. In eight-channel Roll (44 blocos/s in Pi), 1,024 blocks cover about 23 s of stopped writing; in eight-channel Triggered (28 blocos/s), about 36 s. The worst case remains capacity × block size, reached only if the disk stops all this time.
+
+### 4.1 RAM ceiling, time capacity and fsync out of writing thread (01/12/2026)
+
+The block capacity gives very different clearances according to the mode: with 1,024 blocks were ~34 s in 8 channels (30 blocos/s), but only ~11 s in 1 channel Roll (93 blocos/s), precisely the way that almost does not use memory. Therefore the limit has come to be measured in bytes:
+
+- **RAM web of the queue**(`RecordingQueue::set_memory_budget`, CLI `--queue-memory-bytes N`).When reaching the ceiling, the overflow policy applies, as in a full queue. By default `librescope_acqd` uses 5% `MemAvailable` at the opening, between 16 MiB and 512 MiB (~350 MiB in Pi 4 with free 7 GiB; ~30 MiB in Pi 3B+).`0` shuts off the ceiling. A block always enters an empty queue, even if it alone passes from the ceiling.
+- **Standard 4.096 capacity blocks**(before 1.024).With the ceiling in bytes, the block count is no longer the memory limit and will set the time off in many small block modes (Roll 1ch: ~44 s).The empty slot vector costs ~4 MB.
+- **Memory return after peaks.**When the queue empties and the reserve goes from 1⁄4 of the ceiling (16 MiB without a roof), slots beyond the first 64 release their vectors. Without this, a single stall left the memory of the peak retained until the end of the session.
+- **New counters:**`memory_rejections` (overflows caused by the ceiling),`trimmed_bytes` and `memory_budget_bytes`, displayed in the status line.
+- **Fsync of the rotation in the background.**With `--sync-on-close`, the rotation was fsync of the closed segment and checkpoint of the manifesto in the writing thread, holding the mutex. Now the `RotatingCaptureWriter` only closes the segment (`fflush`) and delivers to a thread of its own, in order: fsync of the segment → manifesto → fsync of the manifesto → publication → fsync of the directory. A published manifesto continues to list only synchronised segments. Faults appear in the next `write_batch`/`flush` and in the `close()`, which awaits pending syncs. `RotationPolicy::background_sync = false` returns to previous behavior. The status line shows `Sync segmento max ns`.
+- **Unit `librescope-record@`:** goes on to use `--queue-policy drop` (an overflow in a session without operator turns marked gap, not the end of the recording) and `OOMScoreAdjust=-500` (with the RAM of the limited queue, the recorder is the last process that the OOM killer must choose).
+
+Measurement in Pi 4 (simulator, 4 channels Float32, ~3.2 MB/s, rotation every 10 s with `--sync-on-close`, 75 s, another process recording 256 MB with fsync in loop on the same pendrive): see [`lsrec-compression-realtime-policy.md`](../benchmarks/lsrec-compression-realtime-policy.md#9-production-spin-fsync-out-of-write-thread).
 
 ---
 
-## 6. CLI e Telemetria de Serviço Local
+## 5. Emergency Abort (`emergency_abort`)
 
-### 6.1 Opção de Linha de Comando no `librescope_acqd`
+For forced session closure situations (user-cancellation, USB connection loss or irrecoverable hardware error):
+
+- Method: `queue.emergency_abort(std::optional<core::DeviceError> error)`
+- It marks abortion under the mutex and wakes producers and consumers. The producer who waits for capacity receives rejection.
+- Abortion waits for writing or flushing already running and then discards the remaining blocks. A script that has already returned success is out of the count of abandoned ones. Return time depends on the operation of E/S in progress.
+
+---
+
+## 6. CLI and Local Service Telemetry
+
+### 6.1 Command Line Option in `librescope_acqd`
 ```bash
 librescope_acqd --device usb --output sessao.lsrec --queue-policy <stop|drop|block>
 ```
-- `--queue-policy stop`: Interrompe gravação com erro em caso de fila cheia (padrão).
-- `--queue-policy drop`: Descarta blocos excedentes registrando `Flag_GapDetected`.
-- `--queue-policy block`: Bloqueia o produtor aguardando vaga na fila (timeout padrão de 1000 ms).
-- `--queue-memory-bytes N`: Teto de RAM da fila (0 = sem teto; padrão 5% da RAM disponível, entre 16 MiB e 512 MiB).
+- `--queue-policy stop`: Interrupt recording with error in case of full queue (default).
+- `--queue-policy drop`: Discard surplus blocks by registering `Flag_GapDetected`.
+- `--queue-policy block`: Blocks the producer waiting to queue (standard timeout of 1000 ms).
+- `--queue-memory-bytes N`: Ceiling of RAM row (0 = No ceiling; standard 5% da RAM available, between 16 MiB e 512 MiB).
 
-### 6.2 Telemetria no Serviço Local (RPC `recording.report`)
-O `RecordingReport` do RPC binário traz, entre outros, os campos:
-- `preview_dropped_frames`: Contagem acumulada de frames de tela descartados pelo Preview devido a sobrecarga da UI.
-- `in_flight_bytes`: Bytes de dados atualmente retidos na fila de gravação em trânsito para o disco.
-- `queue_capacity`: Capacidade total de blocos da fila na sessão.
-- `retained_queue_bytes`: Reserva contabilizada na última leitura da fila ativa.
-- `last_retained_queue_bytes`: Última medição da sessão após liberar a fila.
-- `overflow_policy`: Política ativa (`"stop"`, `"drop"` ou `"block"`).
+### 6.2 Telemetry in Local Service (RPC `recording.report`)
+The `RecordingReport` of the binary RPC brings, among others, the fields:
+- `preview_dropped_frames`: Accumulated counting of screen frames discarded by Preview due to UI overload.
+- `in_flight_bytes`: Bytes of data currently retained in the queue of recording in transit to the disk.
+- `queue_capacity`: Total queue block capacity in session.
+- `retained_queue_bytes`: Reserve accounted for at the last reading of the active queue.
+- `last_retained_queue_bytes`: Last session measurement after releasing the queue.
+- `overflow_policy`: Active policy (`"stop"`, `"drop"` or `"block"`).
 
 ---
 
-## 7. Cobertura de Testes
+## 7. Test Coverage
 
-Os critérios são validados pela suíte Google Test `RecordingQueueControlTest` (`tests/recording/recording_queue_control_test.cpp`, executável `librescope_tests`, registrada no CTest via `gtest_discover_tests` como `core.RecordingQueueControlTest.*`):
+The criteria are validated by the Google Test `RecordingQueueControlTest` suite (`tests/recording/recording_queue_control_test.cpp`, `librescope_tests` executable, registered in the CTest via `gtest_discover_tests` as `core.RecordingQueueControlTest.*`):
 
-| Caso de Teste | Validação |
+| Test Case | Validation |
 |---|---|
-| `PolicyStopOnOverflow` | Sink lento com StopOnOverflow rejeita o bloco excedente, define `BufferOverflow` e drena os blocos válidos. |
-| `PolicyDropAndRecordGapWithCaptureFile` | Sink lento com DropAndRecordGap gera `.lsrec` com `Flag_GapDetected` verificado por `CaptureReader`. |
+| `PolicyStopOnOverflow` | Slow Sink with StopOnOverflow rejects the excess block, defines `BufferOverflow` and drains the valid blocks. |
+| `PolicyDropAndRecordGapWithCaptureFile` | Slow Sink with DropAndRecordGap generates `.lsrec` with `Flag_GapDetected` checked by `CaptureReader`. |
 | `PolicyBlockProducer` / `PolicyBlockProducerTimeout` | Backpressure sem perda; timeout dispara `BufferOverflow`. |
-| `EmergencyAbortDeterministicTime` / `EmergencyAbortWakesBlockedProducer` / `SinkFailureWakesBlockedProducer` | Aborto e falha de escrita acordam o produtor e preservam o erro. |
-| `MemoryAndInFlightAccounting` / `LargeCapacityRetainsOnlyPeakBacklog` | Contabilidade de bytes; só os slots do pico crescem. |
-| `MemoryBudgetCapsBacklogAndReleasesItAfterDrain` | Teto de RAM recusa com slots livres; bloco maior que o teto entra em fila vazia; memória devolvida após drenar. |
-| `RepeatedBudgetSaturationAndDrainCycles` (rodada 2) | Cinco ciclos de saturação por bytes e drenagem: sem catraca de memória, cada ciclo marca exatamente uma lacuna, `rejected == memory_rejections == gaps_detected`. |
-| `FinishDuringBacklogDrainsAcceptedBlocks` (rodada 2) | Stop com 200 blocos pendentes grava todos, em ordem, sem abandonos. |
-| `BlockProducerWaitsOnMemoryBudget` (rodada 2) | Em `block`, o teto de bytes também aplica backpressure, sem recusa. |
-| `PendingProbeKeepsFlushingWhileSinkHoldsData` | Flush periódico continua sem novas escritas enquanto o sink guarda dados. |
-| `Raw16PreservationInQueue` / `PreviewDecouplingUnderHeavyLoad` | Raw16 preservado; UI lenta não causa perda na gravação. |
+| `EmergencyAbortDeterministicTime` / `EmergencyAbortWakesBlockedProducer` / `SinkFailureWakesBlockedProducer` | Abortion and writing failure wake up the producer and preserve the error. |
+| `MemoryAndInFlightAccounting` / `LargeCapacityRetainsOnlyPeakBacklog` | Byte accounting; only peak slots grow. |
+| `MemoryBudgetCapsBacklogAndReleasesItAfterDrain` | RAM ceiling refuses with free slots; block larger than the ceiling goes in empty queue; memory returned after draining. |
+| `RepeatedBudgetSaturationAndDrainCycles` (rod 2) | Five cycles of byte saturation and drainage: no memory turnstile, each cycle marks exactly one gap, `rejected == memory_rejections == gaps_detected`. |
+| `FinishDuringBacklogDrainsAcceptedBlocks` (rod 2) | Stop with 200 pending blocks records everyone, in order, without abandons. |
+| `BlockProducerWaitsOnMemoryBudget` (rod 2) | In `block`, the byte ceiling also applies backpressure, without refusal. |
+| `PendingProbeKeepsFlushingWhileSinkHoldsData` | Periodic flush continues without new writings while the sink stores data. |
+| `Raw16PreservationInQueue` / `PreviewDecouplingUnderHeavyLoad` | Raw16 preserved; UI slow does not cause loss in recording. |
 
-### 7.1 Observações da rodada 2 (02/12/2026, Pi 4)
+### 7.1 Round remarks 2 (02/12/2026, Pi 4)
 
-- **Telemetria no serviço:** o `RecordingReport` não traz `memory_rejections`, `trimmed_bytes` nem `memory_budget_bytes`; o caminho `--serve` usa sempre o teto automático (sem opção no RPC). `rejected_blocks` inclui as recusas por memória. Não foi alterado porque o codec do RPC é posicional e um campo novo quebraria clientes de outra versão.
-- **Custo fixo:** com 4.096 slots vazios a fila retém ~3,9 MiB (~990 B por slot) antes de qualquer backlog.
-- **Encerramento = drenagem:** o stop grava todo o backlog aceito. Com rotação a cada bloco e outro processo gravando 256 MB com fsync no mesmo pendrive, uma criação de segmento levou 2,4 s, a espera na fila chegou a 9,2 s e o encerramento passou de 3,0 s para 11,2 s, sem perda. Dimensione `TimeoutStopSec` pelo tempo de drenagem e de sincronização, não pela duração do bloco.
+- **Telemetry in service:**`RecordingReport` does not bring `memory_rejections`, `trimmed_bytes` or `memory_budget_bytes`; the `--serve` path always uses the automatic roof (no option in RPC).`rejected_blocks` includes memory refusals. It has not been changed because the codec of RPC is positional and a new field would break customers of another version.
+- **Fixed cost:** with 4.096 empty slots the queue retains ~3.9 MiB (~990 B per slot) before any backlog.
+- **Closing = drainage:** the stop saves all the accepted backlog. With rotation to each block and other process recording 256 MB with fsync on the same pendrive, a segment creation led 2.4 s, the queue waiting reached 9.2 s and the closure went from 3.0 s to 11.2 s, without loss. Dimensione `TimeoutStopSec` by the drainage time and synchronization, not by the duration of the block.

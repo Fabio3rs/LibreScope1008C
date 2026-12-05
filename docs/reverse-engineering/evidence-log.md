@@ -1,333 +1,333 @@
-# Registro de Evidências Técnicas (Evidence Log)
+# Technical Evidence Log
 
-Este registro documenta de forma estrita e verificável todas as evidências obtidas durante a engenharia reversa com endereços, offsets, binários de origem e nível de confiança.
+This record strictly and verifiably documents all evidence obtained during reverse engineering with addresses, offsets, source binaries and confidence level.
 
 ---
 
-### Evidência EV-001: Identificador USB e Enumeração de Hardware
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x100452F0` e `0x100451E0`
-* **Conteúdo Observado:**
+### Evidence EV-001: Identifier USB and Hardware Enumeration
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x100452F0` and `0x100451E0`
+* **Observed Content:**
   - String ANSI: `"#vid_0783&pid_5725#"`
   - GUID: `{4b6c73b2-015b-4855-8bb1-a7a6c03afa87}`
   - PDB Path em `0x10045470`: `D:\Project\1008Hantek\HTNTLVDll\Release\HTNTLVDll.pdb`
-* **Interpretação:** `HTNTLVDll.dll` é o componente responsável pelo controle de hardware do Hantek 1008C através de chamadas SetupAPI da Microsoft.
-* **Grau de Confiança:** **Confirmado** (100%).
+* **Interpretation:** `HTNTLVDll.dll` is the component responsible for the hardware control of Hantek 1008C through Microsoft's SetupAPI calls.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-002: Handshake e Inicialização do Dispositivo
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10004F80` (`dsoInitDevice`)
-* **Código Desmontado:**
-  - `movb $-0x50, (%esi)` -> Carrega o byte `0xB0`.
-  - `call 0x10002d80` -> Transmite 1 byte via Win32 `WriteFile` para o endpoint Bulk OUT.
-  - `call 0x10002a80` -> Lê 1 byte via Win32 `ReadFile` do endpoint Bulk IN.
-  - `cmpb $-0x50, (%esi)` -> Compara o byte retornado com `0xB0`.
-* **Interpretação:** O microcontrolador do Hantek 1008 responde com um eco do byte `0xB0` para confirmar presença e inicialização.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-002: Handshake and Device Initialization
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10004F80` (`dsoInitDevice`)
+* **Unmounted code:**
+  - `movb $-0x50, (%esi)` -> Load byte `0xB0`.
+  - `call 0x10002d80` -> Transmit 1 byte via Win32 `WriteFile` to the Bulk OUT endpoint.
+  - `call 0x10002a80` -> Read 1 byte via Win32 `ReadFile` of the endpoint Bulk IN.
+  - `cmpb $-0x50, (%esi)` -> Compares returned byte with `0xB0`.
+* **Interpretation:** The Hantek 1008 microcontroller responds with an echo of the byte `0xB0` to confirm presence and startup.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-003: Disparo de Captura e Polling de Status
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10007FD0` (`dsoStartCaptureData`) e `0x10003520` (`dsoCaptureFinish`)
-* **Código Desmontado:**
-  - `dsoStartCaptureData`: Transmite comando de 2 bytes `[0xA4, mode]`, aguarda eco de 1 byte `0xA4`.
-  - `dsoCaptureFinish`: Transmite comando de 2 bytes `[0xA5, 0x5A]`, lê 2 bytes do dispositivo. O segundo byte indica status da captura (onde `0x02` sinaliza buffer cheio / pronto para leitura).
-* **Interpretação:** O firmware opera em modo de amostragem em bloco para a memória RAM interna antes do descarregamento via USB.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-003: Status Capture and Polling Shooting
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10007FD0` (`dsoStartCaptureData`) and `0x10003520` (`dsoCaptureFinish`)
+* **Unmounted code:**
+  - `dsoStartCaptureData`: Transmits 2 bytes `[0xA4, mode]` command, awaits echo of 1 byte `0xA4`.
+  - `dsoCaptureFinish`: Transmits 2 bytes `[0xA5, 0x5A]` command, reads 2 bytes of the device. The second byte indicates capture status (where `0x02` signals full/Ready buffer).
+* **Interpretation:** The firmware operates in block sampling mode for internal RAM memory before unloading via USB.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-004: Leitura e Desentrelaçamento de Amostras
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10005480` (`dsoReadNormalData`) e `0x10004A60` (`dsoHTMiniReadNormalData`)
-* **Código Desmontado:**
-  - `dsoReadNormalData` consulta tamanho com comando `[0xC6, bank_id]` (bancos 2 e 3).
-  - Em seguida, itera enviando `[0xA6, bank_id]` e lendo pacotes USB de 64 bytes (32 amostras de 16 bits little-endian: `byte0 | (byte1 << 8)`).
-  - `dsoHTMiniReadNormalData` desentrelaça as amostras multiplexadas em 8 buffers dedicados de 8.000 bytes.
-* **Interpretação:** O ADC do Hantek 1008 transfere dados em pacotes USB Bulk de 64 bytes multiplexando os canais ativos.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-004: Sample Reading and Deinterlacing
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10005480` (`dsoReadNormalData`) and `0x10004A60` (`dsoHTMiniReadNormalData`)
+* **Unmounted code:**
+  - `dsoReadNormalData` query size with command `[0xC6, bank_id]` (2 and 3 banks).
+  - Then itera sending `[0xA6, bank_id]` and reading USB 64 bytes (32 samples of 16 bits little-endian: `byte0 | (byte1 << 8)`).
+  - `dsoHTMiniReadNormalData` deinterweave multiplexed samples into 8 dedicated 8.000 buffers bytes.
+* **Interpretation:** The ADC of Hantek 1008 transfers data in USB Bulk packages from 64 bytes multiplexing active channels.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-005: Formato Binário de Oscilogramas Automotivos (.amr)
-* **Binário:** `Scope.exe`
-* **Endereço/RVA:** `0x00402FA0` (`FUN_00402fa0`)
-* **Código Descompilado:**
-  - Valida assinatura `L"HTK-DSO-AM"` (20 bytes).
-  - Lê `num_channels` (`uint16_t`) e `num_points` (`uint32_t`).
-  - Lê metadados de calibração de cada canal (2 x `double` = 16 bytes por canal).
-  - Lê `num_points * 4` bytes por canal de dados em ponto flutuante (`float32_t`).
-* **Experimento de Verificação:** Script Python decodificou perfeitamente `AM_ACTUATORS_CCSV.amr` com tamanho idêntico de 5.910 bytes e valores analógicos consistentes com atuador automotivo (0 a 15V).
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-005: Automotive Oscillogram Binary Format (.amr)
+* **Binary:**`Scope.exe`
+* **Address/RVA:**`0x00402FA0` (`FUN_00402fa0`)
+* **Decompiled code:**
+  - Validate `L"HTK-DSO-AM"` signature (20 bytes).
+  - Reads `num_channels` (`uint16_t`) and `num_points` (`uint32_t`).
+  - Read calibration metadata of each channel (2 x `double` = 16 bytes per channel).
+  - Read `num_points * 4` bytes per floating point data channel (`float32_t`).
+* **Verification Experiment:** Python script perfectly decoded `AM_ACTUATORS_CCSV.amr` with identical size of 5,910 bytes and analog values consistent with automotive actuator (0 to 15V).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-006: Keepalive Watchdog Ping
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10008060` (`dsoStartWatch`)
-* **Código Desmontado:**
-  - `movb $-0xd, (%esi)` -> Carrega o byte `0xF3`.
-  - Transmite 1 byte via `WriteFile`, aguarda eco de 1 byte `0xF3`.
-* **Interpretação:** Keepalive periódico disparado a cada ~250 ms pela thread de monitoramento para impedir timeout no microcontrolador.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-006: Keepalive Watchdog Ping
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10008060` (`dsoStartWatch`)
+* **Unmounted code:**
+  - `movb $-0xd, (%esi)` -> Load byte `0xF3`.
+  - It transmits 1 byte via `WriteFile`, awaiting echo of 1 byte `0xF3`.
+* **Interpretation:** Keepalive periodic fired to each ~250 ms by the monitoring thread to prevent timeout in the microcontroller.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-007: Posição Horizontal de Trigger e Base de Tempo
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10006CC0` (`dsoSetHTrigPos`)
-* **Código Desmontado:**
-  - `movb $-0x54, (%esi)` -> Carrega o byte `0xAC`.
-  - Empacota 3 inteiros em formato Big-Endian: `uint16_t` (2B), `uint24_t` (3B) e `uint24_t` (3B), totalizando 9 bytes de comando.
-* **Interpretação:** Configura a posição de disparo pré/pós trigger e o escalonador de tempo de aquisição.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-007: Trigger Horizontal Position and Time Base
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10006CC0` (`dsoSetHTrigPos`)
+* **Unmounted code:**
+  - `movb $-0x54, (%esi)` -> Load byte `0xAC`.
+  - Entire 3 package in Big-Endian format: `uint16_t` (2B), `uint24_t` (3B) and `uint24_t` (3B), totaling 9 bytes of command.
+* **Interpretation:** Sets the firing position pré/pós trigger and the acquisition time scheduler.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-008: Calibração de Auto-Zero (GND)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10006A60` (`dsoSetGND`) e `0x10003BF0` (`dsoExitGND`)
-* **Código Desmontado:**
-  - `dsoSetGND`: Envia `0xF5`, comuta os relés/chaves do frontend analógico para o terra interno para medição do offset de repouso do ADC.
-  - `dsoExitGND`: Envia `0xF6`, reconecta as entradas BNC frontais ao sinal sob teste.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-008: Auto-Zero Calibration (GND)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10006A60` (`dsoSetGND`) and `0x10003BF0` (`dsoExitGND`)
+* **Unmounted code:**
+  - `dsoSetGND`: Sends `0xF5`, switches the relés/chaves from the analog frontend to the internal ground for measurement of the rest offset of the ADC.
+  - `dsoExitGND`: Sends `0xF6`, reconnects the front BNC inputs to the signal under test.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-009: Tratamento de Canais Ímpares ("Dummy Lanes") e Máscara ADC
-* **Binário:** `HTNTLVDll.dll` e `libsigrok` PR #301
+### Evidence EV-009: Treatment of Odd Channels ("Dummy Lanes") and Mask ADC
+* **Binary:**`HTNTLVDll.dll` and `libsigrok` PR #301
 * **Comportamento Comprovado:**
-  - Se o usuário ativa 3, 5 ou 7 canais, o hardware amostra 4, 6 ou 8 pistas multiplexadas.
-  - A canaleta excedente contém amostras inválidas (dummy lane) e é descartada pelo driver host.
-  - O ADC de 12 bits armazena dados em palavras little-endian de 16 bits; os 4 bits superiores são mascarados com `& 0x0FFF`.
-* **Grau de Confiança:** **Confirmado** (100%).
+  - If the user activates 3, 5 or 7 channels, the sample hardware 4, 6 or 8 multiplexed tracks.
+  - The excess channel contains invalid samples (dummy lane) and is discarded by the host driver.
+  - ADC of 12 bits stores data in little-endian 16 bits; the 4 upper bits are masked with `& 0x0FFF`.
+* **Trust Grade:** **Confirmed** (100%).
 
 
 ---
 
-### Evidência EV-010: Nível de Trigger de Hardware via DAC (0xAB)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10007A60` (`dsoSetTrigLevel`)
-* **Código Desmontado:**
-  - `movb $-0x55, (%esi)` -> Carrega o byte `0xAB`.
-  - `shr $8, %eax; and $0x0F, %al` -> Byte 1: 4 bits superiores do nível (DAC 12-bit).
-  - `movb %dl, 2(%esi)` -> Byte 2: 8 bits inferiores do nível.
-* **Interpretação:** Programa a tensão de limiar de disparo analógico enviando a palavra de 12 bits para o conversor D/A interno do trigger de hardware.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-010: Hardware Trigger Level via DAC (0xAB)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10007A60` (`dsoSetTrigLevel`)
+* **Unmounted code:**
+  - `movb $-0x55, (%esi)` -> Load byte `0xAB`.
+  - `shr $8, %eax; and $0x0F, %al` -> Byte 1: 4 higher level bits (DAC 12-bit).
+  - `movb %dl, 2(%esi)` -> Byte 2: 8 lower level bits.
+* **Interpretation:** Program analog trigger threshold voltage by sending the 12 word bits to the internal D/A hardware trigger converter.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-011: Leitura de Versão do Firmware ARM (0xE9)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10003CE0` (`dsoGetARMVersion`)
-* **Código Desmontado:**
-  - Envia pacote de 1 byte `0xE9`.
-  - Executa `ReadFile` no Endpoint IN aguardando 2 bytes de resposta.
+### Evidence EV-011: ARM Firmware Version Reading (0xE9)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10003CE0` (`dsoGetARMVersion`)
+* **Unmounted code:**
+  - Sends 1 package byte `0xE9`.
+  - Runs `ReadFile` on Endpoint IN waiting for 2 bytes of response.
   - Retorna `major_version = buffer[0]` e `minor_version = buffer[1]`.
-* **Interpretação:** Identificação formal do firmware do microcontrolador ARM Cypress/NXP embarcado.
-* **Grau de Confiança:** **Confirmado** (100%).
+* **Interpretation:** Formal identification of the microcontroller's firmware ARM Cypress/NXP embedded.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-012: Upload de Padrão Arbitrário para Gerador DDS (0xA1)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x100035C0` (`dsoDownload`)
-* **Código Desmontado:**
-  - Envia cabeçalho `[0xA1, len_low, len_high | 0x80]`.
-  - Transfere os dados da forma de onda em blocos de até 64 bytes com confirmação por eco.
-  - Envia pacote terminador com o bit 15 (`0x80`) zerado para comitar o padrão na SRAM do gerador.
-* **Interpretação:** Protocolo de streaming de formas de onda arbitrárias e simulação de sensores para as 8 saídas lógicas/geradoras.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-012: Arbitrary Standard Upload for DDS Generator (0xA1)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x100035C0` (`dsoDownload`)
+* **Unmounted code:**
+  - Sends `[0xA1, len_low, len_high | 0x80]` header.
+  - Transfer waveform data in blocks up to 64 bytes with echo confirmation.
+  - Sends the 15 bit (`0x80`) zeroed to commit the default on the SRAM of the generator.
+* **Interpretation:**Screen streaming protocol for arbitrary waveforms and sensor simulation for 8 outputs lógicas/geradoras.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-013: Leitura de Tabelas de Calibração da EEPROM (0xB5/0xB6 e 0xF7/0xF8/0xFA)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10005360` (`dsoReadCalData`) e `0x100050A0` (`dsoReadAmpCalData`)
-* **Código Desmontado:**
-  - `dsoReadCalData`: Opcodes `0xB5` e `0xB6` leem 2 bancos de 64 bytes de calibração de zero/offset.
-  - `dsoReadAmpCalData`: Opcodes `0xF7` (64 bytes), `0xF8` (64 bytes) e `0xFA` (56 bytes) recuperam as matrizes de ganho da memória não-volátil.
-* **Interpretação:** O dispositivo armazena calibrações de fábrica por canal e faixa de tensão na EEPROM I2C acessível através destes comandos.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-013: Reading EEPROM Calibration Tables (0xB5/0xB6 and 0xF7/0xF8/0xFA)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10005360` (`dsoReadCalData`) and `0x100050A0` (`dsoReadAmpCalData`)
+* **Unmounted code:**
+  - `dsoReadCalData`: Opcodes `0xB5` and `0xB6` leem 2 banks 64 bytes calibration zero/offset.
+  - `dsoReadAmpCalData`: Opcodes `0xF7` (64 bytes), `0xF8` (64 bytes) and `0xFA` (56 bytes) recover non-volatile memory gain matrices.
+* **Interpretation:** The device stores factory calibrations per channel and voltage range on EEPROM I2C accessible through these commands.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-014: Distinção entre Modos Scan (0xC9/0xCA) e Roll (0xC7/0xC8)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x100055E0` (`dsoReadScanRollData`)
-* **Código Desmontado:**
-  - Se modo Scan: consulta contagem disponível via `0xC9` e drena blocos com `0xCA`.
-  - Se modo Roll: consulta contagem disponível via `0xC7` (199) e drena blocos com `0xC8` (200).
-* **Interpretação:** Confirmação definitiva da existência de buffers e caminhos de hardware dedicados no firmware para o modo contínuo tipo registrador de deslocamento (Roll) e varredura contínua de baixa frequência (Scan).
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-014: Distinction between Scan (0xC9/0xCA) and Roll (0xC7/0xC8) Modes
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x100055E0` (`dsoReadScanRollData`)
+* **Unmounted code:**
+  - If Scan mode: query count available via `0xC9` and drain blocks with `0xCA`.
+  - If Roll mode: consultation count available via `0xC7` (199) and drain blocks with `0xC8` (200).
+* **Interpretation:** Definitive confirmation of the existence of buffers and dedicated hardware paths in the firmware for the continuous mode type displacement logger (Roll) and continuous low-frequency scan (Scan).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-015: Algoritmo de Ignição Secundária (AMCalSecondaryIgnitionPlugLead)
-* **Binário:** `MeasDll.dll`
-* **Endereço/RVA:** `0x10001D00` (`AMCalSecondaryIgnitionPlugLead`)
-* **Código Desmontado:**
-  - Varredura de amostras com inversão de polaridade dinâmica para suportar bobinas convencionais e waste-spark.
-  - Pico de tensão da centelha: `*param_5 = abs(max - min)`.
-  - Tempo de subida do disparo: `*param_4 = (idx_peak - idx_start) * dt`.
-  - Avança 50 amostras para superar o ringing do arco e busca a oscilação de fim de queima.
-  - Tempo de queima (burn time): `*param_6 = (idx_end_burn - idx_start) * dt`.
-  - Tensão média da centelha: `*param_7 = sum(samples[idx_start+1..idx_end_burn]) / (idx_end_burn - idx_start)`.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-015: Secondary Ignition Algorithm (AMCalSecondaryIgnitionPlugLead)
+* **Binary:**`MeasDll.dll`
+* **Address/RVA:**`0x10001D00` (`AMCalSecondaryIgnitionPlugLead`)
+* **Unmounted code:**
+  - Sample sweep with dynamic polarity inversion to support conventional coils and waste-spark.
+  - Spark voltage spike: `*param_5 = abs(max - min)`.
+  - Ascent time: `*param_4 = (idx_peak - idx_start) * dt`.
+  - Advance 50 samples to overcome arc ringing and search for end-of-burn oscillation.
+  - Burn time: `*param_6 = (idx_end_burn - idx_start) * dt`.
+  - Average spark voltage: `*param_7 = sum(samples[idx_start+1..idx_end_burn]) / (idx_end_burn - idx_start)`.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-016: Conversão e Apresentação de Diagnóstico Automotivo no GUI
-* **Binário:** `Scope.exe`
-* **Endereço/RVA:** `0x00401360` (`CAutomotive::FormatDiagnosis`)
-* **Código Desmontado:**
+### Evidence EV-016: Conversion and Presentation of Automotive Diagnosis in GUI
+* **Binary:**`Scope.exe`
+* **Address/RVA:**`0x00401360` (`CAutomotive::FormatDiagnosis`)
+* **Unmounted code:**
   - Invoca `AMCalSecondaryIgnitionPlugLead`.
-  - Converte código ADC para kV e Volts: `V = (adc_counts * volt_div * 8.0) / 4095.0`.
-  - Formata string de diagnóstico: `CH%d Automitve: FIRE=%s, BURN VOLT=%s, BURN TIME=%s, DUR=%s`.
-  - Se valor $\le 0.0$, emite `******` indicando ausência de centelha detectada.
-* **Grau de Confiança:** **Confirmado** (100%).
+  - Convert ADC code to kV and Volts: `V = (adc_counts * volt_div * 8.0) / 4095.0`.
+  - Diagnostic string format: `CH%d Automitve: FIRE=%s, BURN VOLT=%s, BURN TIME=%s, DUR=%s`.
+  - If $\le 0.0$ value, it emits `******` indicating absence of detected spark.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-017: Algoritmo de Medição de Pico e Vpp
-* **Binário:** `MeasDll.dll`
-* **Endereço/RVA:** `0x10001240` (`PreMeas`) e `0x10001830` (`CalVpp`)
-* **Código Desmontado:**
-  - `PreMeas` rastreia os 5 maiores picos e os 5 menores vales em uma única passada para filtragem de espúrios.
+### Evidence EV-017: Peak and Vpp Measurement Algorithm
+* **Binary:**`MeasDll.dll`
+* **Address/RVA:**`0x10001240` (`PreMeas`) and `0x10001830` (`CalVpp`)
+* **Unmounted code:**
+  - `PreMeas` Tracks 5 major peaks and 5 Smaller valleys in a single pass for filtering spurious.
   - `CalVpp` aplica: `((volt_div * 8.0) / 4095.0) * (top_max - top_min)`.
-* **Grau de Confiança:** **Confirmado** (100%).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-018: Motor FFT Radix-2 e 6 Janelas de Ponderação
-* **Binário:** `HTFFTDll.dll`
-* **Endereço/RVA:** `0x10001350` (`dsoHTFFT`) e `0x100010C0` (`SetFFTWindow`)
-* **Código Desmontado:**
-  - FFT Radix-2 Cooley-Tukey com reversão de bits e cálculo de borboleta complexa.
-  - 6 janelas suportadas: Retangular (0), Hanning (1), Hamming (2), Blackman (3), Triangular (4), Flattop (5).
-  - Escala em dBV: `20.0 * log10(magnitude)`.
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-018: Motor FFT Radix-2 and 6 Weight Window
+* **Binary:**`HTFFTDll.dll`
+* **Address/RVA:**`0x10001350` (`dsoHTFFT`) and `0x100010C0` (`SetFFTWindow`)
+* **Unmounted code:**
+  - FFT Radix-2 Cooley-Tukey with bit reversal and complex butterfly calculation.
+  - 6 supported windows: Rectangular (0), Hanning (1), Hamming (2), Blackman (3), Triangular (4), Flattop (5).
+  - Scale in dBV: `20.0 * log10(magnitude)`.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-019: Pipeline de Mapeamento Amostra-Pixel
-* **Binário:** `HTDisplayDll.dll`
-* **Endereço/RVA:** `0x10003460` (`HTDrawWaveInYTNew`)
-* **Código Desmontado:**
+### Evidence EV-019: Sample-Pixel Mapping Pipeline
+* **Binary:**`HTDisplayDll.dll`
+* **Address/RVA:**`0x10003460` (`HTDrawWaveInYTNew`)
+* **Unmounted code:**
   - Fator vertical: `dy = (height * 0.0002442002442) / v_zoom` (onde $0.0002442 \approx 1/4095$).
   - Mapeamento: $Y = (\text{v\_zero\_ref} - \text{sample}) \times dy + \text{top}$.
   - Fator horizontal: $dx = (\text{width} / \text{points}) / \text{time\_zoom}$.
-* **Grau de Confiança:** **Confirmado** (100%).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-020: Semântica dos Protocolos Roll (0xC7/0xC8) e Scan (0xC9/0xCA)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x100055E0` (`dsoReadScanRollData`), `0x10004C00` (`dsoHTMiniReadRollData`), `0x10004E30` (`dsoHTMiniReadScanData`)
-* **Código Desmontado:**
-  - `dsoReadScanRollData` implementa a máquina de drenagem de buffers circulares USB contínuos:
-    - Modo Scan (`param_4 == 1`):
-      1. Envia comando `0xC9` (1 byte).
-      2. Lê resposta de 2 bytes: `avail = (buf[0] << 8) | buf[1]` (contagem de bytes big-endian).
-      3. Limita contagem a 8.000 bytes.
-      4. Calcula pacotes de 64 bytes: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
-      5. Para cada pacote: envia comando `0xCA` (1 byte) e lê 64 bytes (`0x40`) do Endpoint IN.
-      6. Amostras desempacotadas como palavras de 16 bits little-endian: `sample = buf[2*i] | (buf[2*i+1] << 8)`.
+### Evidence EV-020: Semantics of Roll Protocols (0xC7/0xC8) and Scan (0xC9/0xCA)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x100055E0` (`dsoReadScanRollData`),`0x10004C00` (`dsoHTMiniReadRollData`),`0x10004E30` (`dsoHTMiniReadScanData`)
+* **Unmounted code:**
+  - `dsoReadScanRollData` implements continuous circular buffer drainage machine USB:
+    - Scan Mode (`param_4 == 1`):
+      1. Sends `0xC9` (1 byte) command.
+      2. Reads 2 response bytes: `avail = (buf[0] << 8) | buf[1]` (big-endian byte count).
+      3. Limits count to 8,000 bytes.
+      4. Calculates 64 bytes packages: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
+      5. For each package: Sends `0xCA` (1 byte) command and reads 64 bytes (`0x40`) Endpoint IN.
+      6. Samples unpacked as words from 16 bits little-endian: `sample = buf[2*i] | (buf[2*i+1] << 8)`.
     - Modo Roll (`param_4 == 2`):
-      1. Envia comando `0xC7` (199 dec, 1 byte).
-      2. Lê resposta de 2 bytes: `avail = (buf[0] << 8) | buf[1]` (contagem de bytes big-endian).
-      3. Limita contagem a 8.000 bytes.
-      4. Calcula pacotes de 64 bytes: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
-      5. Para cada pacote: envia comando `0xC8` (200 dec, 1 byte) e lê 64 bytes (`0x40`) do Endpoint IN.
+      1. Sends command `0xC7` (199 dec, 1 byte).
+      2. Reads 2 response bytes: `avail = (buf[0] << 8) | buf[1]` (big-endian byte count).
+      3. Limits count to 8,000 bytes.
+      4. Calculates 64 bytes packages: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
+      5. For each package: Sends `0xC8` command (200 dec, 1 byte) and reads 64 bytes (`0x40`) from Endpoint IN.
   - `dsoHTMiniReadRollData`:
-    - Estrutura de dados multiplexada no buffer: linha de amostras com largura `user_ch_count + 1`. A última palavra da linha é a leitura analógica do sensor de temperatura interno do microcontrolador Cypress/ARM:
+    - Multiplexed data structure in the buffer: sample line with width `user_ch_count + 1`. The last word of the line is analog reading of the Cypress/ARM internal temperature sensor:
       $\text{V}_{\text{sense}} = \frac{\text{adc} \times 3.3}{4095.0}$, $T(^\circ\text{C}) = \frac{1.42 - \text{V}_{\text{sense}}}{0.00435} + 15.0$.
-* **Grau de Confiança:** **Confirmado** (100%).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-021: Leitura de Bancos de Memória no Modo Triggered (0xC6/0xA6)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10005480` (`dsoReadNormalData`)
-* **Código Desmontado e Captura PCAP:**
-  - Itera sobre os bancos de hardware `sVar5 = 2` e `sVar5 = 3`:
-    1. Consulta tamanho do banco: envia `[0xC6, bank_id]` (2 bytes).
-    2. Lê resposta de 2 bytes: **BIG-ENDIAN** comprovado em `captura1.pcapng` (frame 140: `[0x0F, 0xA0]`) e no assembly Ghidra (`uVar1 = CONCAT11(*_Dst, _Dst[1])`), resultando em $(0x0F \ll 8) | 0xA0 = 4000$ bytes por banco.
-    3. Drena dados do banco: para cada bloco de 64 bytes ($\lceil 4000/64 \rceil = 63$ pacotes), envia `[0xA6, bank_id]` (2 bytes) e lê 64 bytes do Endpoint IN. O último pacote contém 32 bytes válidos e 32 bytes de preenchimento que são truncados na contagem de 4000 bytes.
-* **Grau de Confiança:** **Confirmado** (100% - auditado em Ghidra e no barramento USB físico).
+### Evidence EV-021: Reading Memory Banks in Triggered Mode (0xC6/0xA6)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10005480` (`dsoReadNormalData`)
+* **Unmounted Code and Capture PCAP:**
+  - Itera on the hardware banks `sVar5 = 2` and `sVar5 = 3`:
+    1. Database size query: Sends `[0xC6, bank_id]` (2 bytes).
+    2. Reads 2 response bytes: **BIG-ENDIAN** proven in `captura1.pcapng` (frame 140: `[0x0F, 0xA0]`) and assembly Ghira (`uVar1 = CONCAT11(*_Dst, _Dst[1])`), resulting in $(0x0F \ll 8) | 0xA0 = 4000$ bytes per bank.
+    3. Drains database data: for each block of 64 bytes ($\lceil 4000/64 \rceil = 63$ packages), sends `[0xA6, bank_id]` (2 bytes) and reads 64 bytes of the Endpoint IN. The last package contains valid 32 bytes and 32 bytes of fill which are truncated in the 4000 bytes count.
+* **Trust Grade:** **Confirmed** (100% - audited in Ghira and physical USB bus).
 
 ---
 
-### Evidência EV-023: Consumo Obrigatório de ACKs em Comandos de Configuração
-* **Binário:** `HTNTLVDll.dll`
-* **Capturas USB:** `captura1.pcapng` e `captura2.pcapng`
+### Evidence EV-023: Required consumption of ACKs in Configuration Commands
+* **Binary:**`HTNTLVDll.dll`
+* **USB:**`captura1.pcapng` and `captura2.pcapng`
 * **Comportamento Comprovado:**
-  - Todos os comandos de controle (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, `0xF5`, `0xF6`, etc.) geram uma resposta de 1 byte no Endpoint IN `0x81`, contendo o próprio opcode como confirmação de recebimento (ACK).
-  - O driver host deve obrigatoriamente consumir o ACK de cada comando antes de prosseguir; caso contrário, os bytes de ACK permanecem na FIFO do endpoint e desincronizam as consultas subsequentes (`0xC6`, `0xA5`, etc.).
-* **Grau de Confiança:** **Confirmado** (100%).
+  - All control commands (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, `0xF5`, `0xF6`, etc.) generate a response of 1 byte in Endpoint IN `0x81`, containing its own optcode as a confirmation of receipt (ACK).
+  - The host driver must consume the ACK from each command before proceeding; otherwise the bytes of ACK remain in the endpoint FIFO and desynchronize subsequent queries (`0xC6`, `0xA5`, etc.).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-024: Sensor de Temperatura Interno em Modo Normal (0xE4/0xE6)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10004310` (`dsoGetNowT`)
-* **Comportamento no Barramento:**
-  - Envia `[0xE4, 0x01]` e lê ACK de 1 byte `[0xE4]`.
-  - Envia `[0xE6, 0x01]` e lê 10 bytes do Endpoint IN `0x81` (5 palavras little-endian de 16 bits do ADC do STM32/ARM).
-  - Equação original do fabricante:
+### Evidence EV-024: Normal Mode Internal Temperature Sensor (0xE4/0xE6)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10004310` (`dsoGetNowT`)
+* **Behaviour on Bus:**
+  - Send `[0xE4, 0x01]` and read ACK from 1 byte `[0xE4]`.
+  - Envia `[0xE6, 0x01]` and reads 10 bytes do Endpoint IN `0x81` (5 Little-endian words of 16 bits do ADC do STM32/ARM).
+  - Manufacturer's original equation:
     $$V_{\text{sense}} = \frac{\text{sum}(w_0..w_4) / 5 \times 3.3}{4095.0}$$
     $$T(^\circ\text{C}) = \frac{1.42 - V_{\text{sense}}}{0.00435} + 15.0$$
-  - Validação experimental em `captura1.pcapng` (frame 1808: `[D3 06 CF 06 CD 06 CD 06 CE 06]`, média = 1742.8 counts, $V_{\text{sense}} = 1.4045\,\text{V}$) resultando em $18.6^\circ\text{C}$ (temperatura ambiente real de bancada).
-* **Grau de Confiança:** **Confirmado** (100%).
+  - Experimental validation in `captura1.pcapng` (frame 1808: `[D3 06 CF 06 CD 06 CD 06 CE 06]`, average = 1742.8 counts, $V_{\text{sense}} = 1.4045\,\text{V}$) resultando em $18.6^\circ\text{C}$ (real bench room temperature).
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-025: Comandos de Diagnóstico e Calibração de Fábrica (0xE5/0xE9)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10003CE0` (`dsoGetARMVersion`), `0x10003E00` (`dsoGetCalT`)
+### Evidence EV-025: Factory Diagnostic and Calibration Commands (0xE5/0xE9)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10003CE0` (`dsoGetARMVersion`), `0x10003E00` (`dsoGetCalT`)
 * **Comportamento Comprovado:**
-  - `0xE9`: Envia 1 byte, lê 2 bytes (`0x01, 0x09`) indicando a versão de firmware `1.9` do microcontrolador ARM.
-  - `0xE5`: Envia 1 byte, lê 2 bytes (`0xE4, 0x06` = 1764 counts) correspondentes à temperatura registrada durante a calibração de fábrica.
-* **Grau de Confiança:** **Confirmado** (100%).
+  - `0xE9`: Sends 1 byte, reads 2 bytes (`0x01, 0x09`) indicating the `1.9` firmware version of the ARM microcontroller.
+  - `0xE5`: Sends 1 byte, reads 2 bytes (`0xE4, 0x06` = 1764 accounts) corresponding to the temperature recorded during factory calibration.
+* **Trust Grade:** **Confirmed** (100%).
 
 ---
 
-### Evidência EV-026: Validação Física de Forma de Onda em CH1 (Batch 47)
-* **Captura:** `captura1.pcapng` (t = 71.058 s, frames 26270 a 26800)
-* **Condições do Hardware:**
-  - Sinal de teste: Onda quadrada externa de 1.0 kHz conectada ao canal 1.
-  - Configuração: Taxa de 100 kSa/s (`A3 = 0x11`), Faixa 1V/div (`A2 = 0x03`).
-  - Banco 2 (250 amostras/canal) + Banco 3 (250 amostras/canal) = 500 amostras contínuas por canal.
-* **Resultados Auditados:**
-  - CH1: Nível baixo em 1994 counts (0V), nível alto em 2217 counts (2V), excursão de 223 counts.
-  - Período: exatamente 100 amostras (50 amostras em nível alto, 50 amostras em nível baixo) = $1.000\,\text{ms} = 1.000\,\text{kHz}$, ciclo de trabalho exato de 50.0%.
-  - CH2..CH8: Completamente em repouso no nível do terra (1984..2009 counts, excursão máxima de ruído $\le 4$ counts = $0.09\%$ da escala).
-  - Continuidade de fase perfeitamente preservada na transição entre o Banco 2 e o Banco 3.
-* **Grau de Confiança:** **Confirmado** (100% - verificado experimentalmente e reproduzido na suíte `test_usb_replay`).
+### Evidence EV-026: Physical Waveform Validation in CH1 (Batch 47)
+* **Capture:** `captura1.pcapng` (t = 71.058 s, frames 26270 to 26800)
+* **Hardware Conditions:**
+  - Test signal: External square wave of 1.0 kHz connected to the 1 channel.
+  - Configuration: 100 rate kSa/s (`A3 = 0x11`), 1V/div range (`A2 = 0x03`).
+  - Bank 2 (250 amostras/canal) + Bank 3 (250 amostras/canal) = 500 continuous samples per channel.
+* **Audited Results:**
+  - CH1: Low level in 1994 counts (0V), high level in 2217 counts (2V), 223 counts tour.
+  - Period: exactly 100 samples (50 high level samples, 50 low level samples) = $1.000\,\text{ms} = 1.000\,\text{kHz}$, 50.0% exact work cycle.
+  - CH2..CH8: Completely at rest at ground level (1984..2009 counts, maximum noise excursion $\le 4$ counts = $0.09\%$ scale).
+  - This is a phase continuity perfectly preserved in the transition between the Bank 2 and the Bank 3.
+* **Confidence level. Confirmed** (100% - experimentally checked and reproduced in the suite `test_usb_replay`).
 
 ---
 
-### Evidência EV-022: Polling de Estado de Disparo de Hardware (0xA5 0x5A)
-* **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x10003520` (`dsoCaptureFinish`)
-* **Código Desmontado:**
-  - Envia pacote de 2 bytes `[0xA5, 0x5A]` (palavra `0x5AA5` em little-endian).
-  - Executa leitura de 2 bytes do Endpoint IN.
-  - A DLL devolve o segundo byte. No caminho normal do `Scope.exe` em `0x00460810`, somente o estado 2 leva à rotina de leitura. A contagem nos dois PCAPs e a distinção do caminho Scan estão em [Protocolo USB](usb-protocol.md#prontidão-dos-bancos-no-modo-triggered).
-* **Grau de Confiança:** **Confirmado** (100%).
+### Evidence EV-022: Hardware Shooting State Polling (0xA5 0x5A)
+* **Binary:**`HTNTLVDll.dll`
+* **Address/RVA:**`0x10003520` (`dsoCaptureFinish`)
+* **Unmounted code:**
+  - Sends 2 bytes `[0xA5, 0x5A]` (word `0x5AA5` in little-endian).
+  - Run 2 bytes reading from Endpoint IN.
+  - The DLL returns the second byte. In the normal path of the `Scope.exe` in `0x00460810`, only the 2 state leads to the reading routine. The count on the two PCAPs and the Scan path distinction are in [Protocol USB](usb-protocol.md#bank-readiness-in-triggered-mode).
+* **Trust Grade:** **Confirmed** (100%).
 
 
-### Diagnóstico físico via WinUSB em 22/11/2026
+### Physical diagnosis via WinUSB in 22/11/2026
 
-O GhidrAssistMCP identificou as exportações pelos endereços de entrada na DLL. Em `0x10005360`, a rotina envia B5 e B6 separadamente e lê 64 bytes após cada comando. Em `0x100050A0`, as três transações são F7/64, F8/64 e FA/56. Uma sessão física retornou todos os cinco comprimentos previstos. Duas sessões independentes produziram respostas idênticas para B5, B6, F7 e F8. Os bytes das respostas desta unidade estão em `.work/driver-backup/diagnostic-reads.json`.
+GhidrAssistMCP identified exports from the entry addresses at DLL. In `0x10005360`, the routine sends B5 and B6 separately and reads 64 bytes after each command. In `0x100050A0`, the three transactions are F7/64, F8/64 and FA/56..A physical session returned all five predicted lengths. Two independent sessions produced identical responses for B5, B6, F7 and F8. The bytes of the responses of this unit are in `.work/driver-backup/diagnostic-reads.json`.
 
-Para o sensor interno, E4 01 recebeu ACK E4. E6 01 devolveu BF 06 BB 06 BA 06 BB 06 BB 06, equivalentes a 1727, 1723, 1722, 1723 e 1723 contagens. A fórmula nominal aplicada à média fornece 22,13 °C. A temperatura absoluta não foi comparada com um termômetro de referência.
+For the internal sensor, E4 01 received ACK E4. E6 01 returned BF 06 BB 06 BA 06 BB 06 BB 06, equivalent to 1727, 1723, 1722, 1723 and 1723 counts. The nominal formula applied to the average provides 22.13 °C. The absolute temperature was not compared with a reference thermometer.
 
-### Evidência EV-023: Download de padrão digital no slot 0
+### Evidence EV-023: Downloading digital standard on 0 slot
 
-Em `scope-generator-40-and-300-positions.pcapng.gz` (barramento 1, dispositivo 2), os quadros 416048–416075 registram B7, BF e cinco blocos B8, todos confirmados pelo instrumento. Os 300 bytes úteis coincidem byte a byte com as 300 posições ativas de `scope-edited-300-positions.squ`. SHA-256 do SQU: `0a4a6c042a9e5a550e5e81b87b346b548c2cfc11cd5a8a7999c73d6841088db9`. As capturas e padrões estão no [arquivo de evidências](evidence/generator/README.md). O fixture C++ em `tests/fixtures/generator_upload_fixture.hpp` reproduz os pacotes de comprimento e dados.
+In `scope-generator-40-and-300-positions.pcapng.gz` (1, 2 device), 416048–416075 frames record B7, BF and five B8 blocks, all confirmed by the instrument. 300 useful bytes coincide byte with 300 active `scope-edited-300-positions.squ` positions. SHA-256 of SQU: `0a4a6c042a9e5a550e5e81b87b346b548c2cfc11cd5a8a7999c73d6841088db9`. Catches and standards are in [evidence file](evidence/generator/README.md). C++ fixture in `tests/fixtures/generator_upload_fixture.hpp` reproduces the length and data packages.
 
-Uma captura posterior, `scope-generator-1440-output-off.pcapng.gz`, confirma 1.440 posições aceitas no slot 0 com a saída desligada, em 24 blocos B8. A leitura BA e a retenção após um ciclo de alimentação continuam pendentes. Com a saída configurada como ativa, a alteração independente de B9 recebeu ACK e as consultas A5 continuaram respondendo no modo de 100 µs. A reprodução elétrica e a persistência exigem outro ensaio. O relatório reúne os [quadros, endereços e condições de teste](generator.md).
+A later capture, `scope-generator-1440-output-off.pcapng.gz`, confirms 1.440 positions accepted on the 0 slot with the output turned off, on 24 blocks B8. BA reading and retention after a power cycle remain pending. With the output set as active, the independent change of B9 received ACK and the A5 queries continued responding in 100 μs mode. Electrical playback and persistence require another test. The report brings together [tables, addresses and test conditions](generator.md).

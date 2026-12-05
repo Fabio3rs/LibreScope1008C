@@ -1,107 +1,107 @@
-# Modelo de Padrão e Editor Digital D0..D7 (G29)
+# Pattern Model and Digital Editor for D0–D7 (G29)
 
-## 1. Visão Geral
-A tarefa **G29** inaugura o **Marco M6 (Gerador digital completo)** entregando o modelo unificado de padrão digital (`DigitalPatternModel`) e o editor de 8 trilhas (D0..D7) com suporte de 1 a 1.440 posições, compatibilidade bidirecional com o formato de arquivo binário `.squ` (2.926 bytes) do software original Hantek, parametrização direta em Hertz, microsegundos e RPM de 720°/360°, biblioteca canônica de presets automotivos e validação preventiva antes de qualquer transmissão USB.
+## 1. Overview
+The task **G29** opens the **Marco M6 (Full digital generator)** delivering the unified digital standard model (`DigitalPatternModel`) and the editor of 8 trilhas (D0..D7) with support of 1 to 1.440 positions, bidirectional compatibility with binary file format `.squ` (2,926 bytes) of the original Hantek software, direct parameterization in Hertz, microseconds and RPM de 720°/360°, canonical library of automotive presets and preventive validation before any transmission USB.
 
 ---
 
-## 2. Modelo Comum de Padrão Digital (`DigitalPatternModel`)
+## 2. Common Digital Standard Model (`DigitalPatternModel`)
 
-### 2.1 Estrutura e Geometria
-- **Canais / Trilhas Digitais:** 8 saídas lógicas LVTTL independentes (D0 a D7).
-- **Extensão da Tabela:** 1 a 1.440 pontos (padrão de 40 posições do editor original, expansível até 1.440 posições).
-- **Armazenamento:** Vetor de palavras de 16 bits, onde o byte menos significativo armazena os estados das trilhas D0..D7 (bit 0 = D0, ..., bit 7 = D7), espelhando a memória interna do aplicativo original (`Scope.exe`) e da DLL `HTNTLVDll.dll`.
+### 2.1 Structure and Geometry
+- **Channels / Digital Tracks:**8 independent logic outputs LVTTL (D0 to D7).
+- **Extension of Table:** 1 to 1,440 points (standard 40 positions of the original editor, expandable to 1.440 positions).
+- **Storage:**16 word vector bits, where the less significant byte stores the states of the D0..D7 tracks (bit 0 = D0, ..., bit 7 = D7), mirroring the internal memory of the original application (`Scope.exe`) and DLL `HTNTLVDll.dll`.
 
-### 2.2 Temporização e Grandezas Físicas
-O modelo converte dinamicamente entre as diferentes representações temporais:
-1. **Passo de Tempo ($t_{pos}$ ou `step_us`):** Duração de cada posição em microssegundos (faixa permitida: $1.0\,\mu\text{s}$ a $30.000.000.0\,\mu\text{s}$).
-2. **Frequência de Repetição ($f_{pat}$):** Frequência do padrão completo em Hertz:
+### 2.2 Time and Physical Greatness
+The model dynamically converts between the different temporal representations:
+1. **Step duration ($t_{pos}$ or `step_us`).** Time per position in microseconds, from $1.0\,\mu\text{s}$ to $30{,}000{,}000.0\,\mu\text{s}$.
+2. **Repeat Frequency ($f_{pat}$):** Full pattern frequency in Hertz:
    $$f_{pat} = \frac{1.000.000}{t_{pos} \times N_{pontos}}$$
-3. **Rotação Automotiva ($\text{RPM}$):**
-   - **Ciclo de 720° (Motor 4 Tempos, 2 voltas de virabrequim):**
+3. ** Automotive Rotation ($\text{RPM}$):**
+   - **720° (4 Engine Time, 2 crankshaft spins):**
      $$\text{RPM}_{720} = \frac{120.000.000}{t_{pos} \times N_{pontos}} \iff t_{pos} = \frac{120.000.000}{N_{pontos} \times \text{RPM}}$$
-   - **Ciclo de 360° (1 volta de virabrequim):**
+   - **360° (1 turn crankshaft):**
      $$\text{RPM}_{360} = \frac{60.000.000}{t_{pos} \times N_{pontos}} \iff t_{pos} = \frac{60.000.000}{N_{pontos} \times \text{RPM}}$$
 
 ---
 
-## 3. Formato Binário de Arquivo SQU (`SquFormat`)
+## 3. SQU file binary format (`SquFormat`)
 
-O formato de arquivo `.squ` do Hantek Scope.exe possui estrutura estrita de **2.926 bytes**:
-- **0x00–0x0F (16 bytes):** Assinatura mágica UTF-16LE `L"HTK-DSO\0"` (`48 00 54 00 4B 00 2D 00 44 00 53 00 4F 00 00 00`).
-- **0x10–0x17 (8 bytes):** `double` little-endian com a velocidade do passo em microssegundos (`speed_us`).
-- **0x18–0x19 (2 bytes):** `uint16_t` little-endian com a contagem de trilhas (`num_tracks`, padrão 8).
-- **0x1A–0x1D (4 bytes):** `uint32_t` little-endian com a quantidade de posições ativas (`num_points`, 1 a 1.440).
-- **0x1E–0x2D (16 bytes):** Bytes reservados zerados.
-- **0x2E–0xB6D (2.880 bytes):** Tabela de 1.440 palavras `uint16_t` em little-endian.
+Hantek `.squ` file format Scope.exe has strict structure of **2,926 bytes**:
+- **0x00–0x0F (16 bytes):**Magic signature UTF-16LE `L"HTK-DSO\0"` (`48 00 54 00 4B 00 2D 00 44 00 53 00 4F 00 00 00`).
+- **0x10–0x17 (8 bytes):**`double` little-endian with step speed in microseconds (`speed_us`).
+- **0x18–0x19 (2 bytes):**`uint16_t` little-endian with track count (`num_tracks`, standard 8).
+- **0x1A–0x1D (4 bytes):**`uint32_t` little-endian with the amount of active positions (`num_points`, 1 to 1.440).
+- **0x1E–0x2D (16 bytes):**Bytes reserved zeros.
+- **0x2E–0xB6D (2,880 bytes):**1.440 word table `uint16_t` in little-endian.
 
-A implementação em `hantek::storage::SquFormat` realiza a leitura e gravação garantindo validação de mágica, tamanho, limites de trilhas (3, 5, 8) e round-trip bit a bit com arquivos originais Hantek.
+The implementation in `hantek::storage::SquFormat` performs the reading and recording ensuring validation of magic, size, track limits (3, 5, 8) and round-trip bit by bit with original files Handek.
 
 ---
 
-## 4. Biblioteca de Presets Especializados (G29)
+## 4. Specialized Preset Library (G29)
 
 ### 4.1 Onda Quadrada (`make_square_wave`)
-- Gera sinais digitais com duty cycle configurável (5% a 95%) e frequência desejada em Hertz.
-- Trilha D0 recebe a onda quadrada principal; trilha D1 recebe a saída complementar em contrafase.
+- Generates digital signals with configurable duty cycle (5% to 95%) and desired frequency in Hertz.
+- D0 trail receives the main square wave; D1 track receives the additional counterphase output.
 
-### 4.2 Roda Fônica CKP 60-2 e Comando CMP (`make_ckp_60_2`)
-- Cobre o ciclo completo de 4 tempos (720°, 2 voltas de virabrequim).
-- Cada volta possui 60 posições de dente: 58 dentes ativos (50% de duty em nível alto/baixo) seguidos por 2 dentes ausentes em nível baixo contínuo (falha de sincronismo PMS).
-- **Correlação de Fase CKP x CMP:** A trilha D1 emite o sinal de comando de válvulas (CMP) com pulso de referência localizado na defasagem angular especificada (ex.: 90° após o vão de virabrequim), demonstrando a contagem de dentes e intervalos do ciclo de combustão.
+### 4.2 CKP 60-2 and CMP (`make_ckp_60_2`)
+- Cover the full cycle of 4 times (720°, 2 crankshaft turns).
+- Each lap has 60 tooth positions: 58 active teeth (50% duty level alto/baixo) followed by 2 missing teeth at continuous low level (PMS synchronism failure).
+- **CKP x CMP Phase Correlation:**The D1 track emits the valve control signal (CMP) with reference pulse located at the specified angular lag (e.g. 90° after the crankshaft span), demonstrating the teeth count and intervals of the combustion cycle.
 
-### 4.3 Roda Fônica CKP 36-1 (`make_ckp_36_1`)
-- Padrão comum em montadoras como Ford e motores industriais.
-- 36 posições de dente por volta: 35 dentes ativos seguidos por 1 dente ausente de sincronismo.
+### 4.3 CKP 36-1 (`make_ckp_36_1`)
+- Common pattern in automakers such as Ford and industrial motors.
+- 36 tooth positions around: 35 active teeth followed by 1 missing tooth of synchronism.
 
-### 4.4 Motor de Passo 4 Fases (`make_stepper_motor`)
-Gera as sequências lógicas de comutação nas 4 primeiras saídas digitais D0..D3:
-- **Full-Step (Passo Completo, 4 passos):** Dois enrolamentos energizados simultaneamente para máximo torque (`0011`, `0110`, `1100`, `1001`).
-- **Wave-Drive (Onda, 4 passos):** Um enrolamento energizado por vez para menor consumo (`0001`, `0010`, `0100`, `1000`).
-- **Half-Step (Meio-Passo, 8 passos):** Alternância entre 1 e 2 enrolamentos para dobro de resolução angular (`0001`, `0011`, `0010`, `0110`, `0010`, `0011`, `0001`, `1001`).
+### 4.4 Step Engine 4 Phases (`make_stepper_motor`)
+Generates the logical switching sequences in the first 4 digital outputs D0..D3:
+- **Full-Step (Full Pass, 4 steps):**Two windings energized simultaneously for maximum torque (`0011`, `0110`, `1100`, `1001`).
+- **Wave-Drive (Wave, 4 steps):** One energized winding at a time for lower consumption (`0001`, `0010`, `0100`, `1000`).
+- **Half-Step (Half-Step, 8 steps):**Alternance between 1 and 2 windings for double angular resolution (`0001`, `0011`, `0010`, `0110`, `0010`, `0011`, `0001`, `1001`).
 
 ---
 
-## 5. Preparação para o Protocolo USB (G08 / G30)
+## 5. Preparation for USB Protocol (G08 / G30)
 
-O modelo encapsula a geração dos pacotes binários exigidos pelo firmware STM32F103 do Hantek 1008C:
-1. **Comando de Comprimento (`0xBF`):** `[0xBF, len_lo, len_hi]`.
-2. **Transferência de Padrão (`0xB8`):** Fragmentação em blocos de 64 bytes (`[0xB8, chunk_idx, 62 bytes de dados]`). Para 1.440 pontos, gera exatamente 24 blocos ($23 \times 62 + 14 = 1.440$).
-3. **Configuração de Temporização (`0xB9`):** `[0xB9, modo, ticks_32b_le]`.
+The model encapsulates the generation of binary packages required by the Hantek 1008C STM32F103 firmware:
+1. ** Length Command (`0xBF`):** `[0xBF, len_lo, len_hi]`.
+2. **Standard Transfer (`0xB8`):**Block Fragmentation of 64 bytes (`[0xB8, chunk_idx, 62 bytes de dados]`).For 1,440 points, generates exactly 24 blocks ($23 \times 62 + 14 = 1.440$).
+3. **Timer Configuration (`0xB9`):**`[0xB9, modo, ticks_32b_le]`.
    - Modo 1 ($t_{pos} \ge 20\,\mu\text{s}$): $\text{ticks} = 24 \times t_{pos}$.
-   - Modo 2 ($t_{pos} < 20\,\mu\text{s}$): $\text{ticks} = 12 \times t_{pos} - \text{correção}$.
+   - 2 mode ($t_{pos} < 20\,\mu\text{s}$): $\text{ticks} = 12 \times t_{pos} - \text{correct}$.
 
 ---
 
-## 6. Integração com a Apresentação (`OscilloscopeController`)
+## 6. Integration with Presentation (`OscilloscopeController`)
 
-O controlador expõe as propriedades e métodos `Q_INVOKABLE` para o editor visual em Qt Quick:
+The controller exposes the properties and methods of `Q_INVOKABLE` for the Qt Quick visual editor:
 - Propriedades reativas: `generatorRunning`, `generatorPointCount`, `generatorTrackCount`, `generatorStepUs`, `generatorFrequencyHz`, `generatorRpm`, `generatorPresetName`.
-- Operações de edição e controle:
+- Edit and control operations:
   - `loadGeneratorSqu(path)` e `saveGeneratorSqu(path)`
   - `applyGeneratorPreset(presetName)`
   - `setGeneratorPointCount(points)`, `setGeneratorStepUs(stepUs)`, `setGeneratorFrequency(freqHz)`, `setGeneratorRpm(rpm)`
   - `setGeneratorBit(point, track, high)`, `toggleGeneratorBit(point, track)`, `invertGeneratorTrack(track)`
   - `getGeneratorPointMask(point)`, `getGeneratorTrackSamples(track)`, `getGeneratorSummary()`
 
-O editor Qt Quick abre e salva SQU, aplica predefinições, define o nível alto ou baixo de uma trilha em um intervalo inclusivo de pontos e altera o intervalo por ponto. A seleção do intervalo aparece sobre a trilha na prévia. A posição nos controles começa em 1 e as trilhas seguem a numeração D0–D7. As operações editam o modelo local compartilhado com a sessão. O painel Controlar gerador oferece envio da tabela, leitura para o editor, ativação e parada. A ativação pede confirmação e usa a tabela já configurada no backend. A interface indica quando há uma solicitação pendente e apresenta o estado informado pelo backend. A confirmação diferencia os pontos da tabela no backend e o último intervalo enviado dos valores do editor. O intervalo exibido vem da configuração enviada pelo host.
+The Qt Quick editor opens and saves SQU, applies presets, sets the high or low level of a track in an inclusive range of points and changes the interval by point. The selection of the interval appears over the track in the previous one. The position in the controls starts at 1 and the tracks follow the D0–D7 numbering. Operations edit the local template shared with the session. The Control generator panel provides sending the table, reading to the editor, activation, and stopping. The activation asks for confirmation and uses the table already configured in the backend. The interface indicates when there is a pending request and displays the state informed by the backend. Confirmation differentiates the points of the table in the backend and the last range sent from the editor values. The displayed range comes from the configuration sent by the host.
 
-Em modo serviço, o booleano retornado pelos métodos do gerador indica que o pedido foi aceito pelo controlador. `generatorRequestPending` permanece ativo até a resposta ou o desligamento do transporte. A confirmação e o erro chegam pelas propriedades de estado do gerador. Restaurar uma sessão carrega sua tabela no editor e o upload ao dispositivo exige uma solicitação explícita.
+In service mode, the boolean returned by the generator methods indicates that the request was accepted by the controller. `generatorRequestPending` remains active until the response or shutdown of the transport. Confirmation and error arrive by the generator status properties. Restore a session loads its table in the editor and uploading to the device requires an explicit request.
 
-A prévia usa uma cópia do modelo atualizada por `generatorPatternChanged`. O Scene Graph desenha cada transição na posição correspondente da tabela, incluindo pulsos de um único ponto em tabelas de 1.440 posições. A leitura dos cursores usa o período do padrão exibido.
+The preview uses a copy of the model updated by `generatorPatternChanged`. Scene Graph draws each transition at the corresponding table position, including single point pulses in 1.440 positions tables. Reading the cursors uses the default period displayed.
 
 ---
 
-## 7. Testes Automatizados
+## 7. Automatic Tests
 
-A suíte `test_digital_pattern` (42/42 testes no CTest) valida:
-1. Edição individual de bits, máscaras, pulsos e redimensionamento.
-2. Cálculos de frequência e rotação em 720° e 360°.
-3. Serialização e round-trip binário de arquivos SQU de 2.926 bytes.
-4. Carregamento de arquivos `.squ` reais do fornecedor.
-5. Padrão CKP 60-2 e correlação de fase com CMP.
-6. Padrão CKP 36-1.
-7. Sequências de motor de passo de 4 fases (Full, Wave, Half).
-8. Formatação dos pacotes do protocolo USB (`0xBF`, `0xB8`, `0xB9`).
-9. Rejeição preventiva de parâmetros ilegais.
-10. Integração completa com o `OscilloscopeController`.
+The `test_digital_pattern` suite (42/42 tests on CTest) validates:
+1. Individual editing of bits, masks, pulses and resizing.
+2. Frequency and rotation calculations in 720° and 360°.
+3. Serialization and binary round-trip SQU files from 2,926 bytes.
+4. Real supplier `.squ` file loading.
+5. Standard CKP 60-2 and phase correlation with CMP.
+6. Standard CKP 36-1.
+7. 4 phase step motor sequences (Full, Wave, Half).
+8. Formatting the USB protocol packages (`0xBF`, `0xB8`, `0xB9`).
+9. Preventive rejection of illegal parameters.
+10. Full integration with `OscilloscopeController`.

@@ -1,8 +1,8 @@
-# Estruturas de Dados e Contratos Binários
+# Data Structures and Binary Contracts
 
-## 1. Convenções de Chamada e Assinaturas Reconstruídas
+## 1. Call Conventions and Reconstructed Signatures
 
-### 1.1. `HTNTLVDll.dll` (Exportações em `stdcall` / x86 cdecl 32-bit)
+### 1.1. `HTNTLVDll.dll` (Exports in `stdcall` / x86 cdecl 32-bit)
 
 ```c
 // Retorna a quantidade de dispositivos conectados (0 a 32)
@@ -38,9 +38,9 @@ int16_t __stdcall dsoCaptureFinish(uint32_t dev_index);
 int16_t __stdcall dsoHTMiniReadNormalData(uint32_t dev_index, void* p_channel_descriptors);
 ```
 
-### 1.2. `MeasDll.dll` (exportações `__stdcall`, amostras em contagens int16)
+### 1.2. `MeasDll.dll` (`__stdcall` exports, samples in int counts)
 
-Verificado no Ghidra em 25/11/2026 sobre `MeasDll.dll` SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`, base `0x10000000`. A convenção é `__stdcall`, comprovada pelas instruções `RET n` de cada export. A versão anterior desta seção descrevia `cdecl` e funções que recebiam o buffer inteiro; isso não corresponde ao binário. As funções de nível operam sobre os vetores de cinco extremos preenchidos por `PreMeas`, não sobre as amostras.
+Verified in Ghidra in 25/11/2026 on `MeasDll.dll` SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`, `0x10000000` base. The convention is `__stdcall`, proven by the `RET n` instructions of each export. The previous version of this section described `cdecl` and functions that received the entire buffer; this does not match the binary. Level functions operate on the vectors of five extremes filled by `PreMeas`, not on the samples.
 
 ```c
 // 0x10001240, RET 0x10. Inicializa max5 com 0x8001 e min5 com 0x7fff.
@@ -75,11 +75,11 @@ void __stdcall FindPeriod(uint32_t edges[3], const int16_t* max5, const int16_t*
 double __stdcall CalFrequency(const uint32_t edges[3], double sample_interval);
 ```
 
-Resultados diferenciais reais da DLL estão em `behavior-corpus.md`, seção «Observação direta da MeasDll». `AMCalSecondaryIgnitionPlugLead` (0x10001D00) ainda não teve a assinatura verificada.
+Real differential results of DLL are in `behavior-corpus.md`, section ‘Direct observation of MeasDll’. `AMCalSecondaryIgnitionPlugLead` (0x10001D00) has not yet had the signature verified.
 
-## 2. Estrutura em Memória da Forma de Onda (`HantekWaveform`)
+## 2. Waveform Memory Structure (`HantekWaveform`)
 
-Em C++23 nativo:
+In native C++23:
 
 ```cpp
 namespace hantek::core {

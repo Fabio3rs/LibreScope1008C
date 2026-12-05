@@ -1,44 +1,44 @@
-# Otimizações de Gargalos Medidos e Validação Comparativa (G37)
+# Measured Bottleneck Optimizations and Comparative Validation (G37)
 
-## 1. Visão Geral
-A etapa **G37** implementou intervenções focadas nos gargalos reais identificados e quantificados durante a etapa **G36**. Conforme o critério de aceite, nenhuma otimização alterou a precisão dos cálculos físicos ou reduziu a integridade das janelas de análise. Todas as intervenções foram comprovadas com medições de "antes vs. depois" e validação de regressão na suíte integral de 46 testes.
+## 1. Overview
+The step **G37** implemented interventions focused on the real bottlenecks identified and quantified during the step **G36**. According to the criterion of acceptance, no optimization changed the accuracy of the physical calculations or reduced the integrity of the analysis windows. All interventions were proven with measurements of "before vs. after" and regression validation in the full suite of 46 tests.
 
-## 2. Gargalos Otimizados e Intervenções de Código
+## 2. Optimized Gargals and Code Interventions
 
-### 2.1. DSP: Eliminação de Complexidade Quadrática em Medições Temporais
-- **Gargalo:** Em buffers longos (100.000 amostras), o cálculo de larguras de pulso (`+Width`, `-Width`) e ciclo de trabalho (`+Duty`, `-Duty`) utilizava busca aninhada $O(R \times F)$, com $R$ bordas de subida e $F$ bordas de descida. Adicionalmente, as varreduras de Rise/Fall Time executavam buscas de 200 pontos em torno de cada uma das milhares de bordas de alta frequência.
-- **Intervenção:**
-  - Substituição da busca aninhada por algoritmo linear de dois ponteiros (*two-pointer approach*), reduzindo a complexidade de $O(R \times F)$ para estritamente $O(R + F)$.
-  - Limitação das bordas inspecionadas para Rise Time e Fall Time para até 64 transições representativas (mais do que suficiente para média assintótica IEEE 181 com precisão sub-amostral).
-  - Pré-dimensionamento de capacidade (`reserve`) nos vetores de cruzamento de borda, eliminando realocações dinâmicas repetitivas na heap.
-  - Multiplicação por inverso precomputado (`inv_bin_w = 100.0f / vpp`) na classificação modal de histograma.
-- **Resultado Antes vs. Depois (8 canais $\times$ 100.000 amostras):**
+### 2.1. DSP: Quadratic Complexity Elimination in Temporal Measurements
+- **Gargalo:** In long buffers (100,000 samples), the calculation of pulse widths (`+Width`, `-Width`) and work cycle (`+Duty`, `-Duty`) used nested search $O(R \times F)$, com $R$ bordas de subida e $F$ slope edges. Additionally, scanning of Rise/Fall Team performed searches of 200 points around each of the thousands of high frequency edges.
+- **Intervention:**
+  - Replacement of nested search by two-way linear algorithm (*two-pointer approach*), reducing the complexity of $O(R \times F)$ para estritamente $O(R + F)$.
+  - Limitation of inspected edges for Rise Time and Fall Time for up to 64 representative transitions (more than enough for asymptotic average IEEE 181 with sub-sample accuracy).
+  - Capacity pre-sizing (`reserve`) in edge crossing vectors, eliminating repetitive dynamic reallocations in the heap.
+  - Pre-computed inverse multiplication (`inv_bin_w = 100.0f / vpp`) in modal histogram classification.
+- **Result Before vs. Then (8 channels $\times$ 100,000 samples):**
   - **Antes (Baseline G36):** Mediana = 4.347,5 $\mu\text{s}$ | P95 = 5.037,6 $\mu\text{s}$ (179 MSa/s)
-  - **Depois (Otimizado G37):** Mediana = **3.319,8 $\mu\text{s}$** | P95 = **3.522,6 $\mu\text{s}$** (238 MSa/s)
-  - **Ganho Líquido:** **Redução de 1,5 ms no P95 (~30% de speedup)** em 8 canais simultâneos.
+  - **After (Optimized G37):** Mediana = **3.319,8 $\mu\text{s}$**| P95 =**3.522,6 $\mu\text{s}$** (238 MSa/s)
+  - **Net Gain:** **1.5 ms reduction in P95 (~30% speedup)**8 simultaneous channels.
 
-### 2.2. Canais Matemáticos: Vetorização por Deslocamento de Controle
-- **Gargalo:** No laço principal de cálculo vetorial ($A+B, A-B, A\times B, A/B$), a instrução `switch (op)` estava localizada internamente no laço por elemento, quebrando a predição de desvio e impedindo a auto-vetorização SIMD (AVX/SSE) pelo compilador GCC.
-- **Intervenção:**
-  - Elevação do `switch (op)` para fora do laço (`loop unswitching`), especializando os caminhos para escala unitária (`scale == 1.0f`) e escala diferencial.
-  - O compilador GCC MinGW gera instruções vetoriais puras de subtração e adição em ponto flutuante de 32 bits (`vsubps` / `vaddps`).
+### 2.2. Mathematical Channels: Control Scroll Vectoring
+- **Gargalo:** In the main vector calculation loop ($A+B, A-B, A\times B, A/B$), the `switch (op)` instruction was internally located in the loop by element, breaking the deviation prediction and preventing self-vetorization SIMD (AVX/SSE) by the GCC compiler.
+- **Intervention:**
+  - `switch (op)` lift out of the loop (`loop unswitching`), specializing the paths for unit scale (`scale == 1.0f`) and differential scale.
+  - The GCC MinGW compiler generates pure vector subtraction and floating point addition instructions of 32 bits (`vsubps` / `vaddps`).
 
-### 2.3. Plano X-Y (Lissajous): Otimização de Deskew e Fused Multiply-Add
-- **Gargalo:** O cálculo de deskew temporal por interpolação linear executava duas divisões e multiplicações em precisão dupla por ponto para recalcular `pos_y = (t_x - deskew) * rate_y`.
-- **Intervenção:**
-  - Pré-cálculo da taxa incremental `step_y = rate_y / rate_x` e do deslocamento `offset_y = - deskew * rate_y`, reduzindo a equação por ponto a uma única operação aritmética `i * step_y + offset_y`.
-  - Substituição da interpolação ponderada por formulação de 1 multiplicação e adição combinada (FMA: `y0 + frac * (y1 - y0)`).
-  - Substituição de checagens duplas `!std::isnan && !std::isinf` pelo intrínseco `std::isfinite`.
-- **Resultado Antes vs. Depois (50.000 pontos com deskew):**
+### 2.3. Plan X-Y (Lissajous): Optimization of Deskew and Fused Multiply-Add
+- **Gargalo:** The calculation of temporal deskew by linear interpolation performed two splits and double precision multiplications per point to recalculate `pos_y = (t_x - deskew) * rate_y`.
+- **Intervention:**
+  - Precalculation of incremental rate `step_y = rate_y / rate_x` and displacement `offset_y = - deskew * rate_y`, reducing the equation per point to a single arithmetic operation `i * step_y + offset_y`.
+  - Replacement of the 1 weighted interpolation by formulation multiplication and combination addition (FMA: `y0 + frac * (y1 - y0)`).
+  - Replacement of double checks `!std::isnan && !std::isinf` by intrinsic `std::isfinite`.
+- **Result Before vs. Later (50,000 points with sketch):**
   - **Antes:** Mediana = 320,5 $\mu\text{s}$ | P95 = 478,3 $\mu\text{s}$
-  - **Depois:** Mediana = **291,5 $\mu\text{s}$** | P95 = **425,5 $\mu\text{s}$**
-  - **Ganho Líquido:** Redução de 53 $\mu\text{s}$ no P95 (~11% de ganho).
+  - **After.** Median = **291.5 $\mu\text{s}$**. P95 = **425.5 $\mu\text{s}$**.
+  - **Net Gain:**53 reduction $\mu\text{s}$ in P95 (~11% gain).
 
-## 3. Escopo dos resultados históricos
+## 3. Scope of historical results
 
-- **CPU**. A preparação de geometria (0,41 ms) e o DSP (0,12 ms na janela de preview) são medições isoladas. FPS exige medir o aplicativo e a apresentação de quadros.
-- **Escrita lógica**. A vazão de 388,1 MB/s e o P95 de 74,9 µs medem a escrita de blocos com cache do sistema. A persistência exige medir a sincronização separadamente.
-- **Memória**. A leitura de working set ao fim do benchmark foi de 5,55 MB. Sessões longas com serviço e GUI têm seu próprio perfil de memória.
+- **CPU**. Geometry preparation (0.41 ms) and DSP (0.12 ms in the preview window) are isolated measurements. FPS requires measuring the application and display of frames.
+- **Logical writing**. The flow of 388.1 MB/s and P95 of 74,9 μs measure system cached block writing. Persistence requires measuring synchronization separately.
+- **Memory**. The reading of working set at the end of the benchmark was 5.55 MB. Long sessions with service and GUI have their own memory profile.
 
-## 4. Verificação de Regressão Funcional
-- Suíte CTest executada na íntegra: **46/46 testes aprovados (100%) em 53,70 segundos**, comprovando a exatidão das 20 medidas, das transformadas FFT e dos formatos de exportação.
+## 4. Functional Regression Check
+- CTest suite executed in full: **46/46 approved tests (100%) in 53,70 seconds**, proving the accuracy of the 20 measurements, FFT transforms and export formats.

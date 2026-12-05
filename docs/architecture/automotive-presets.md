@@ -1,54 +1,54 @@
-# Arquitetura de Presets Automotivos e Configuração Real (G26)
+# Automotive Preset Architecture and Hardware Configuration (G26)
 
-## 1. Visão Geral
-A tarefa **G26** refatora e aprofunda o modelo de **Presets Automotivos** no LibreScope1008C, garantindo que a seleção de qualquer um dos 15 presets auditados na base oficial aplique imediatamente a configuração física e elétrica correspondente no hardware USB ou no backend simulado.
+## 1. Overview
+The task **G26** refactors and deepens the model of **Automotive Presets** on LibreScope1008C, ensuring that the selection of any of the 15 presets audited on the official basis immediately applies the corresponding physical and electrical configuration on the USB hardware or on the simulated backend.
 
-Além disso, G26 separa estritamente a aplicação da configuração elétrica de aquisição da sobreposição de curvas de referência (G25) e da execução de algoritmos de diagnóstico analítico (G28).
+In addition, G26 strictly separates the application of the electrical acquisition configuration from the overlap of reference curves (G25) and the execution of analytical diagnostic algorithms (G28).
 
-## 2. Modelo Abrangente de Preset (`AutomotivePreset`)
-Cada preset automotivo é definido com tipagem estrita em `include/hantek/automotive/preset_database.hpp` contemplando:
-1. **Identificação e Diagnóstico:**
-   - `id`: Identificador canônico (ex.: `IGN_PRI_VOLT_CURR`, `BUS_CAN_HIGH_LOW`).
-   - `name`: Nome legível em português (pt-BR).
-   - `category`: Categoria de diagnóstico (`Ignition`, `Actuators`, `Sensors`, `CommunicationBus`, `ChargingStarting`).
-   - `description`: Explicação técnica e objetivo do ensaio.
-   - `help_procedure`: Procedimento passo a passo para conexão física de pontas, aterramento e execução.
-2. **Configuração Global de Aquisição:**
-   - `sample_rate`: Código da taxa de amostragem (`Rate_2_4MSa`, `Rate_400kSa`, `Rate_200kSa`, etc.).
-   - `acquisition_mode`: Modo de aquisição (`Triggered`, `Roll`, `Scan`).
-   - `trigger`: Canal de trigger, inclinação (Slope: Rising/Falling) e limiar em Volts.
-3. **Configuração Detalhada por Canal (`channel_configs`):**
-   - Habilitação individual (`enabled`).
-   - Faixa de entrada de tensão no BNC (`range`: 400 mV, 2.5 V, 20 V).
-   - Escala de exibição (`volt_div`).
-   - Deslocamento de nível (`offset_volts`).
-   - Transdutor ou ponta de prova recomendada (`probe_type`):
+## 2. Preset Comprehensive Model (`AutomotivePreset`)
+Each automotive preset is defined with strict typing in `include/hantek/automotive/preset_database.hpp` contemplating:
+1. **Identification and Diagnosis:**
+   - `id`: Canon identifier (e.g. `IGN_PRI_VOLT_CURR`, `BUS_CAN_HIGH_LOW`).
+   - `name`: Legible name in English (en-BR).
+   - `category`: Diagnostic category (`Ignition`, `Actuators`, `Sensors`, `CommunicationBus`, `ChargingStarting`).
+   - `description`: Technical explanation and test objective.
+   - `help_procedure`: Step-by-step procedure for physical connection of tips, grounding and execution.
+2. **Global Acquisition Configuration:**
+   - `sample_rate`: Sampling rate code (`Rate_2_4MSa`, `Rate_400kSa`, `Rate_200kSa`, etc.).
+   - `acquisition_mode`: Purchasing mode (`Triggered`, `Roll`, `Scan`).
+   - `trigger`: Trigger channel, tilt (Slope: Rising/Falling) and threshold in Volts.
+3. **Detailed Channel Configuration (`channel_configs`):**
+   - Individual Enabled (`enabled`).
+   - Input voltage range in BNC (`range`: 400 mV, 2.5 V, 20 V).
+   - Display scale (`volt_div`).
+   - Level offset (`offset_volts`).
+   - Recommended Transducer or Test Tip (`probe_type`):
      - `Voltage1X`: 1:1 direta.
-     - `Voltage20X`: Atenuador automotivo HT-201 20:1 (obrigatório para bicos e primário).
-     - `CurrentClamp_CC65_10mA`: Garra CC-65 no modo 10 mA/mV (10 A/V).
-     - `CurrentClamp_CC650_1A`: Garra CC-650 no modo 1 A/mV (1000 A/V para motor de arranque).
-     - `SecondaryIgnition_HT25`: Sonda capacitiva HT-25 (10.000:1) calibrada em kV.
-4. **Medidas Automáticas e Análises Recomendadas:**
-   - `recommended_measurements`: Vetor com os identificadores das 20 medidas analíticas prioritárias (ex: `vmax`, `vpp`, `pos_width`, `freq`).
-   - `requires_ignition_analysis`: Flag indicativa de acionamento do módulo de ignição secundária.
+     - `Voltage20X`: Automotive attenuator HT-201 20:1 (required for nozzles and primary).
+     - `CurrentClamp_CC65_10mA`: Claw CC-65 in 10 mA/mV (10 A/V).
+     - `CurrentClamp_CC650_1A`: Claw CC-650 in 1 A/mV (1000 A/V for starter).
+     - `SecondaryIgnition_HT25`: Capacitive probe HT-25 (10.000:1) calibrated in kV.
+4. **Automatic Measurements and Recommended Analysis:**
+   - `recommended_measurements`: Vector with 20 identifiers priority analytical measures (e.g. `vmax`, `vpp`, `pos_width`, `freq`).
+   - `requires_ignition_analysis`: Flag indicative of secondary ignition module drive.
 
-## 3. Resolução Configurável de Recursos
-A busca de arquivos de referência (.amr / .rfc) substitui caminhos rígidos locais pelo método `PresetDatabase::resolve_reference_path()` que inspeciona:
-1. Caminho absoluto ou relativo direto se existente.
-2. Diretório apontado pela variável de ambiente `LIBRESCOPE_RESOURCE_DIR`.
-3. Árvores locais e diretórios empacotados (`Hantek1008C/Auto/wfm/`, `replay-tests/`).
-4. Caso o arquivo não seja encontrado no disco do cliente, a referência estática não é simulada com falso sucesso; em vez disso, a curva anterior é limpa e a mensagem de auxílio orienta o operador.
+## 3. Resource Configurable Resolution
+The search for reference files (.amr / .rfc) replaces local hard paths by the `PresetDatabase::resolve_reference_path()` method that inspects:
+1. Absolute or relative path direct if existing.
+2. Directory pointed out by the environment variable `LIBRESCOPE_RESOURCE_DIR`.
+3. Local trees and bundled directories (`Hantek1008C/Auto/wfm/`, `replay-tests/`).
+4. If the file is not found on the client's disk, the static reference is not simulated with false success; instead, the previous curve is cleaned and the help message guides the operator.
 
-## 4. Transacionalidade e Rollback na Aplicação
-O método `OscilloscopeController::applyPreset()` executa com garantia transacional:
-- Armazena um snapshot do estado anterior dos 8 canais, base de tempo, parâmetros de trigger e textos de diagnóstico.
-- Se o preset for inválido ou ocorrer exceção durante o despacho para o dispositivo, o estado anterior é restaurado integralmente via bloco catch (rollback).
+## 4. Transactionality and Rollback in the Application
+The `OscilloscopeController::applyPreset()` method executes with transactional warranty:
+- Stores a snapshot of the previous state of the 8 channels, time base, trigger parameters and diagnostic texts.
+- If the preset is invalid or occurs exception during dispatch to the device, the previous state is restored in full via catch block (rollback).
 
-## 5. Validação Automatizada
-A suíte `test_preset_application` (39/39 no CTest) valida:
-- Catálogo completo com os 15 presets auditados.
-- Resolução dinâmica de caminhos de arquivos de referência.
-- Aplicação correta de todos os parâmetros em todos os canais e base de tempo no controller.
-- Associação correta de pontas atenuadoras e garras de corrente por canal.
-- Rollback determinístico ao tentar aplicar identificador inexistente.
-- Integração da API de categorias para a interface Qt Quick.
+## 5. Auto Validation
+The `test_preset_application` suite (39/39 in CTest) validates:
+- Complete catalog with the audited 15 presets.
+- Dynamic resolution of reference file paths.
+- Correct application of all parameters on all channels and time base on the controller.
+- Correct association of attenuating tips and chain claws per channel.
+- Deterministic rollback when trying to apply non-existent identifier.
+- Integration of API categories for the Qt Quick interface.

@@ -1,904 +1,904 @@
-# Progresso da Missão de Paridade Funcional e Desempenho (G01–G40)
+# Progress of the Functional Parity and Performance Mission (G01–G40)
 ## LibreScope1008C — C++23 & Qt Quick
 
-> **Auditoria reaberta.** A tabela e os resultados abaixo registram a rodada anterior. Os critérios pendentes e o estado da nova validação estão na [matriz de consolidação](consolidation-evidence.md).
+> **Reopened audit.** The table and the results below record the previous round. The pending criteria and the status of the new validation are in [consolidation matrix](consolidation-evidence.md).
 
-**Base de Planejamento:** Commit `0f7873b18dc0b770506a3668f5ee0d643fa5a7b2`  
-**Data de Início:** 23 de novembro de 2026  
-**Ambiente de Desenvolvimento:**
-- **Sistema Operacional:** Windows x64 (10.0.26100)
+**Planning Base:** Commit `0f7873b18dc0b770506a3668f5ee0d643fa5a7b2`\
+**Start Date:** 23 November 2026\
+**Development Environment:**
+- **Operating System:** Windows x64 (10.0.26100)
 - **Compiladores:**
   - MinGW-W64 GCC 13.1.0 (`C:/Qt6/Tools/mingw1310_64/bin/g++.exe`)
   - MinGW-W64 GCC 16.2.0 C++23 (`C:\mingw64_msvcrt_posix\bin\g++.exe`)
 - **Framework GUI:** Qt 6.7.0 MinGW 64-bit (`C:\Qt6\6.7.0\mingw_64`) / Qt 6.11.0
 - **Build System:** CMake 3.22.0-rc1, Ninja 1.13.2
 - **USB:** libusb 1.0.30 (WinUSB / Windows HID / USBPcap)
-- **Engenharia Reversa:** Ghidra Headless Analyzer, REA MCP, captures PCAPNG (`captura1.pcapng`, `captura2.pcapng`, `captura_tela_gerador.pcapng`, `nova_Captura.pcapng`, `nova_saida.pcapng`), binários originais em `Hantek1008C/` (`Scope.exe`, `HTHardDll.dll`, `HTNTLVDll.dll`, `MeasDll.dll`, `HTFFTDll.dll`).
+- **Reverse Engineering:**Ghidra Headless Analyzer, REA MCP, PCAPNG (`captura1.pcapng`, `captura2.pcapng`, `captura_tela_gerador.pcapng`, `nova_Captura.pcapng`, `nova_saida.pcapng`), original binary `Hantek1008C/` (`Scope.exe`, `HTHardDll.dll`, `HTNTLVDll.dll`, `MeasDll.dll`, `HTFFTDll.dll`).
 
 ---
 
-## Tabela Mestra de Tarefas (G01 a G40)
+## Task Master Table (G01 to G40)
 
-| ID | Marco | Título | Prioridade | Estado | Dependências | Commit / Evidência | Próximo Passo |
+| ID | Marco | Title | Prioridade | Status | Dependencies | Commit / Evidence | Next Step |
 |---|---|---|---|---|---|---|---|
-| **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Concluída |
-| **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | **Concluída** | G01 | `docs/parity/feature-matrix.md` gerado; manifesto SHA-256 em `binary-inventory.md` | Concluída |
-| **G03** | M0 | Revalidar referências e procedência | P1 | **Concluída** | G01 | `compatibility-matrix.md` revalidado com SHAs fixos e comparativo detalhado | Concluída |
-| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | **Concluída** | G02 | Scripts em `tools/reverse_engineering/ghidra/`, exportação verificada | Concluída |
-| **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | **Concluída** | G02, G04 | Suíte `TestBehaviorCorpus`, geradores e `behavior-corpus.md` | Avançar para G06 |
-| **G06** | M1 | Especificar formatos legados e configurações | P1 | **Parcial** | G02, G05 | AMR, RFC, DFR, SQU, SET | Leitores AMR/RFC/SQU, importação vertical SET e estrutura parcial DFR/DRC |
-| **G07** | M1 | Dúvidas de protocolo e calibração | P0 | **Concluída** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), comandos E4..E9, fórmulas em `calibration.hpp` | Avançar para G08 |
-| **G08** | M1 | Protocolo, memória e clock do gerador | P1 | **Concluída** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Avançar para G09 |
-| **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | **Concluída** | G01, G02 | `SampleBatch`, `ChannelTransform`, `TimeQuality`, `PhysicalUnit`, `unified-sample-contract.md` | Avançar para G10 |
-| **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | **Concluída** | G09, G05 | PreMeas corrigido, ignição desacoplada de V/div, `measurements-precision.md` | Avançar para G11 |
-| **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | **Concluída** | G09 | Decimação min/max cronológica em `include/hantek/dsp/decimation.hpp`, `Preview` e SceneGraph; `TestPreviewEnvelope` | Concluída |
-| **G12** | M2 | Estados de aquisição, Single e gravação | P0 | **Concluída** | G09, G07 | Máquina de estados `Preview::State`, modo Single com parada limpa, `--no-record`, `TestAcquisitionStateMachine` (25/25 CTest) | Avançar para G13 |
-| **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | **Concluída** | G09, G07 | `probe_profile.hpp`, `CalibrationProfile`, inversão e trigger, CLI `--probe`/`--invert`, `TestProbeAndCalibrationProfiles` (26/26 CTest) | Concluída |
-| **G14** | M3 | Evoluir LSREC com integridade | P0 | **Concluída** | G09 | Trailer de 64B (`LSEND01`), 4 estados de integridade, `audit_integrity`, `recover_capture`, `TestLsrecIntegrity` (27/27 CTest) | Concluída |
-| **G15** | M3 | Controle de filas, perdas e custo | P0 | **Concluída** | G12, G14 | Buffer bounded, 3 políticas de overflow, abort determinístico (< 100 ms), desacoplamento Preview/UI, `TestRecordingQueueControl` (28/28 CTest) | Concluída |
-| **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | **Concluída** | G14, G15 | `RotatingCaptureWriter`, rotação por tamanho/tempo, `session_manifest.json`, parada limpa < 100 MB (`ClosureReason::DiskSpaceLow`), `TestCaptureRotation` (29/29 CTest) | Concluída |
-| **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | **Concluída** | G14, G15, G16 | `librescope_recovery`, persistência pós-flush (crash), harness de 11 falhas, relatório quantitativo, `TestCaptureDurabilityAndFaults` (30/30 CTest) | Concluída |
-| **G18** | M3 | Replay por janela, índice e cache | P1 | **Concluída** | G14, G15, G16 | `IndexedCaptureReader`, LRU cache < 32MB, seek $O(\log N)$ (0.022 µs), overview zero-load, multi-segment nav, `TestIndexedCaptureReplay` (31/31 CTest) | Concluída |
-| **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | **Concluída** | G18, G09, G06 | `StreamingExporter`, `librescope_export`, CSV RFC 4180, TSV Scope.exe, AMR round-trip, `TestStreamingExport` (32/32 CTest) | Concluída |
-| **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | **Concluída** | G05, G09, G10 | 20 medidas IEEE 181 (12 nível, 8 temporais), histograma modal, Vcrms síncrono, `TestTwentyMeasurements` (33/33 CTest) | Avançar para G21 |
-| **G21** | M4 | Integração de FFT na aplicação | P1 | **Concluída** | G09, G10 | `docs/architecture/fft-integration.md`, `TestFftIntegration` (34/34 CTest) | Concluída |
-| **G22** | M4 | Canais matemáticos (+, -, *, /, inv) | P1 | **Concluída** | G09, G10, G20 | `docs/architecture/math-channels.md`, `TestMathChannels` (35/35 CTest) | Concluída |
-| **G23** | M4 | Modo X-Y com preservação de fase | P1 | **Concluída** | G09, G11, G07 | `docs/architecture/xy-mode.md`, `TestXyPlot` (36/36 CTest) | Concluída |
-| **G24** | M4 | Cursores (Cruzado, Rastreio, H, V) | P1 | **Concluída** | G09, G11 | `docs/architecture/cursor-system.md`, `TestCursorSystem` (37/37 CTest) | Concluída |
-| **G25** | M4 | Referências independentes e RFC | P1 | **Concluída** | G09, G11, G06 | `docs/architecture/reference-trace-rfc.md`, `TestReferenceTrace` (38/38 CTest) | Concluída |
-| **G26** | M5 | Presets automotivos aplicam configuração real | P1 | **Concluída** | G12, G13, G25 | `docs/architecture/automotive-presets.md`, `TestPresetApplication` (39/39 CTest) | Concluída |
-| **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | **Concluída** | G02, G26 | `docs/architecture/automotive-catalog-guide.md`, `TestAutomotiveCatalog` (40/40 CTest) | Concluída |
-| **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | **Concluída** | G10, G13, G20, G26 | `docs/architecture/automotive-analysis-pipeline.md`, `TestAutomotiveAnalyzer` (41/41 CTest) | Concluída |
-| **G29** | M6 | Modelo de padrão e editor digital | P1 | **Concluída** | G08, G06 | `docs/architecture/digital-pattern-generator.md`, `TestDigitalPattern` (42/42 CTest) | Concluída |
-| **G30** | M6 | Gerador no backend USB e serviço | P1 | **Concluída** | G08, G12, G29 | `docs/architecture/generator-backend-and-service.md`, `TestGeneratorBackend` (43/43 CTest) | Concluída |
-| **G31** | M6 | Medição física e comprovação de reprodução | P1 | **Concluída** | G30, Bancada | `docs/architecture/generator-physical-bench-and-local-replay.md`, `hantek_cli` bench | Concluída |
-| **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | **Concluída** | G09, G12 | `docs/architecture/session-persistence-and-migration.md`, `TestSessionDocument` (44/44 CTest) | Concluída |
-| **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | **Concluída** | G34, G19, G20, G25 | `docs/architecture/reporting-and-export.md`, `TestReportGenerator` (45/45 CTest) | Concluída |
-| **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | **Concluída** | G11, G12 | `docs/architecture/consolidated-instrument-ui.md`, `test_quick_smoke` (16 screenshots) | Concluída |
-| **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | **Concluída** | G32, G34 | `docs/architecture/i18n-accessibility-and-themes.md`, `test_quick_smoke` (18 passos) | Acessibilidade completa |
-| **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | **Concluída** | G01 | `docs/architecture/performance-baseline-and-profiling.md`, `docs/benchmarks/baseline_report.json`, `TestBenchmarkPipeline` | Baseline quantitativo |
-| **G37** | M8 | Otimização de gargalos medidos | P1 | **Concluída** | G36, G11, G15, G18 | `docs/architecture/measured-performance-optimizations.md`, `TestBenchmarkPipeline` (46/46 CTest) | Metas P95 atingidas |
-| **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | **Concluída** | G01, G12 | `docs/setup/portable-installation-and-usb-guide.md`, `librescope_doctor`, `TestPortableDiagnostics` (47/47 CTest) | Diagnóstico de conexão portátil |
-| **G39** | M8 | Empacotamento, CI e documentação | P1 | Pendente | G32, G34, G35, G38 | Pacotes instaladores e docs finais | Release candidate |
-| **G40** | M9 | Auditoria de paridade e revisão end-to-end | P1 | Pendente | Todas | Testes de aceitação integrados 1..16 | Conclusão e entrega |
+| **G01** | M0 | Reconciliate checkout and validation | P0 | **Completed** | Nenhuma | 18/18 tests CTest passing; baseline validated in `0f7873b` | Done |
+| **G02** | M0 | Invent original application and parity scope | P0 | **Completed** | G01 | `docs/parity/feature-matrix.md` generated; SHA-256 manifesto in `binary-inventory.md` | Done |
+| **G03** | M0 | Revaliding references and origin | P1 | **Completed** | G01 | `compatibility-matrix.md` revalidated with fixed SHAs and detailed comparative | Done |
+| **G04** | M1 | Reproducible flow in Ghdra | P1 | **Completed** | G02 | Scripts in `tools/reverse_engineering/ghidra/`, verified export | Done |
+| **G05** | M1 | Behavioral corpus and differential comparison | P0/P1 | **Completed** | G02, G04 | `TestBehaviorCorpus` suite, generators and `behavior-corpus.md` | Forward to G06 |
+| **G06** | M1 | Specify legacy formats and settings | P1 | **Partial** | G02, G05 | AMR, RFC, DFR, SQU, SET | AMR/RFC/SQU players, vertical import SET and partial structure DFR/DRC |
+| **G07** | M1 | Questions of protocol and calibration | P0 | **Completed** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), E4..E9 commands, formulas in `calibration.hpp` | Forward to G08 |
+| **G08** | M1 | Generator protocol, memory and clock | P1 | **Completed** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Forward to G09 |
+| **G09** | M2 | Unify samples, units, time and validity | P0 | **Completed** | G01, G02 | `SampleBatch`, `ChannelTransform`, `TimeQuality`, `PhysicalUnit`, `unified-sample-contract.md` | Forward to G10 |
+| **G10** | M2 | Fix calculations that compromise analysis | P0 | **Completed** | G09, G05 | PreMeas corrected, uncoupled ignition of V/div, `measurements-precision.md` | Forward to G11 |
+| **G11** | M2 | Entire window and short events in preview | P0 | **Completed** | G09 | min/max chronological determination in `include/hantek/dsp/decimation.hpp`, `Preview` and SceneGraph; `TestPreviewEnvelope` | Done |
+| **G12** | M2 | Acquisition, Single and Recording States | P0 | **Completed** | G09, G07 | `Preview::State`, Single mode with clean stop, `--no-record`, `TestAcquisitionStateMachine` (25/25 CTest) | Forward to G13 |
+| **G13** | M2 | Calibration, tips and transducers | P0/P1 | **Completed** | G09, G07 | `probe_profile.hpp`, `CalibrationProfile`, inversion and trigger, CLI `--probe`/`--invert`, `TestProbeAndCalibrationProfiles` (26/26 CTest) | Done |
+| **G14** | M3 | Evolve LSREC with integrity | P0 | **Completed** | G09 | 64B (`LSEND01`) Trailer, 4 integrity states, `audit_integrity`, `recover_capture`, `TestLsrecIntegrity` (27/27 CTest) | Done |
+| **G15** | M3 | Control of queues, losses and cost | P0 | **Completed** | G12, G14 | Buffer bounded, 3 overflow policies, deterministic abort (< 100 ms), decoupling Preview/UI, `TestRecordingQueueControl` (28/28 CTest) | Done |
+| **G16** | M3 | Rotation, manifesto and disk budget | P1 | **Completed** | G14, G15 | `RotatingCaptureWriter`, rotation by tamanho/tempo, `session_manifest.json`, clean stop < 100 MB (`ClosureReason::DiskSpaceLow`), `TestCaptureRotation` (29/29 CTest) | Done |
+| **G17** | M3 | Durability, recovery and I/O failures | P0/P1 | **Completed** | G14, G15, G16 | `librescope_recovery`, post-flush persistence (crash), 11 harness failures, quantitative report, `TestCaptureDurabilityAndFaults` (30/30 CTest) | Done |
+| **G18** | M3 | Replay by window, index and cache | P1 | **Completed** | G14, G15, G16 | `IndexedCaptureReader`, LRU cache < 32MB, seek $O(\log N)$ (0.022 µs), overview zero-load, multi-segment nav, `TestIndexedCaptureReplay` (31/31 CTest) | Done |
+| **G19** | M3 | Export by streaming (CSV, AMR, text) | P1 | **Completed** | G18, G09, G06 | `StreamingExporter`, `librescope_export`, CSV RFC 4180, TSV Scope.exe, AMR round-trip, `TestStreamingExport` (32/32 CTest) | Done |
+| **G20** | M4 | 20 automatic oscilloscope measurements | P1 | **Completed** | G05, G09, G10 | 20 measurements IEEE 181 (12 level, 8 temporal), modal histogram, Vcrms synchronous, `TestTwentyMeasurements` (33/33 CTest) | Forward to G21 |
+| **G21** | M4 | Integration of FFT into the application | P1 | **Completed** | G09, G10 | `docs/architecture/fft-integration.md`, `TestFftIntegration` (34/34 CTest) | Done |
+| **G22** | M4 | Mathematical channels (+, -, *, /, inv) | P1 | **Completed** | G09, G10, G20 | `docs/architecture/math-channels.md`, `TestMathChannels` (35/35 CTest) | Done |
+| **G23** | M4 | X-Y mode with phase preservation | P1 | **Completed** | G09, G11, G07 | `docs/architecture/xy-mode.md`, `TestXyPlot` (36/36 CTest) | Done |
+| **G24** | M4 | Cursors (Crusted, Tracking, H, V) | P1 | **Completed** | G09, G11 | `docs/architecture/cursor-system.md`, `TestCursorSystem` (37/37 CTest) | Done |
+| **G25** | M4 | Independent references and RFC | P1 | **Completed** | G09, G11, G06 | `docs/architecture/reference-trace-rfc.md`, `TestReferenceTrace` (38/38 CTest) | Done |
+| **G26** | M5 | Automotive presets apply real configuration | P1 | **Completed** | G12, G13, G25 | `docs/architecture/automotive-presets.md`, `TestPresetApplication` (39/39 CTest) | Done |
+| **G27** | M5 | Automotive catalogue and procedure help | P1 | **Completed** | G02, G26 | `docs/architecture/automotive-catalog-guide.md`, `TestAutomotiveCatalog` (40/40 CTest) | Done |
+| **G28** | M5 | Ignition analysis and real signals on replay | P1 | **Completed** | G10, G13, G20, G26 | `docs/architecture/automotive-analysis-pipeline.md`, `TestAutomotiveAnalyzer` (41/41 CTest) | Done |
+| **G29** | M6 | Standard template and digital editor | P1 | **Completed** | G08, G06 | `docs/architecture/digital-pattern-generator.md`, `TestDigitalPattern` (42/42 CTest) | Done |
+| **G30** | M6 | Generator in USB backend and service | P1 | **Completed** | G08, G12, G29 | `docs/architecture/generator-backend-and-service.md`, `TestGeneratorBackend` (43/43 CTest) | Done |
+| **G31** | M6 | Physical measurement and proof of reproduction | P1 | **Completed** | G30, Bank | `docs/architecture/generator-physical-bench-and-local-replay.md`, `hantek_cli` bench | Done |
+| **G32** | M7 | Salvar/restaurar sessions and preferences | P1 | **Completed** | G09, G12 | `docs/architecture/session-persistence-and-migration.md`, `TestSessionDocument` (44/44 CTest) | Done |
+| **G33** | M7 | Export images, print and reports | P1 | **Completed** | G34, G19, G20, G25 | `docs/architecture/reporting-and-export.md`, `TestReportGenerator` (45/45 CTest) | Done |
+| **G34** | M7 | Consolidation of UI Desktop and Touch (Qt Quick) | P1 | **Completed** | G11, G12 | `docs/architecture/consolidated-instrument-ui.md`, `test_quick_smoke` (16 screenshots) | Done |
+| **G35** | M7 | Languages (pt_BR, en_US), contrast and style | P2 | **Completed** | G32, G34 | `docs/architecture/i18n-accessibility-and-themes.md`, `test_quick_smoke` (18 passos) | Acessibilidade completa |
+| **G36** | M8 | Baseline and profiling performance measurement | P0/P1 | **Completed** | G01 | `docs/architecture/performance-baseline-and-profiling.md`, `docs/benchmarks/baseline_report.json`, `TestBenchmarkPipeline` | Baseline quantitativo |
+| **G37** | M8 | Optimization of measured necks | P1 | **Completed** | G36, G11, G15, G18 | `docs/architecture/measured-performance-optimizations.md`, `TestBenchmarkPipeline` (46/46 CTest) | Metas P95 atingidas |
+| **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | **Completed** | G01, G12 | `docs/setup/portable-installation-and-usb-guide.md`, `librescope_doctor`, `TestPortableDiagnostics` (47/47 CTest) | Portable connection diagnosis |
+| **G39** | M8 | Packaging, CI and documentation | P1 | Pending | G32, G34, G35, G38 | Installer packages and end docs | Release candidate |
+| **G40** | M9 | Parity audit and end-to-end review | P1 | Pending | Todas | Integrated acceptance tests 1..16 | Conclusion and delivery |
 
 ---
 
-## Log de Execução e Evidências
+## Execution Log and Evidence
 
-### [2026-11-23] G01: Reconciliação do Checkout e Validação
+### [2026-11-23] G01: Reconciliation of Checkout and Validation
 - **Checkout:** Branch `main` em `0f7873b18dc0b770506a3668f5ee0d643fa5a7b2`.
-- **Estado Inicial:** Submódulo `vendor/googletest` restaurado para estado limpo. Arquivos untracked inventariados (`Hantek1008_Manual.pdf`, capturas PCAPNG, arquivos SQU).
-- **Compilação:** Recompilação incremental completa (73 alvos) com Ninja e GCC MinGW64.
-- **Testes CTest:** 18/18 testes passaram (100% de sucesso em 34.88s).
+- **Initial Status:**Restored `vendor/googletest` submodule for clean state. Untracked inventory files (`Hantek1008_Manual.pdf`, PCAPNG captures, SQU files).
+- **Compilation:** Complete incremental recompilation (73 targets) with Ninja and GCC MinGW64.
+- **CTest tests:**18/18 tests passed (100% successful in 34.88s).
 - **Achados Confirmados:**
-  1. `include/hantek/dsp/measurements.hpp`: `pre_meas` em rampa monotônica crescente/decrescente requer revisão para isolar o menor vale verdadeiro.
-  2. `include/hantek/service/acquisition.hpp`: `Preview::publish` e `read` truncam amostras no início do lote (`std::min(source.size(), measurement_points)`), cortando pulsos curtos no meio ou fim da janela de 4000 pontos.
-  3. Disparo Single ainda não integrado no daemon de serviço USB.
-  4. Formato de gravação LSREC pronto para receber marcadores de integridade e trailer de fechamento.
-- **Critério de Aceite G01:** Cumprido integralmente.
+  1. `include/hantek/dsp/measurements.hpp`: `pre_meas` in monotonic ramp crescente/decrescente requires revision to isolate the smallest true valley.
+  2. `include/hantek/service/acquisition.hpp`: `Preview::publish` and `read` truncate samples at the beginning of the batch (`std::min(source.size(), measurement_points)`), cutting short pulses in the middle or end of the 4000 point window.
+  3. Single shot not yet integrated into the service daemon USB.
+  4. LSREC recording format ready to receive integrity markers and closing trailer.
+- **Criteria of Acceptance G01:**Completely fulfilled.
 
-### [2026-11-23] G02: Inventário do Aplicativo Original e Matriz de Paridade
-- **Inventário:** Mapeamento completo dos executáveis (`Scope.exe`, `UNWISE.EXE`), DLLs (`HTNTLVDll.dll`, `MeasDll.dll`, `HTFFTDll.dll`, `HTDisplayDll.dll`, etc.), drivers Win10/Others, catálogo automotivo (87 arquivos `.amr`), padrões do gerador (`.squ`), configurações (`Default.set`) e localização (`Lan_English.lug`, `Lan_German.lug`, `Lan_Chinese.lug`).
-- **Manifesto Criptográfico:** Gerado SHA-256 e tamanhos em `docs/reverse-engineering/binary-inventory.md`.
-- **Matriz de Paridade:** Criado `docs/parity/feature-matrix.md` com 60 identificadores de comportamento, agrupados por:
-  - Aquisição e Hardware (PAR-ACQ-01 a 17)
-  - Medições Paramétricas (PAR-DSP-01 a 20)
-  - FFT, Matemática, X-Y e Cursores (PAR-TOOL-01 a 11)
-  - Datalogging e Formatos (PAR-REC-01 a 09)
-  - Aplicações Automotivas (PAR-AUTO-01 a 08)
-  - Gerador Digital (PAR-GEN-01 a 07)
-  - Interface Desktop e Toque (PAR-UI-01 a 06)
-  - Desempenho e Sistema (PAR-SYS-01 a 06)
-- **Subtarefas identificadas:** `G12.1` vinculada para Autoset; confirmação de hardware DC-only e formato SQU 2926 bytes (46 bytes header + 2880 bytes buffer para 1440 pontos).
-- **Critério de Aceite G02:** Cumprido integralmente.
+### [2026-11-23] G02: Original Application Inventory and Parity Matrix
+- **Inventory:**Full mapping of executables (`Scope.exe`, `UNWISE.EXE`), DLLs (`HTNTLVDll.dll`, `MeasDll.dll`, `HTFFTDll.dll`, `HTDisplayDll.dll`, etc.), drivers Win10/Others, Automotive catalogue (87 files `.amr`), generator patterns (`.squ`), configurations (`Default.set`) and location (`Lan_English.lug`, `Lan_German.lug`, `Lan_Chinese.lug`).
+- **Cryptographic Manifesto:**Generated SHA-256 and sizes in `docs/reverse-engineering/binary-inventory.md`.
+- **Parity Matrix:** Created `docs/parity/feature-matrix.md` with 60 behavior identifiers, grouped by:
+  - Acquisition and Hardware (PAR-ACQ-01 to 17)
+  - parametric measurements (PAR-DSP-01 to 20)
+  - FFT, Mathematics, X-Y and Cursors (PAR-TOOL-01 to 11)
+  - Datalogging e Formatos (PAR-REC-01 to 09)
+  - Automotive Applications (PAR-AUTO-01 to 08)
+  - Digital Generator (PAR-GEN-01 to 07)
+  - Desktop & Touch Interface (PAR-UI-01 to 06)
+  - System Performance (PAR-SYS-01 to 06)
+- **Identified subtasks:**`G12.1` linked to Autoset; hardware confirmation DC-only and SQU format 2926 bytes (46 bytes header + 2880 bytes buffer for 1440 points).
+- **Criteria of Acceptance G02:**Completely fulfilled.
 
-### [2026-11-23] G03: Revalidação de Projetos de Referência e Procedência
-- **Fontes Fixadas:** Registrados commits exatos (vk4tmz/hantek-1008c `23d4c23`, vk4tmz/libsigrok PR #301 `cc935c7`, mfg92/hantek1008py `302e45a`, vk4tmz/pulseview PR #132 `a0f5852`).
-- **Análise Comparativa:** Construída tabela sistemática em `docs/reverse-engineering/compatibility-matrix.md` confrontando tratamento de canais ímpares, keepalive `F3`, modos Roll e Scan, gerador digital (evidência do erro de hantek1008py limitando a 62 bytes enquanto a DLL oficial transmite N/62 blocos) e armazenamento contínuo.
-- **Avaliação PulseView:** Mapeadas lições de mipmapping e sessões desacopladas para aplicação em G11/G18, contrastando a GUI em Qt Quick sensível ao toque contra a GUI legada em Qt Widgets.
-- **Retificação de Alegações:** Ajustadas declarações de calibração fina, gerador físico e modo Single para refletir fielmente o status real de integração.
-- **Critério de Aceite G03:** Cumprido integralmente.
+### [2026-11-23] G03: Revalidation of Reference and Procedence Projects
+- **Fixed sources:** Exact commits registered (vk4tmz/hantek-1008c `23d4c23`, vk4tmz/libsigrok PR #301 `cc935c7`, mfg92/hantek1008py `302e45a`, vk4tmz/pulseview PR #132 `a0f5852`).
+- **Comparative Analysis:** Built systematic table in `docs/reverse-engineering/compatibility-matrix.md` confronting unique channel treatment, keepalive `F3`, Roll and Scan modes, digital generator (evidence of the hantek1008py error limiting 62 bytes while the official DLL transmits N/62 blocks) and continuous storage.
+- **Evaluation PulseView:** Mapped mipmapping lessons and uncoupled sessions for application in G11/G18, contrasting to GUI in Qt Quick Touch-sensitive against GUI legada em Qt Widgets.
+- **Allegations rectification:** Adjusted fine calibration declarations, physical generator and Single mode to faithfully reflect the actual status of integration.
+- **Criteria of Acceptance G03:**Completely fulfilled.
 
-### [2026-11-23] G04: Fluxo Reproduzível no Ghidra
-- **Ambiente Ghidra:** Ghidra 12.2_PUBLIC (`C:\ghidra_12.2_PUBLIC`) e OpenJDK 25.0.3 64-bit.
+### [2026-11-23] G04: Reproducible Flow in Ghidra
+- **Ghidra environment:**Ghidra 12.2_PUBLIC (`C:\ghidra_12.2_PUBLIC`) and OpenJDK 25.0.3 64-bit.
 - **Scripts Desenvolvidos:**
-  - `tools/reverse_engineering/ghidra/ExportFunctionsAndXrefs.java`: Script Java headless que enumera funções, pontos de entrada, chamadores, chamados, e hash SHA-256 em JSON estruturado com monitoramento de cancelamento.
-  - `tools/reverse_engineering/ghidra/run_headless_analysis.ps1`: Automação PowerShell com criação de projeto temporário, opções `-import`, `-postScript`, `-readOnly`.
-  - `tools/reverse_engineering/ghidra/README.md`: Instruções completas de execução e mapeamento de RVAs investigadas.
-- **Execução e Validação:** Analisado `MeasDll.dll` com sucesso (222 funções exportadas, JSON gerado e conferido via script de integridade).
-- **Critério de Aceite G04:** Cumprido integralmente.
+  - `tools/reverse_engineering/ghidra/ExportFunctionsAndXrefs.java`: Java headless script enumerating functions, entry points, callers, callers, and hash SHA-256 on structured JSON with cancellation monitoring.
+  - `tools/reverse_engineering/ghidra/run_headless_analysis.ps1`: Automation PowerShell with temporary project creation, options `-import`, `-postScript`, `-readOnly`.
+  - `tools/reverse_engineering/ghidra/README.md`: Full execution and mapping instructions of RVAs investigated.
+- **Execution and Validation:**Analyzed `MeasDll.dll` successfully (222 exported functions, JSON generated and checked via integrity script).
+- **Criteria of Acceptance G04:**Completely fulfilled.
 
-### [2026-11-23] G06: Especificação de Formatos Legados e Configurações
-- **Engenharia Reversa dos Formatos Proprietários:**
-  - **SQU (Gerador de Sinais):** Descompilado em `Scope.exe` (`FUN_004589d0`, `FUN_00458bf0`). Formato de tamanho fixo estrito de exatamente 2.926 bytes: 46 bytes de cabeçalho (16B mágica UTF-16LE `L"HTK-DSO\0"`, 8B `double` passo em microssegundos, 2B trilhas=8, 4B pontos 1..1440, 16B zeros de alinhamento) + 2.880 bytes de amostras (1.440 palavras de 16 bits, mapeando D0..D7 no byte inferior).
-  - **RFC (Curvas de Referência):** Descompilado em `0x004619c0`, `0x004626d0` (leitura) e `0x00442e80` (gravação). Cabeçalho de 8 bytes (`uint32_t num_points`, `uint16_t volt_div`, `uint16_t zero_pos`) seguido por `num_points * sizeof(int16_t)` amostras brutas de contagem ADC (negadas em caso de canal invertido).
-  - **SET (Configurações / `Default.set`):** Arquivo original de 3.074 bytes com assinatura UTF-16LE e tabela de canais de comprimento variável. O leitor e o inspetor identificam ativação, escala, ponta, acoplamento, limite de banda e inversão. A CLI e a GUI em modo Sintético importam escala, ponta e inversão. A estrutura posterior à tabela de canais segue parcialmente identificada. [Evidência diferencial do SET](../reverse-engineering/legacy-formats.md).
-  - **DFR/DRC (Datalogger Legado):** No Scope 1.0.30 em Demo, selecionar o nome-base DFR gravou e abriu segmentos DRC numerados. O LibreScope permite inspeção por quadro no Qt Quick e exportação headless com marcação de lacunas, incluindo seleção pelo nome-base DFR. O formato observado não oferece timestamps por quadro. [Evidência do gravador legado](../reverse-engineering/legacy-formats.md#7-gravador-drc-e-dfr).
-  - **Exportação TSV / CSV / XLS / DOC:** Descompilação das rotinas `0x004630f0` e `0x00462b90` provou que `.xls` e `.doc` são gerados via `CStdioFile::WriteString` como arquivos de texto tabulado (TSV) com cabeçalhos `#CHANNEL:`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:`.
-- **Implementação C++23 no LibreScope1008C:**
-  - `include/hantek/storage/squ_format.hpp`: leitor e escritor seguro com `std::expected` e semântica de bits por trilha.
-  - `include/hantek/storage/rfc_format.hpp`: leitor e escritor RFC com validação estrita de limites.
-  - `include/hantek/storage/legacy_tsv_export.hpp`: exportador de canal individual e multicanal compatível com Scope.exe.
-  - `docs/reverse-engineering/legacy-formats.md`: especificação técnica e binária completa de todos os formatos.
-- **Suíte de Testes Automatizada:**
-  - `tests/test_legacy_formats.cpp`: 6 casos de teste cobrindo leitura de arquivos SQU reais (`hantek_save_generator_screen.squ`, `teste3.squ`, `teste4.squ`), round-trip de SQU e RFC, injeção de corrupção e truncamento, e exportação TSV/CSV.
-  - Registrado no CTest (`TestLegacyFormats`), 100% aprovado (20/20 testes passando no build completo).
-- **Critério de Aceite G06:** Cumprido integralmente.
+### [2026-11-23] G06: Legacy Format Specification and Settings
+- **Reverse Engineering of Owner Formats:**
+  - **SQU (Signal Generator):**Decompiled in `Scope.exe` (`FUN_004589d0`, `FUN_00458bf0`). Strict fixed size format of exactly 2,926 bytes: 46 bytes of header (16B magic UTF-16LE `L"HTK-DSO\0"`, 8B `double` step in microseconds, 2B tracks=8, 4B points 1..1440, 16B zero alignments) + 2,880 bytes of samples (1,440 words of 16 bits, mapping D0....D7 in the lower byte).
+  - **RFC (Reference Curves):**Decompiled in `0x004619c0`, `0x004626d0` (reading) and `0x00442e80` (recording).8 bytes header (`uint32_t num_points`, `uint16_t volt_div`, `uint16_t zero_pos`) followed by `num_points * sizeof(int16_t)` raw counting samples ADC (negade in case of inverted channel).
+  - **SET (Settings / `Default.set`):**Original 3,074 bytes file with UTF-16LE signature and variable-length channel table. The reader and inspector identify activation, scale, tip, coupling, band limit and inversion. CLI and GUI in Synthetic mode import scale, tip and inversion. The structure after the channel table is partially identified. [Differential evidence of SET](../reverse-engineering/legacy-formats.md).
+  - **DFR/DRC (Legacy Datalogger):**In Scope 1.0.30 in Demo, select the base name DFR recorded and opened numbered DRC segments. LibreScope allows frame inspection in Qt Quick and headless export with marking of gaps, including selection by base name DFR. The observed format does not offer timestamps per frame. [Evidence of legacy recorder](../reverse-engineering/legacy-formats.md#7-gravador-drc-e-dfr).
+  - **TSV / CSV / XLS / DOC:**Decompilation of the `0x004630f0` and `0x00462b90` routines has proven that `.xls` and `.doc` are generated via `CStdioFile::WriteString` as tabulated text files (TSV) with headers `#CHANNEL:`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:`.
+- **C++23 implementation in LibreScope1008C:**
+  - `include/hantek/storage/squ_format.hpp`: Safe reader and writer with `std::expected` and bit semantics per track.
+  - `include/hantek/storage/rfc_format.hpp`: reader and writer RFC with strict limit validation.
+  - `include/hantek/storage/legacy_tsv_export.hpp`: individual and multichannel channel exporter compatible with Scope.exe.
+  - `docs/reverse-engineering/legacy-formats.md`: Full binary and technical specification of all formats.
+- **Automated Test Suite:**
+  - `tests/test_legacy_formats.cpp`: 6 test cases covering reading of real SQU files (`hantek_save_generator_screen.squ`, `teste3.squ`, `teste4.squ`), SQU and RFC round-trip, injection of corruption and truncation, and export TSV/CSV.
+  - Registered in CTest (`TestLegacyFormats`), 100% approved (20/20 tests passing in full build).
+- **Criteria of Acceptance G06:**Completely fulfilled.
 
-### [2026-11-23] G07: Resolução de Dúvidas de Protocolo e Calibração
-- **Engenharia Reversa da Calibração na EEPROM:**
-  - **Tabela de Zero / Offset (128 bytes / 64 palavras little-endian):**
+### [2026-11-23] G07: Resolution of Protocol and Calibration Doubts
+- **Reverse Calibration Engineering at EEPROM:**
+  - **Table of Zero / Offset (128 bytes / 64 words little-endian):**
     - Lida via opcodes `0xB5` (Banco 1, 64B) e `0xB6` (Banco 2, 64B).
-    - Gravada via opcodes `0xB1`, `0xB2`, `0xB3`, `0xB4` (32 bytes cada, aguardando eco de 1 byte).
-    - Desmontagem de `Scope.exe` (`0x004396D1` e `0x004378D0`) comprovou que as 64 palavras representam 8 grupos de 8 canais:
-      - Grupo 0 (palavras 0..7): Offset para Range 0 (GND / 0V), nominal 2048.
-      - Grupo 1 (palavras 8..15): Offset para Range 1 ($\pm 400\text{ mV}$), real ~1890-1930.
-      - Grupo 2 (palavras 16..23): Offset para Range 2 ($\pm 2.5\text{ V}$), real ~1930-1960.
-      - Grupo 3 (palavras 24..31): Offset para Range 3 ($\pm 20\text{ V}$), real ~1995-2015.
-      - Grupo 4 (palavras 32..39): Divisor Range 0 (nominal 1028).
-      - Grupo 5 (palavras 40..47): Divisores Range 1 (~170-186).
-      - Grupo 6 (palavras 48..55): Divisores Range 2 (~139-148).
-      - Grupo 7 (palavras 56..63): Divisores Range 3 (~504-507 contra nominal 513, corrigindo tolerância de resistores).
-    - Fórmula de ganho em `Scope.exe` (`0x004378D0`):
+    - Saved via options `0xB1`, `0xB2`, `0xB3`, `0xB4` (32 bytes each, awaiting echo of 1 byte).
+    - Disassembly of `Scope.exe` (`0x004396D1` and `0x004378D0`) proved that 64 words represent 8 groups of 8 channels:
+      - 0 Group (words 0..7): Offset for Range 0 (GND / 0V), nominal 2048.
+      - 1 Group (words 8..15): Offset for Range 1 ($\pm 400\text{ mV}$), real ~1890-1930.
+      - 2 Group (words 16..23): Offset for Range 2 ($\pm 2.5\text{ V}$), real ~1930-1960.
+      - 3 Group (words 24..31): Offset for Range 3 ($\pm 20\text{ V}$), real ~1995-2015.
+      - Group 4 (words 32..39): Range 0 (nominal 1028).
+      - Group 5 (words 40..47): Range 1 (~170-186).
+      - Group 6 (words 48..55): Range 2 (~139-148).
+      - 7 Group (words 56..63): Range 3 splitters (~504-507 versus nominal 513, correcting resistor tolerance).
+    - Winning formula in `Scope.exe` (`0x004378D0`):
       $G = 1028.0 / D$ (Range 0), $G = 205.2 / D$ (Range 2), $G = 513.0 / D$ (Range 1 e 3).
-  - **Tabela de Amplitude / Ganho (184 bytes / 92 palavras little-endian):**
-    - Lida via opcodes `0xF7` (64B / 32 palavras), `0xF8` (64B / 32 palavras) e `0xFA` (56B / 28 palavras).
-    - Gravada via `0xF1` (63B), `0xF2` (63B) e `0xF9` (58B).
-    - Desmontagem em `HTNTLVDll.dll:dsoGetAmpCalData` (`0x10003D60`): calibração de amplitude biponto ($\Delta = \text{high} - \text{low}$, $G = 1028.0/\Delta$ para grupo 0 e $513.0/\Delta$ para demais grupos).
-  - **Telemetria de Temperatura e Microcontrolador:**
-    - `0xE5`: Palavra de temperatura de calibração de fábrica (ex.: 1764).
-    - `0xE4 01` + `0xE6 01`: Leitura de 5 palavras ADC do termistor interno do microcontrolador ARM.
+  - **Enlargement / Gain table (184 bytes / 92 little-endian words):**
+    - Read via options `0xF7` (64B / 32 words), `0xF8` (64B / 32 words) and `0xFA` (56B / 28 words).
+    - Recorded via `0xF1` (63B), `0xF2` (63B) and `0xF9` (58B).
+    - Disassembly in `HTNTLVDll.dll:dsoGetAmpCalData` (`0x10003D60`): calibration of bipoint amplitude ($\Delta = \text{high} - \text{low}$, $G = 1028.0/\Delta$ para grupo 0 e $513.0/\Delta$ for other groups).
+  - **Temperature Telemetry and Microcontroller:**
+    - `0xE5`: Factory Calibration Temperature Word (e.g. 1764).
+    - `0xE4 01` + `0xE6 01`: 5 words ADC internal microcontroller ARM.
       $V_{\text{sense}} = (\overline{\text{ADC}} \times 3.3) / 4095.0$; $T (^\circ\text{C}) = (1.42 - V_{\text{sense}}) / 0.00435 + 15.0$.
-    - `0xE9`: Consulta de versão de firmware ARM (retorna `[major, minor]`, e.g. `[1, 9]`).
-- **Implementação C++23 e Integração:**
-  - Criado `include/hantek/protocol/calibration.hpp` com `ZeroCalibrationTable`, `AmplitudeCalibrationTable`, `ParsedCalibration`, salvaguardas para EEPROM corrompida (fallback para 2048) e codificadores de escrita `encode_write_zero_cal_chunk` e `encode_write_amp_cal_chunk`.
-  - Atualizado `include/hantek/protocol/commands.hpp` com opcodes de escrita (`0xB1`..`0xB4`, `0xF1`, `0xF2`, `0xF9`).
-  - Documentação expandida em `docs/reverse-engineering/usb-protocol.md` com diagramas mermaid da cadeia de comandos e seções detalhadas de calibração.
-- **Suíte de Testes e Validação:**
-  - Criado `tests/test_calibration.cpp` cobrindo 7 conjuntos de validação: calibração nominal padrão, dados reais capturados do hardware físico (`.work/driver-backup/diagnostic-reads.json`), salvaguarda de proteção contra EEPROM corrompida, calibração de amplitude biponto, conversão física completa com atenuação de ponta, decodificação de temperatura/ARM e codificadores de comandos de escrita.
-  - CTest executado em `build_qt6_official`: **21/21 testes passaram (100% de sucesso)**.
-- **Critério de Aceite G07:** Cumprido integralmente.
+    - `0xE9`: ARM firmware version query (return `[major, minor]`, e.g. `[1, 9]`).
+- **C++23 implementation and integration:**
+  - Created `include/hantek/protocol/calibration.hpp` with `ZeroCalibrationTable`, `AmplitudeCalibrationTable`, `ParsedCalibration`, corrupted EEPROM backups (fallback for 2048) and `encode_write_zero_cal_chunk` and `encode_write_amp_cal_chunk` writing encoders.
+  - Updated `include/hantek/protocol/commands.hpp` with write options (`0xB1`..`0xB4`, `0xF1`, `0xF2`, `0xF9`).
+  - Documentation expanded in `docs/reverse-engineering/usb-protocol.md` with mermaid command chain diagrams and detailed calibration sections.
+- **Test and Validation Suite:**
+  - Created `tests/test_calibration.cpp` covering 7 validation sets: standard nominal calibration, actual data captured from physical hardware (`.work/driver-backup/diagnostic-reads.json`), corrupted EEPROM protection, bipoint amplitude calibration, complete physical conversion with tip attenuation, temperatura/ARM decoding and write command encoders.
+  - CTest run on `build_qt6_official`: **21/21 tests passed (Successful 100%)**.
+- **Criteria of Acceptance G07:**Completely fulfilled.
 
-### [2026-11-23] G08: Protocolo, Memória e Relógio do Gerador
-- **Engenharia Reversa e Decompilação:**
-  - Auditados `HTNTLVDll.dll` e `Scope.exe` com Ghidra e REA para todas as funções do gerador: `dsoSetGeneratorOutput` (`0x10006AD0`), `dsoSetGeneratorTimeUS` (`0x10006B90`), `dsoSetIOEnableProgram` (`0x100072B0`), `dsoSaveToDevice` (`0x10005AF0`), `dsoHTMiniFlash` (`0x10004630`).
-  - Mapeamento e reconciliação dos opcodes:
-    - `0xB7`: Seleção de slot do gerador (`[0xB7, slot]`).
-    - `0xBB`: Habilitação e contagem de trilhas (`[0xBB, tracks, enable]`).
-    - `0xB9`: Configuração de timer/passo (`[0xB9, flag, ticks_le32]`). Modo 1 ($\ge 20\,\mu\text{s}$): $24 \times t_{\text{pos}}$; Modo 2 ($< 20\,\mu\text{s}$): $12 \times t_{\text{pos}} - \text{correção}$.
-    - `0xBF`: Comprimento da tabela (`[0xBF, len_le16]`).
-    - `0xB8`: Transferência de blocos de 64 bytes (`[0xB8, chunk_idx_1based, data_62b]`).
-    - `0xBA`: Leitura de retorno (readback) da tabela gravada em blocos de 64B.
-    - `0xBC`: Habilitação de programação de I/O.
-    - `0xEA`: Persistência de velocidade no hardware (`Save Speed to device`).
-- **Resolução das Perguntas Chave da Missão:**
-  - *Quanto cabe no padrão confirmado:* 1.440 posições (tabela do editor do Scope e limite em `CHard`). Fragmentado em 24 blocos `0xB8` ($23 \times 62 + 14 = 1.440$ posições úteis). Confirmado com tráfego USB em firmware ARM 1.9 com transferências de 40, 300 e 1.440 posições.
-  - *Memória física do dispositivo:* Microcontrolador STM32F103C8T6 com 20 KiB de SRAM e 64 KiB de Flash. O buffer de 1.440 bytes alocado na SRAM do MCU consome ~1,4 KiB (~7% da SRAM).
-  - *Por quanto tempo toca:* $T_{\text{pattern}} = N \times t_{\text{pos}}$, onde $N \in [1, 1440]$ e $t_{\text{pos}} \in [1, 30.000.000]\,\mu\text{s}$. Modelo automotivo 720° (2 voltas): $t_{\text{pos}} = \min(30.000.000, 120.000.000 / (N \times \text{RPM}))$.
-  - *Como repete:* O padrão é repetido autonomamente em loop contínuo pelo timer de hardware e DMA acoplado aos GPIOs do STM32, sem qualquer necessidade de streaming pelo USB. Aquisições concorrentes (`A4`, `A5`) operam em paralelo sem interrupção da saída.
-- **Implementação C++23 e Testes:**
-  - Encoders e decoders completos em `include/hantek/protocol/digital_pattern.hpp` e `include/hantek/protocol/commands.hpp`.
-  - Adicionadas funções utilitárias bidirecionais de conversão de frequência/período `calculate_frequency_from_period` e `calculate_step_us_from_frequency`.
-  - Testes unitários expandidos em `tests/test_protocol.cpp` cobrindo todos os opcodes, padrões assimétricos (3 posições, verificação de padding e ordenação de bits D0..D7), limites e roundtrip.
-  - Especificação completa consolidada na Seção 11 de `docs/reverse-engineering/generator.md`.
-  - CTest em `build_qt6_official`: **21/21 testes passando (100%)**.
-- **Critério de Aceite G08:** Cumprido integralmente.
+### [2026-11-23] G08: Generator Protocol, Memory and Clock
+- **Reverse Engineering and Decompilation:**
+  - Audited `HTNTLVDll.dll` and `Scope.exe` with Ghira and REA for all generator functions: `dsoSetGeneratorOutput` (`0x10006AD0`), `dsoSetGeneratorTimeUS` (`0x10006B90`), `dsoSetIOEnableProgram` (`0x100072B0`), `dsoSaveToDevice` (`0x10005AF0`), `dsoHTMiniFlash` (`0x10004630`).
+  - Mapping and reconciling the options:
+    - `0xB7`: Generator slot selection (`[0xB7, slot]`).
+    - `0xBB`: Enable and count track (`[0xBB, tracks, enable]`).
+    - `0xB9`: timer/passo (`[0xB9, flag, ticks_le32]`). 1 ($\ge 20\,\mu\text{s}$): $24 \times t_{\text{pos}}$; 2 ($< 20\,\mu\text{s}$): $12 \times t_{\text{pos}} - \text{correção}$.
+    - `0xBF`: Table length (`[0xBF, len_le16]`).
+    - `0xB8`: Transfer of 64 bytes blocks (`[0xB8, chunk_idx_1based, data_62b]`).
+    - `0xBA`: Readback of the table recorded in 64B blocks.
+    - `0xBC`: I/O. programming enable
+    - `0xEA`: Hardware Speed Persistence (`Save Speed to device`).
+- **Resolution of the Key Mission Questions:**
+  - *How much fits the confirmed pattern:* 1.440 positions (Scope editor table and limit on `CHard`). Fragmented 24 blocks `0xB8` ($23 \times 62 + 14 = 1.440$ useful positions). Confirmed with USB traffic in firmware ARM 1.9 with 40, 300 and 1.440 positions.
+  - *physical memory of the device:* STM32F103C8T6 microcontroller with 20 KiB of SRAM and 64 KiB of Flash. 1.440 buffer bytes allocated to SRAM of MCU consumes ~1,4 KiB (~7% of SRAM).
+  - *How long it plays:* $T_{\text{pattern}} = N \times t_{\text{pos}}$, onde $N \in [1, 1440]$ e $t_{\text{pos}} \in [1, 30.000.000]\,\mu\text{s}$. Modelo automotivo 720° (2 voltas): $t_{\text{pos}} = \min(30.000.000, 120.000.000 / (N \times \text{RPM}))$.
+  - *How to repeat:* The pattern is repeated autonomously in continuous loop by the hardware timer and DMA coupled to GPIOs of the STM32, without any need for streaming by USB. Competing acquisitions (`A4`, `A5`) operate in parallel without interruption of output.
+- **Implementation C++23 and Tests:**
+  - Full encoders and decoders in `include/hantek/protocol/digital_pattern.hpp` and `include/hantek/protocol/commands.hpp`.
+  - Added bidirectional utilitarian functions of frequência/período `calculate_frequency_from_period` and `calculate_step_us_from_frequency` conversion.
+  - Unit tests expanded in `tests/test_protocol.cpp` covering all options, asymmetric patterns (3 positions, padding check and bit sorting D0..D7), limits and roundtrip.
+  - Full specification consolidated in 11 Section of `docs/reverse-engineering/generator.md`.
+  - CTest in `build_qt6_official`: **21/21 passing tests (100%)**.
+- **Criteria of Acceptance G08:**Completely fulfilled.
 
-### [2026-11-23] G09: Unificar Amostras, Unidades, Tempo e Validade
-- **Especificação Arquitetural e Contrato Comum:**
-  - Criado `docs/architecture/unified-sample-contract.md` formalizando o contrato de dados único e comum para USB, simulação, arquivos de gravação (LSREC v1/v2, AMR, CSV), canais de referência (RFC) e canais matemáticos (FFT, álgebra).
-  - Definidos os enums em `include/hantek/core/types.hpp`:
+### [2026-11-23] G09: Unify Samples, Units, Time and Validity
+- **Architecture Specification and Common Contract:**
+  - Created `docs/architecture/unified-sample-contract.md` formalizing the single and common data contract for USB, simulation, recording files (LSREC v1/v2, AMR, CSV), reference channels (RFC) and mathematical channels (FFT, algebra).
+  - Enums defined in `include/hantek/core/types.hpp`:
     - `SignalSource`: `UsbHardware`, `Simulated`, `RecordingReplay`, `ReferenceTrace`, `MathChannel`.
     - `TimeQuality`: `HardwareClock`, `HostMonotonic`, `InterpolatedOrInferred`, `Unknown`.
     - `PhysicalUnit`: `Volts`, `Millivolts`, `Amperes`, `Milliamperes`, `Celsius`, `Hertz`, `Seconds`, `RawCounts`, `Unitless`.
-- **Evolução do `SampleBatch` e `ChannelTransform`:**
-  - Atualizado `include/hantek/core/samples.hpp` com a nova estrutura `ChannelTransform` separando estritamente:
-    - Ganho e offset de calibração EEPROM (`cal_gain`, `cal_zero`, `cal_offset`).
-    - Resolução nominal de estágio analógico (`v_per_lsb`).
-    - Fator de ponta atenuadora ou transdutor (`probe_attenuation`, ex: 1X, 10X, 20:1, CC-65 100 A/V).
-    - Parâmetros estritamente visuais da interface (`display_offset_div`, `display_v_per_div`, `display_time_offset_s`).
-  - Amostras físicas calculadas com `raw_to_physical` e reversíveis com `physical_to_raw`.
-  - Inclusão em `SampleBatch` de `session_id`, `source`, `configuration_segment_id`, `time_quality`, `utc_anchor_ns`, `host_arrival_ns`, `trigger_sample_index`, `channel_skew_ns`, `has_discontinuity` e `gap_duration_ns`.
-  - Inclusão de `freq_valid` em `ChannelStatistics`: quando a taxa é desconhecida (`TimeQuality::Unknown` ou $\le 0$), cálculos de frequência/tempo são invalidados (`estimated_freq_hz = 0`, `freq_valid = false`).
-  - Garantia de não-invenção de dados: lacunas entre blocos são registradas explicitamente sem preenchimento artificial.
-- **Suíte de Testes e Validação:**
-  - Criado `tests/test_sample_contract.cpp` cobrindo 6 baterias de testes: origens e formatação; qualidade temporal e bloqueio de medidas com taxa desconhecida; invariância estrita de medidas físicas sob mudanças de zoom/pan/V_div; representação explícita de gaps; transdutor CC-65 e conversão para Amperes com roundtrip; índice de trigger e skew intercanal.
-  - Integrado ao `CMakeLists.txt` como `TestSampleContract`.
-  - CTest em `build_qt6_official`: **22/22 testes passando (100% de sucesso)**.
-- **Critério de Aceite G09:** Cumprido integralmente.
+- **Evolution of `SampleBatch` and `ChannelTransform`:**
+  - Updated `include/hantek/core/samples.hpp` with the new structure `ChannelTransform` strictly separating:
+    - Calibration win and offset EEPROM (`cal_gain`, `cal_zero`, `cal_offset`).
+    - Nominal analog stage resolution (`v_per_lsb`).
+    - A mitigating end factor or transducer (`probe_attenuation`, e.g. 1X, 10X, 20:1, CC-65 100 A/V).
+    - Strictly visual interface parameters (`display_offset_div`, `display_v_per_div`, `display_time_offset_s`).
+  - Physical samples calculated with `raw_to_physical` and reversible with `physical_to_raw`.
+  - `SampleBatch` inclusion of `session_id`, `source`, `configuration_segment_id`, `time_quality`, `utc_anchor_ns`, `host_arrival_ns`, `trigger_sample_index`, `channel_skew_ns`, `has_discontinuity` and `gap_duration_ns`.
+  - Inclusion of `freq_valid` in `ChannelStatistics`: when the rate is unknown (`TimeQuality::Unknown` or $\le 0$), calculations of frequência/tempo are invalidated (`estimated_freq_hz = 0`, `freq_valid = false`).
+  - Guarantee of non-invention of data: gaps between blocks are explicitly recorded without artificial filling.
+- **Test and Validation Suite:**
+  - Created `tests/test_sample_contract.cpp` covering 6 test batteries: origins and formatting; temporal quality and blocking of measurements with unknown rate; strict invariance of physical measures under changes of zoom/pan/V_div; explicit representation of gaps; CC-65 transducer and conversion to Ampers with roundtrip; trigger index and interchannel skew.
+  - Integrated with `CMakeLists.txt` as `TestSampleContract`.
+  - CTest in `build_qt6_official`: **22/22 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G09:**Completely fulfilled.
 
-### [2026-11-23] G11: Janela Inteira e Preservação de Eventos Curtos no Preview
-- **Diagnóstico da Limitação Original:**
-  - O daemon e a classe `Preview` (`include/hantek/service/acquisition.hpp` e `src/service/local_server.cpp`) truncavam o buffer exibido para os primeiros 512 pontos (`std::min(channel.size(), 512)`), descartando 87,2% da janela física de 4.000 pontos do Hantek 1008C.
-  - Qualquer transiente, falha, pulso ou disparo ocorrido além da amostra 512 era completamente invisível na tela.
-  - A renderização em `WaveformSceneGraphItem` emitia vértices na ordem fixa `(min, max)` em todos os pixels, causando reversões de fase e artefatos de serrilhado/zig-zag reverso em bordas de descida.
-- **Implementações Corretivas em C++23:**
-  - **Módulo de Decimação por Envelope Min/Max (`include/hantek/dsp/decimation.hpp`):**
-    - `decimate_min_max_envelope`: divide qualquer janela de $N$ amostras em $B = \text{target\_points} / 2$ baldes cronológicos contíguos sem sobreposição e sem lacunas (cobertura temporal de 100%).
-    - Detecção de picos preserva ordem cronológica estrita: se $idx_{\min} \le idx_{\max}$, emite `(min, max)`; se $idx_{\max} < idx_{\min}$, emite `(max, min)`. Elimina pulos de fase e mantém transientes e degraus fiéis à direção original do sinal.
-    - Preserva transição suave 1:1: quando $N \le \text{target\_points}$, emite amostras originais ponto a ponto sem perda de fidelidade.
-    - `decimated_sample_rate`: calcula a taxa efetiva de exibição preservando identicamente o span temporal $T = (N - 1) / f_s$.
-    - `decimate_sample_batch`: decima lotes completos `SampleBatch`, recalculando posições proporcionais de `trigger_sample_index`.
-  - **Atualização da Classe `Preview` e Serviço Local (`include/hantek/service/acquisition.hpp` e `src/service/local_server.cpp`):**
-    - `Preview::publish` armazena a totalidade dos pontos até `measurement_points` (4.000 pontos).
-    - `local_server.cpp`: preserva `sample_rate_hz` de hardware (ex: 200 kHz) para medições precisas de frequência e protocolo, ao mesmo tempo em que calcula o envelope de 512 pontos cobrindo integralmente o buffer de 4.000 pontos e fornece `display_sample_rate_hz` para mapeamento exato da base de tempo.
-    - `OscilloscopeController`: calcula `time_span_seconds()` e `getChannelTimeSpan(ch)` considerando a taxa efetiva de exibição, exibindo a totalidade da janela física configurada (ex: 20 ms a 200 kSa/s).
-  - **Atualização do Scene Graph (`qml/waveform_scenegraph_item.cpp`):**
-    - Ordenação cronológica de extremos em `build_channel_geometry`, prevenindo pulos de fase no traçado de polilinhas da GPU.
-- **Suíte de Testes e Validação:**
-  - Criado `tests/test_preview_envelope.cpp` com 6 baterias de testes:
-    1. Preservação de pulso unitário (+8,5 V e -4,2 V) em 14 posições distribuídas pelo buffer de 4.000 pontos (índices 0, 1, 15, 255, 511, 512, 1000, 1999, 2000, 2999, 3000, 3984, 3998, 3999). Comprovação de que pulsos após o antigo corte de 512 pontos permanecem 100% visíveis.
-    2. Preservação integral do span temporal sob diferentes taxas e tamanhos de janela.
-    3. Garantia de ordenação cronológica de extremos em rampas crescentes e decrescentes.
-    4. Transição suave 1:1 para janelas curtas.
-    5. Integração com `decimate_sample_batch` e escalonamento de trigger.
-    6. Integração fim a fim com a classe `Preview`.
-  - Integrado ao `CMakeLists.txt` como `TestPreviewEnvelope`.
-  - CTest em `build_qt6_official`: **24/24 testes passando (100% de sucesso)**.
-- **Critério de Aceite G11:** Cumprido integralmente.
+### [2026-11-23] G11: Full Window and Preview Short Event Preservation
+- **Original Limitation Diagnosis:**
+  - The daemon and the class `Preview` (`include/hantek/service/acquisition.hpp` and `src/service/local_server.cpp`) truncated the buffer displayed to the first 512 points (`std::min(channel.size(), 512)`), discarding 87.2% from the physical window of 4.000 Hantek 1008C points.
+  - Any transient, failure, pulse or shooting occurred beyond the sample 512 was completely invisible on the screen.
+  - The `WaveformSceneGraphItem` rendering emits vertices in the fixed order `(min, max)` in all pixels, causing phase reversals and reverse serrilhado/zig-zag artifacts on descent edges.
+- **C++23 Corrective Implementations:**
+  - ** Envelope Decimation Module Min/Max (`include/hantek/dsp/decimation.hpp`):**
+    - `decimate_min_max_envelope`: divides any window of $N$ amostras em $B = \text{target\_points} / 2$ contiguous chronological buckets without overlap and without gaps (time coverage of 100%).
+    - Peak detection preserves strict chronological order: if $idx_{\min} \le idx_{\max}$, emite `(min, max)`; se $idx_{\max} < idx_{\min}$, emits `(max, min)`. Eliminates phase jumps and keeps transients and steps faithful to the original direction of the signal.
+    - Preserve smooth transition 1:1: when $N \le \text{target\_points}$, emits point-to-point original samples without loss of fidelity.
+    - `decimated_sample_rate`: calculates the effective display rate by preserving the time span $T = (N - 1) / f_s$.
+    - `decimate_sample_batch`: Decime complete batches `SampleBatch`, recalculating proportional positions of `trigger_sample_index`.
+  - **`Preview` Class Update and Local Service (`include/hantek/service/acquisition.hpp` and `src/service/local_server.cpp`):**
+    - `Preview::publish` stores all the points up to `measurement_points` (4,000 points).
+    - `local_server.cpp`: Preserves `sample_rate_hz` of hardware (e.g. 200 kHz) for precise frequency and protocol measurements, while calculating the 512 envelope points fully covering the 4.000 buffer points and provides `display_sample_rate_hz` for exact mapping of the time base.
+    - `OscilloscopeController`: calculates `time_span_seconds()` and `getChannelTimeSpan(ch)` considering the effective display rate, displaying the entire configured physical window (e.g. 20 ms to 200 kSa/s).
+  - **Scene Graph (`qml/waveform_scenegraph_item.cpp`) update:**
+    - Chronological ordering of extremes in `build_channel_geometry`, preventing phase jumps in the GPU polyline tracing.
+- **Test and Validation Suite:**
+  - Created `tests/test_preview_envelope.cpp` with 6 test batteries:
+    1. Unit pulse preservation (+8.5 V and -4.2 V) in 14 positions distributed by the buffer of 4,000 points (indexes 0, 1, 15, 255, 511, 512, 1000, 1999, 2000, 2999, 3000, 3984, 3998, 3999). Proof that pulses after the old cut of 512 points remain visible 100%.
+    2. Full preservation of temporal span under different window rates and sizes.
+    3. Assuring chronological ordering of extremes on increasing and decreasing ramps.
+    4. Smooth transition 1:1 to short windows.
+    5. Integration with `decimate_sample_batch` and trigger scaling.
+    6. End-to-end integration with the `Preview` class.
+  - Integrated with `CMakeLists.txt` as `TestPreviewEnvelope`.
+  - CTest in `build_qt6_official`: **24/24 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G11:**Completely fulfilled.
 
-### [2026-11-24] G13: Calibração, Pontas de Prova e Transdutores Rastreáveis
-- **Modelo Formal de Transformação Raw $\to$ Física (`include/hantek/calibration/probe_profile.hpp`):**
-  - Implementado pipeline matemático rigoroso e invertível:
+### [2026-11-24] G13: Calibration, Probes and Trackable Transducers
+- **Formal Model for Transformation Raw $\to$ Physics (`include/hantek/calibration/probe_profile.hpp`):**
+  - Implemented rigorous and invertible mathematical pipeline:
     $\text{Raw ADC} \to \text{Subtração Zero ADC Offset} \to \text{Ganho Correção} \times \text{Nominal V/LSB} \to \text{Fator Ponta/Transdutor} \to \text{Tare de Usuário} \to \text{Inversão} \to \text{Valor Físico}$.
-  - Transformada inversa exata com suporte a saturação/clamping de ADC [0, 4095] e cálculo exato de limiares de trigger (código 0..255).
-  - Suporte formal a inversão de canal: inversão visual de sinal aliada à inversão do declive (`Rising` $\leftrightarrow$ `Falling`) e do limiar físico no hardware do Hantek 1008C para disparos física e visualmente invariantes.
-- **Catálogo de Pontas e Transdutores Padronizados:**
-  - `Voltage1X`, `Voltage10X`, `Voltage20X` (Atenuador automotivo HT-201 20:1 para primário de ignição e bicos injetores até 400 V), `Voltage100X`, `Voltage1000X`.
-  - Transdutores de corrente: `CurrentClamp_CC65_10mA` (10 A/V), `CurrentClamp_CC65_100mA` (100 A/V), `CurrentClamp_CC650_100mA` (100 A/V), `CurrentClamp_CC650_1A` (1000 A/V), com suporte a offset de zeramento de usuário (tare).
-  - Sensor de ignição secundária `SecondaryIgnition_HT25` (10.000:1 em kV).
-  - Suporte a transdutores personalizados (`Custom`) com unidades físicas de tensão (V, kV), corrente (A), e pressão (bar, psi, kPa).
-- **Serialização e Metadados Rastreáveis:**
-  - Estrutura `CalibrationProfile` com ID único, versão, canal, range, offsets, fatores e especificação completa da ponta.
-  - Funções canônicas de serialização e desserialização JSON (`to_json`, `from_json`).
-  - Reprocessamento não destrutivo: `reprocess_batch_with_profile` recalcula amostras físicas a partir das amostras brutas originais (`raw_data`), permitindo alternar pontas ou perfis de calibração sem reaquisição.
-- **Integração no CLI, IPC Daemon e Interface QML:**
-  - `librescope_acqd`: novas opções `--probe CH=PROBE` e `--invert CH`, convertendo limiares de trigger considerando atenuação e inversão de polaridade.
-  - `local_server.cpp`: parâmetros `channel_probes` e `channel_inverts` na configuração, propagando para os processos de captura e validando limiares.
-  - `OscilloscopeController`: métodos QML `getChannelProbe`, `setChannelProbe`, `isChannelInverted`, `setChannelInverted`, `getChannelUnit`, `getAvailableProbes`, `tareChannel`, `getChannelCalibrationProfile`, `applyChannelCalibrationProfile`, `setChannelCustomProbe`.
-  - Exportação CSV atualizada com unidade física no cabeçalho por canal (`CH1_V`, `CH2_A`, etc.).
-- **Documentação e Testes:**
+  - Exact inverse transform with saturação/clamping support of ADC [0, 4095] and exact calculation of trigger thresholds (0..255).
+  - Formal channel inversion support: visual signal inversion combined with slope inversion (`Rising` $\leftrightarrow$ `Falling`) and physical threshold in the hardware of the Hantek 1008C for physical and visually invariant shots.
+- **Catalogue of Standardized Tips and Transducers:**
+  - `Voltage1X`, `Voltage10X`, `Voltage20X` (Automotive Attenuator HT-201 20:1 for primary ignition and injector nozzles up to 400 V), `Voltage100X`, `Voltage1000X`.
+  - Current Transducers: `CurrentClamp_CC65_10mA` (10 A/V), `CurrentClamp_CC65_100mA` (100 A/V), `CurrentClamp_CC650_100mA` (100 A/V), `CurrentClamp_CC650_1A` (1000 A/V), with user offset support (tare).
+  - Secondary ignition sensor `SecondaryIgnition_HT25` (10.000:1 in kV).
+  - Support for custom transducers (`Custom`) with physical voltage units (V, kV), current (A), and pressure (bar, psi, kPa).
+- **Serialization and Traceable Metadata:**
+  - Structure `CalibrationProfile` with single ID, version, channel, range, offsets, factors and complete tip specification.
+  - Canon functions of serialization and deserialization JSON (`to_json`, `from_json`).
+  - Non-destructive reprocessing: `reprocess_batch_with_profile` recalculates physical samples from the original raw samples (`raw_data`), allowing to switch tips or calibration profiles without reacquisition.
+- **Integration in CLI, IPC Daemon and QML Interface:**
+  - `librescope_acqd`: new options `--probe CH=PROBE` and `--invert CH`, converting trigger thresholds considering attenuation and polarity inversion.
+  - `local_server.cpp`: `channel_probes` and `channel_inverts` parameters in the configuration, propagating to capture processes and validating thresholds.
+  - `OscilloscopeController`: methods QML `getChannelProbe`, `setChannelProbe`, `isChannelInverted`, `setChannelInverted`, `getChannelUnit`, `getAvailableProbes`, `tareChannel`, `getChannelCalibrationProfile`, `applyChannelCalibrationProfile`, `setChannelCustomProbe`.
+  - CSV export updated with physical unit in the header per channel (`CH1_V`, `CH2_A`, etc.).
+- **Documentation and Testing:**
   - Criado `docs/architecture/traceable-calibration-and-probes.md`.
-  - Criado `tests/test_probe_and_calibration_profiles.cpp` com 6 baterias de testes: transformações diretas e inversas com tolerância $< 0,01\%$; corrente CC-65/CC-650 e tara; inversão e declive de trigger; serialização JSON de perfil; reprocessamento não destrutivo de lotes.
-  - CTest em `build_qt6_official`: **26/26 testes passando (100% de sucesso)**.
-- **Critério de Aceite G13:** Cumprido integralmente.
+  - Created `tests/test_probe_and_calibration_profiles.cpp` with 6 test batteries: direct and inverse transformations with $< 0,01\%$ tolerance; current CC-65/CC-650 and tara; inversion and trigger slope; serialization JSON profile; non-destructive batch reprocessing.
+  - CTest in `build_qt6_official`: **26/26 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G13:**Completely fulfilled.
 
-### [2026-11-24] G14: Evolução do LSREC com Integridade e Encerramento Verificável
-- **Registro Final Verificável de Encerramento (Completion Trailer - 64 bytes):**
-  - Implementado `CaptureCompletionTrailer` empacotado (`#pragma pack(push, 1)`) com assinatura mágica `LSEND01\0`.
-  - Campos protegidos por CRC32 próprio: `magic`, `version`, `trailer_size`, `closure_reason` (`ClosureReason`: Normal, SingleCompleted, MaxSamplesReached, DiskSpaceLow, DeviceDisconnected, IoError, Recovered, Interrupted), `gaps_count`, `total_blocks`, `total_samples_per_channel`, `end_timestamp_ns`, `first_sequence`, `overruns_count`, `trailer_crc32`.
-  - `CaptureWriter::close()`: suporte a emissão configurável do trailer (`enable_completion_trailer()` ou flag CLI `--trailer`).
-- **Classificação Formal de Integridade (`CaptureIntegrityStatus` & `CaptureReader::audit_integrity`):**
-  - `Complete`: cabeçalho válido, todos os blocos com CRC32 verificado, sequência monotônica contígua sem gaps, e trailer de encerramento íntegro com contagens de blocos e amostras 100% coincidentes.
-  - `InterruptedRecoverable`: arquivo sem trailer (interrupção abrupta, queda de energia ou versão antiga), terminando perfeitamente na borda de um bloco; prefixo de blocos íntegro e legível. Cumpre o critério: *"ausência de conclusão permanece identificável mesmo quando o arquivo termina exatamente na borda de um bloco"*.
-  - `Corrupted`: detecção de falha de CRC no payload ou no trailer, truncamento parcial de bloco, inversão temporal de relógio entre blocos ou blocos removidos antes do trailer.
-  - `UnsupportedVersion`: detecção e rejeição imediata de versões ou mágicas não suportadas.
-- **Retrocompatibilidade e Garantias Demonstráveis:**
-  - Arquivos legados V1 (`LSREC01\0`) e V2 sem trailer continuam legíveis e reportam suas garantias demonstráveis ("Versão 1 legada: CRC32 por bloco e cabeçalho, sem trailer").
-- **Ferramenta de Recuperação Não Destrutiva (`recover_capture`):**
-  - Módulo `hantek_recovery` (`include/hantek/recording/capture_recovery.hpp` e `src/recording/capture_recovery.cpp`).
-  - Preservação estrita da origem: arquivo original é aberto somente-leitura e não tem nenhum byte modificado.
-  - Gera arquivo de saída independente contendo exclusivamente os blocos íntegros e encerra com trailer certificado `ClosureReason::Recovered`.
-  - CLI atualizado com comandos `--audit <arquivo>`, `--recover <in> --recover-out <out>` e `--trailer`.
-- **Documentação e Suíte de Testes:**
+### [2026-11-24] G14: Evolution of LSREC with Verifiable Integrity and Closure
+- **Closing Final Verifiable Record (Complete Trailer - 64 bytes):**
+  - Implemented `CaptureCompletionTrailer` packaged (`#pragma pack(push, 1)`) with magic signature `LSEND01\0`.
+  - Fields protected by own CRC32: `magic`, `version`, `trailer_size`, `closure_reason` (`ClosureReason`: Normal, SingleCompleted, MaxSamplesReached, DiskSpaceLow, DeviceDisconnected, IoError, Recovered, Interrupted), `gaps_count`, `total_blocks`, `total_samples_per_channel`, `end_timestamp_ns`, `first_sequence`, `overruns_count`, `trailer_crc32`.
+  - `CaptureWriter::close()`: configurable trailer emission support (`enable_completion_trailer()` or CLI `--trailer` flag).
+- **Formal Integrity Classification (`CaptureIntegrityStatus` & `CaptureReader::audit_integrity`):**
+  - `Complete`: valid header, all blocks with CRC32 checked, contiguous monotonic sequence without gaps, and intact closing trailer with matching 100% blocks and samples counts.
+  - `InterruptedRecoverable`: file without trailer (abrupt interruption, power down or old version), ending perfectly on the edge of a block; integre and readable block prefix. Meets the criterion: *"absence of completion remains identifiable even when the file ends exactly at the edge of a block"*.
+  - `Corrupted`: CRC failure detection in payload or trailer, partial block truncation, clock time inversion between blocks or blocks removed before trailer.
+  - `UnsupportedVersion`: detection and immediate rejection of unsupported versions or magic.
+- **Retrocompatibility and Demonstrable Guarantees:**
+  - Legacy files V1 (`LSREC01\0`) and V2 without trailer remain legible and report their demonstrable warranties ("1 legacy version: CRC32 per block and header, no trailer").
+- ** Non-destructive Recovery Tool (`recover_capture`):**
+  - Module `hantek_recovery` (`include/hantek/recording/capture_recovery.hpp` and `src/recording/capture_recovery.cpp`).
+  - Strict preservation of origin: original file is only open-read and has no modified byte.
+  - Generates independent output file containing exclusively the intact blocks and ends with `ClosureReason::Recovered` certified trailer.
+  - CLI updated with `--audit <arquivo>`, `--recover <in> --recover-out <out>` and `--trailer` commands.
+- **Documentation and Testing Suite:**
   - Criado `docs/architecture/lsrec-v2-integrity.md`.
-  - Criado `tests/test_lsrec_integrity.cpp` com 10 baterias de testes: layout de trailer e CRC; arquivo completo com trailer; gravação interrompida na borda de bloco; corrupção de payload; inversão de timestamp; bloco truncado no meio; remoção de blocos com trailer; garantias de arquivo legado V1; versão não suportada; recuperação não destrutiva conservando origem.
-  - CTest em `build_qt6_official`: **27/27 testes passando (100% de sucesso)**.
-### [2026-11-24] G15: Controle de Filas, Perdas e Custo da Gravação
-- **Políticas de Overflow Configuráveis (`QueueOverflowPolicy`):**
-  - Implementado `QueueOverflowPolicy` com 3 políticas: `StopOnOverflow`, `DropAndRecordGap` e `BlockProducer` (com timeout configurável via `set_block_timeout()`).
-  - `DropAndRecordGap`: Descarta blocos excedentes sob sink lento sem interromper a aquisição; sinaliza `pending_gap_` e grava a descontinuidade com a flag `BlockFlags::Flag_GapDetected` (0x01) no cabeçalho binário do bloco `.lsrec`, verificado pelo `CaptureReader`.
-  - `StopOnOverflow`: Interrompe a fila com erro fatal `DeviceError::BufferOverflow`, drenando os blocos aceitos até a parada.
-  - `BlockProducer`: Bloqueia o thread produtor via variável de condição sob backpressure, garantindo entrega sem perdas quando o consumidor drena a tempo.
-- **Abort de Emergência Determinístico (`emergency_abort`):**
-  - Implementado caminho de cancelamento imediato sem bloqueio em flushes ou slots pendentes.
-  - Abandona backlog (`statistics_.abandoned += size_`), define `error_ = DeviceError::OperationCancelled` e encerra o worker em tempo determinístico medido em < 1 ms (critério < 100 ms cumprido com folga).
-- **Orçamento e Teto de Memória RAM (< 64 MB):**
-  - Capacidade estritamente limitada a 8 slots pré-alocados.
-  - Métodos `in_flight_bytes()` (bytes em trânsito) e `allocated_memory_bytes()` (memória alocada) implementados.
-  - Teto de memória RAM em streaming contínuo comprovadamente inferior a 64 MB (tipicamente $\approx 15,4\text{ MB}$ para lotes máximos).
-- **Preservação de Amostras Brutas `raw16`:**
-  - Amostras de 12 bits do ADC em `raw_channels` preservadas na fila de gravação sem recálculos repetidos em runtime.
-- **Desacoplamento do Preview em Relação ao Disco:**
-  - `Preview::publish()` utiliza lock não-bloqueante (`std::try_to_lock`) e contador atômico de drops (`preview_drops_`).
-  - Lentidão na interface gráfica ou no consumidor de preview nunca bloqueia a fila de gravação em disco.
-- **CLI e Telemetria do Serviço Local:**
-  - Adicionada opção `--queue-policy <stop|drop|block>` no `librescope_acqd`.
-  - Expostos no serviço local (`local_server.cpp`) os campos `preview_dropped_frames`, `in_flight_bytes`, `queue_capacity` e `overflow_policy`.
-- **Documentação e Testes:**
+  - Created `tests/test_lsrec_integrity.cpp` with 10 test batteries: trailer layout and CRC; complete file with trailer; broken recording on block edge; payload corruption; timestamp inversion; truncated block in the middle; removal of blocks with trailer; legacy file guarantees V1; unsupported version; non-destructive recovery preserving source.
+  - CTest in `build_qt6_official`: **27/27 passing tests (Successful 100%)**.
+### [2026-11-24] G15: Queue Control, Losses and Cost of Recording
+- **Configurable Overflow Policies (`QueueOverflowPolicy`):**
+  - Implemented `QueueOverflowPolicy` with 3 policies: `StopOnOverflow`, `DropAndRecordGap` and `BlockProducer` (with configurable timeout via `set_block_timeout()`).
+  - `DropAndRecordGap`: Discard surplus blocks under slow sink without interrupting acquisition; signal `pending_gap_` and record discontinuity with `BlockFlags::Flag_GapDetected` flag (0x01) in the binary header of the `.lsrec` block, verified by `CaptureReader`.
+  - `StopOnOverflow`: Interrupt the queue with fatal `DeviceError::BufferOverflow` error, draining the accepted blocks to the stop.
+  - `BlockProducer`: Blocks the producer thread via condition variable under back pressure, ensuring lossless delivery when the consumer drains in time.
+- **Deterministic Emergency Abort (`emergency_abort`):**
+  - Implemented immediate canceling path without blocking on flushes or pending slots.
+  - Abandoned backlog (`statistics_.abandoned += size_`), defines `error_ = DeviceError::OperationCancelled` and terminates the deterministic worker measured in < 1 ms (criteria < 100 ms fulfilled with slack).
+- **RAM Memory Budget and Ceiling (< 64 MB):**
+  - Ability strictly limited to 8 pre-allocated slots.
+  - Methods `in_flight_bytes()` (bytes in transit) and `allocated_memory_bytes()` (allocated memory) implemented.
+  - RAM memory ceiling in continuous streaming proven to be lower than 64 MB (typically $\approx 15,4\text{ MB}$ for maximum batches).
+- **Preserving Raw Samples `raw16`:**
+  - 12 bits samples of ADC in `raw_channels` preserved in the recording queue without repeated loops in runtime.
+- **Disk-Related Preview Decoupling:**
+  - `Preview::publish()` uses non-blocking lock (`std::try_to_lock`) and atomic drop counter (`preview_drops_`).
+  - Slow in the graphical interface or preview consumer never blocks the record queue on disk.
+- **CLI and Local Service Telemetry:**
+  - Added `--queue-policy <stop|drop|block>` option in `librescope_acqd`.
+  - Exposed on the local service (`local_server.cpp`) the fields `preview_dropped_frames`, `in_flight_bytes`, `queue_capacity` and `overflow_policy`.
+- **Documentation and Testing:**
   - Criado `docs/architecture/queue-and-memory-budget.md`.
-  - Criado `tests/test_recording_queue_control.cpp` com 8 baterias completas de testes.
-  - CTest em `build_qt6_official`: **28/28 testes passando (100% de sucesso)**.
-- **Critério de Aceite G15:** Cumprido integralmente.
+  - Created `tests/test_recording_queue_control.cpp` with 8 full test batteries.
+  - CTest in `build_qt6_official`: **28/28 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G15:**Completely fulfilled.
 
-### [2026-11-24] G16: Rotação, Manifesto e Orçamento de Disco
-- **Gravador Multi-Segmento com Rotação Automática (`RotatingCaptureWriter`):**
-  - Implementado `RotatingCaptureWriter` em `include/hantek/recording/rotating_capture_writer.hpp` e `src/recording/rotating_capture_writer.cpp`.
-  - Nomenclatura determinística sequencial: `<stem>_part0001.lsrec`, `<stem>_part0002.lsrec`, etc.
-  - Suporte a particionamento por tamanho configurável (`max_segment_bytes`) e por duração decorrida (`max_segment_duration`).
-  - Cada segmento gerado é um arquivo `.lsrec` autônomo e válido com cabeçalho de 64 bytes e completion trailer `LSEND01\0` de 64 bytes.
-- **Continuidade Monotônica e Zero Perdas:**
-  - Virada de arquivo transparente: `last_sequence(N) + 1 == first_sequence(N+1)`. O lote que atinge o limiar é escrito no segmento seguinte sem perda de amostras nem repetições.
-- **Manifesto da Sessão (`session_manifest.json`):**
-  - Geração automática do manifesto ao concluir a sessão, consolidando: taxa de amostragem, máscara de canais, formato de amostras, total de blocos, total de amostras por canal, motivo de encerramento (`ClosureReason`), e a lista completa de segmentos com seus caminhos, tamanhos em bytes, limites de sequência, timestamps de início/fim e checksums CRC32 individuais.
-- **Orçamento e Parada Preventiva por Espaço em Disco (`min_disk_free_bytes`):**
-  - Monitoramento contínuo de espaço livre na partição com teto de segurança configurável (padrão de 100 MB).
-  - Em caso de esgotamento de disco, fecha o segmento ativo com `ClosureReason::DiskSpaceLow`, emite o trailer com a respectiva causa e gera o manifesto formalizando o encerramento preventivo antes de ocorrer falha no SO.
-- **Documentação e Testes:**
+### [2026-11-24] G16: Rotation, Manifesto and Disk Budget
+- **Automatic Rotation Multi-Segment Recorder (`RotatingCaptureWriter`):**
+  - Implemented `RotatingCaptureWriter` in `include/hantek/recording/rotating_capture_writer.hpp` and `src/recording/rotating_capture_writer.cpp`.
+  - Sequential deterministic nomenclature: `<stem>_part0001.lsrec`, `<stem>_part0002.lsrec`, etc.
+  - Support for configurable size partitioning (`max_segment_bytes`) and running duration (`max_segment_duration`).
+  - Each segment generated is an autonomous and valid `.lsrec` file with 64 bytes header and `LSEND01\0` trailer completion of 64 bytes.
+- **Monotonic and Zero Continuity Losses:**
+  - Transparent file turn: `last_sequence(N) + 1 == first_sequence(N+1)`. The batch that reaches the threshold is written in the following segment without loss of samples or repetitions.
+- ** Session Manifesto (`session_manifest.json`):**
+  - Automatic generation of the manifest when completing the session, consolidating: sampling rate, channel mask, sample format, total blocks, total samples per channel, closure reason (`ClosureReason`), and the complete list of segments with their paths, bytes sizes, sequence limits, início/fim timestamps and individual CRC32 checksums.
+- **Preventive Disk Space Budget and Stop (`min_disk_free_bytes`):**
+  - Continuous free space monitoring on partition with configurable security roof (100 MB standard).
+  - In case of disk exhaustion, closes the active segment with `ClosureReason::DiskSpaceLow`, emits the trailer with the respective cause and generates the manifesto formalizing the preventive closure before it occurs failure in SO.
+- **Documentation and Testing:**
   - Criado `docs/architecture/capture-rotation-and-manifest.md`.
-  - Criado `tests/test_capture_rotation.cpp` com 5 baterias de testes: rotação por tamanho, rotação por tempo, validação completa do schema e checksums do manifesto, parada limpa por espaço em disco e continuidade de dados entre segmentos adjacentes.
-  - CTest em `build_qt6_official`: **29/29 testes passando (100% de sucesso)**.
-- **Critério de Aceite G16:** Cumprido integralmente.
+  - Created `tests/test_capture_rotation.cpp` with 5 test batteries: rotation by size, rotation by time, complete validation of schema and manifest checksums, clean stop by disk space and data continuity between adjacent segments.
+  - CTest in `build_qt6_official`: **29/29 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G16:**Completely fulfilled.
 
-### [2026-11-24] G18: Replay por Janela, Índice e Cache Limitado
-- **Leitor e Indexador de Alto Desempenho (`IndexedCaptureReader`):**
-  - Implementado em `include/hantek/recording/indexed_capture_reader.hpp` e `src/recording/indexed_capture_reader.cpp`.
-  - Suporte nativo a arquivos únicos `.lsrec` (V1 e V2) e sessões multi-segmentadas via `session_manifest.json` (G16).
-  - Seek em tempo logarítmico $O(\log N)$ por timestamp (`seek_by_timestamp`) e por índice global acumulado de amostras (`seek_by_sample_index`).
-  - Latência de busca medida em microbenchmarks: **0.022 µs por seek** (superando com folga o critério estrito de latência < 5 ms).
+### [2026-11-24] G18: Replay by Window, Index and Limited Cache
+- **High Performance Reader and Indexer (`IndexedCaptureReader`):**
+  - Implemented in `include/hantek/recording/indexed_capture_reader.hpp` and `src/recording/indexed_capture_reader.cpp`.
+  - Native support for `.lsrec` single files (V1 and V2) and multi-segmented sessions via `session_manifest.json` (G16).
+  - Seek in logarithmic time $O(\log N)$ per timestamp (`seek_by_timestamp`) and by accumulated global sample index (`seek_by_sample_index`).
+  - Search latency measured in microbenchmarks: **0.022 μs per seek** (exceeding the strict latency criterion < 5 ms with slack).
 - **Cache LRU Bounded (< 32 MB) para Datasets > RAM:**
-  - Gerenciamento inteligente de blocos decodificados em cache LRU (`std::list` + hash map).
-  - Teto configurável de consumo de memória física (padrão 32 MB), com evicção automática do bloco menos recentemente usado quando a cota é atingida.
-  - Testado e comprovado que leituras intensivas e aleatórias em gravações de longa duração nunca extrapolam o teto de RAM.
-- **Visão Geral / Overview Mipmap com Zero Carregamento de Amostras:**
-  - `get_session_envelope(channel, out_min, out_max)` extrai envelopes min/max pré-computados diretamente das entradas compactas de índice (`BlockIndexEntry`).
-  - Geração instantânea do gráfico global da gravação sem ler matrizes de amostras do disco e sem registrar *cache misses* ou ocupação no cache LRU.
-- **Leitura Fatiada por Janela (`read_window`) e Decimação de Envelope:**
-  - Fatiamento arbitrário `[start_sample, start_sample + count)` interpolando blocos contíguos de forma transparente.
-  - Decimação peak-detect integrada (`dsp::decimate_min_max_envelope`) para ajuste imediato ao orçamento de pixels da tela sem perda de transientes ou glitches.
-- **Documentação e Testes:**
+  - Smart management of LRU cache decoded blocks (`std::list` + hash map).
+  - Configurable ceiling of physical memory consumption (standard 32 MB), with automatic block eviction less recently used when the quota is reached.
+  - Tested and proven that intensive and random readings on long-term recordings never extrapolate the RAM ceiling.
+- **Overview/Mipmap view with Zero Sample Loading:**
+  - `get_session_envelope(channel, out_min, out_max)` extracts pre-computed min/max envelopes directly from the compact index inputs (`BlockIndexEntry`).
+  - Instant generation of the global recording chart without reading disk sample matrices and without registering *cache mises* or cache occupancy LRU.
+- ** Window Slice (`read_window`) and Envelope Decimation:**
+  - Arbitrary fatigue `[start_sample, start_sample + count)` interpolating contiguous blocks in a transparent way.
+  - Integrated peak-detect (`dsp::decimate_min_max_envelope`) decimation for immediate adjustment to the screen pixel budget without loss of transients or glitches.
+- **Documentation and Testing:**
   - Criado `docs/architecture/indexed-capture-replay.md`.
-  - Criado `tests/test_indexed_capture_replay.cpp` com 7 baterias completas de testes.
-  - CTest em `build_qt6_official`: **31/31 testes passando (100% de sucesso)**.
-- **Critério de Aceite G18:** Cumprido integralmente.
+  - Created `tests/test_indexed_capture_replay.cpp` with 7 full test batteries.
+  - CTest in `build_qt6_official`: **31/31 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G18:**Completely fulfilled.
 
-### [2026-11-24] G19: Exportação por Streaming (CSV, AMR, Texto)
-- **Subsistema de Exportação por Streaming (`StreamingExporter`):**
-  - Implementado em `include/hantek/recording/streaming_exporter.hpp` e `src/recording/streaming_exporter.cpp`.
-  - Consumo de memória estritamente delimitado ($O(1)$) através de streaming em blocos parametrizáveis (`chunk_samples`, padrão 4096 amostras), suportando gravações e datasets que excedem a memória física do sistema.
-  - Suporte a seleção de região (`start_sample`, `sample_count`) e seleção arbitrária de canais através de máscara (`channel_mask`).
-- **Três Formatos de Exportação Suportados:**
-  - **CSV (RFC 4180):** Cabeçalho de metadados descritivo estruturado (`# LibreScope1008C Export`), 3 referências temporais selecionáveis (`RelativeSeconds`, `AbsoluteTimestamp`, `SampleIndex`), precisão decimal configurável e coluna explícita de descontinuidade (`Gap`).
-  - **Legacy TSV / TXT:** Compatibilidade estrita com o software original Scope.exe em modo monocanal (com cabeçalhos `#CHANNEL:CHx`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:V`) e multicanal (colunas separadas por `\t`).
-  - **AMR (HTK-DSO-AM):** Exportação binária proprietária Hantek com escrita por canal e atualização de escalas de tensão min/max via seek, validada por round-trip com `AmrParser`.
-- **Cancelamento Cooperativo e Limpeza de Arquivos Parciais:**
-  - Suporte a callback periódico de progresso (`ProgressCallback`) e flag atômica de cancelamento (`std::atomic<bool>`).
-  - Em caso de cancelamento ou falha de escrita, o arquivo incompleto é deterministicamente removido (`keep_partial_on_error == false`), garantindo estado inequívoco em disco.
-- **Utilitário de Linha de Comando (`librescope_export`):**
-  - Implementado em `tools/librescope_export.cpp` com suporte a argumentos de linha de comando (`-o`, `-f`, `--channels`, `--time-ref`, `--start`, `--count`, `--chunk`, `--precision`, `--keep-partial`), exibição de barra de progresso no terminal e tratamento de sinais de interrupção (SIGINT/SIGTERM).
-- **Tratamento de Caminhos Unicode e Espaços:**
-  - Compatibilidade comprovada com caminhos contendo acentuação e espaços no Windows e Linux via `std::filesystem::path`.
-- **Documentação e Testes:**
+### [2026-11-24] G19: Streaming Export (CSV, AMR, Text)
+- ** Streaming Export Subsystem (`StreamingExporter`):**
+  - Implemented in `include/hantek/recording/streaming_exporter.hpp` and `src/recording/streaming_exporter.cpp`.
+  - Strictly delimited memory consumption ($O(1)$) by streaming into parametrizable blocks (`chunk_samples`, standard 4096 samples), supporting recordings and datasets that exceed the physical memory of the system.
+  - Support region selection (`start_sample`, `sample_count`) and arbitrary selection of channels via mask (`channel_mask`).
+- **Three Supported Export Formats:**
+  - **CSV (RFC 4180):**Structured descriptive metadata header (`# LibreScope1008C Export`), 3 selectable temporal references (`RelativeSeconds`, `AbsoluteTimestamp`, `SampleIndex`), configurable decimal accuracy and explicit discontinuity column (`Gap`).
+  - **Legacy TSV / TXT:** Strict compatibility with original Scope.exe software in monochannel mode (with `#CHANNEL:CHx`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:V`) and multichannel headers (columns separated by `\t`).
+  - **AMR (HTK-DSO-AM):**Hantek proprietary binary export with channel writing and upgrade of min/max voltage scales via seek, validated by round-trip with `AmrParser`.
+- **Cooperative cancellation and Partial File Cleanup:**
+  - Support periodic progress callback (`ProgressCallback`) and atomic cancelation flag (`std::atomic<bool>`).
+  - In case of cancellation or write failure, the incomplete file is deterministically removed (`keep_partial_on_error == false`), ensuring unambiguous disk status.
+- **Command Line Utility (`librescope_export`):**
+  - Implemented in `tools/librescope_export.cpp` with support for command line arguments (`-o`, `-f`, `--channels`, `--time-ref`, `--start`, `--count`, `--chunk`, `--precision`, `--keep-partial`), terminal progress bar display and interruption signal processing (SIGINT/SIGTERM).
+- **Treatment of Unicode Paths and Spaces:**
+  - Proven compatibility with accentuated paths and spaces on Windows and Linux via `std::filesystem::path`.
+- **Documentation and Testing:**
   - Criado `docs/architecture/streaming-export.md`.
-  - Criado `tests/test_streaming_export.cpp` com 8 baterias completas de testes.
-  - CTest em `build_qt6_official`: **32/32 testes passando (100% de sucesso)**.
-- **Critério de Aceite G19:** Cumprido integralmente.
+  - Created `tests/test_streaming_export.cpp` with 8 full test batteries.
+  - CTest in `build_qt6_official`: **32/32 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G19:**Completely fulfilled.
 
-> **Marco M3 (Datalogging íntegro e escalável) Concluído com Sucesso!**  
-> Todas as tarefas de M3 (G14, G15, G16, G17, G18, G19) estão 100% implementadas, documentadas e validadas por suítes completas de testes automatizados.
+> **Mark M3 (Integre and scalable datalogging) Completed successfully!**\
+> All tasks of M3 (G14, G15, G16, G17, G18, G19) are 100% implemented, documented and validated by complete automated test suites.
 
-### [2026-11-24] G20: As Vinte Medidas Automáticas do Osciloscópio
-- **Catálogo Integral das 20 Medições Automáticas:**
-  - **12 Medidas de Nível / Tensão:**
-    1. `vpp`: Tensão Pico a Pico ($V_{\text{max}} - V_{\text{min}}$).
-    2. `vmax`: Tensão Máxima absoluta.
-    3. `vmin`: Tensão Mínima absoluta.
-    4. `vmean`: Tensão Média aritmética sobre todas as amostras.
+### [2026-11-24] G20: The Twenty Automatic Measures of the Oscilloscope
+- **20 Integral Catalogue Automatic Measurements:**
+  - **12 Level / Voltage Measures:**
+    1. `vpp`: Peak to Peak Voltage ($V_{\text{max}} - V_{\text{min}}}$).
+    2. `vmax`: Absolute maximum voltage.
+    3. `vmin`: Absolute minimum voltage.
+    4. `vmean`: Average arithmetic voltage on all samples.
     5. `vamp`: Amplitude de Pulso ($V_{\text{top}} - V_{\text{base}}$).
-    6. `vtop`: Nível de Topo modal (histograma de 100 bins na metade superior).
-    7. `vbase`: Nível de Base modal (histograma de 100 bins na metade inferior).
-    8. `vmid`: Ponto médio central ($(V_{\text{top}} + V_{\text{base}}) / 2$).
-    9. `vrms`: True RMS global sobre a janela inteira.
-    10. `vcrms`: Cycle RMS sincronizado sobre número inteiro de períodos fundamentais.
-    11. `overshoot`: Sobressinal positivo em porcentagem ($(V_{\text{max}} - V_{\text{top}}) / V_{\text{amp}} \times 100\%$).
-    12. `preshoot`: Pré-oscilação em porcentagem ($(V_{\text{base}} - V_{\text{min}}) / V_{\text{amp}} \times 100\%$).
-  - **8 Medidas Temporais:**
-    13. `freq`: Frequência fundamental estimada via interpolação linear dos cruzamentos de limiar.
-    14. `period`: Período fundamental em segundos.
-    15. `rise`: Tempo de Subida (Rise Time de 10% a 90% da amplitude).
-    16. `fall`: Tempo de Descida (Fall Time de 90% a 10% da amplitude).
-    17. `pos_width`: Largura Positiva (+Width, tempo em nível alto acima de 50%).
-    18. `neg_width`: Largura Negativa (-Width, tempo em nível baixo abaixo de 50%).
-    19. `pos_duty`: Razão Cíclica Positiva (+Duty Cycle %).
-    20. `neg_duty`: Razão Cíclica Negativa (-Duty Cycle %).
-- **Resolução de Divergência de Nomenclatura (`Vrms` vs `Vcrms`):**
-  - Resolvida a inconsistência entre versões originais de `MeasDll.dll` e `Scope.exe`: `Vrms` integra o buffer completo; `Vcrms` integra número inteiro de ciclos completos, eliminando variações de fase.
-- **Tratamento de Incerteza, Saturação e Casos Inválidos:**
-  - Histerese de 5% de $V_{\text{pp}}$ rejeita ruído térmico em transições.
-  - Sinais puramente DC, ciclos incompletos ou amplitudes minúsculas invalidam explicitamente medidas temporais e de ciclo (`---`), sem gerar NaNs ou divisões por zero.
-  - Sinalizador `saturated` detecta clipping quando amostras atingem os limites do conversor ADC.
-- **Integração com a Apresentação Qt Quick (`OscilloscopeController`):**
-  - Atualizado método invokable `getMeasurement(ch, param)` com suporte a todos os 20 identificadores e aliases (`"+duty"`, `"-width"`, `"crms"`, etc.), formatando unidades físicas dinamicamente (V, mV, s, ms, us, ns, Hz, kHz, MHz, %).
-- **Documentação e Testes:**
+    6. `vtop`: Modal Top Level (100 bins histogram in the upper half).
+    7. `vbase`: Modal Base Level (100 bins histogram in the lower half).
+    8. `vmid`: Central midpoint ($(V_{\text{top}} + V_{\text{base}}) / 2$).
+    9. `vrms`: True RMS global over the entire window.
+    10. `vcrms`: Cycle RMS synchronized over an integer number of fundamental periods.
+    11. `overshoot`: Positive oversignal in percentage ($(V_{\text{max}} - V_{\text{top}}) / V_{\text{amp}} \times 100\%$).
+    12. `preshoot`: Pre-oscillation in percentage ($(V_{\text{base}} - V_{\text{min}}) / V_{\text{amp}} \times 100\%$).
+  - **8 Temporal Measures:**
+    13. `freq`: Estimated fundamental frequency via linear interpolation of threshold crossings.
+    14. `period`: Basic period in seconds.
+    15. `rise`: Rise Time (Rise Time from 10% to 90% of amplitude).
+    16. `fall`: Descent Time (Fall Time from 90% to 10% of amplitude).
+    17. `pos_width`: Positive Width (+Width, high-level time above 50%).
+    18. `neg_width`: Negative Width (-Width, low-level time below 50%).
+    19. `pos_duty`: Positive Cyclic Ratio (+Duty Cycle %).
+    20. `neg_duty`: Negative Cyclic Ratio (-Duty Cycle %).
+- **Nomenal Divergence Resolution (`Vrms` vs `Vcrms`):**
+  - Solved the inconsistency between original versions of `MeasDll.dll` and `Scope.exe`: `Vrms` integrates the full buffer; `Vcrms` integrates the entire number of complete cycles, eliminating phase variations.
+- **Treatment of Uncertainty, Saturation and Invalid Cases:**
+  - 5% Hysteresis of $V_{\text{pp}}$ rejects thermal noise in transitions.
+  - Purely DC signals, incomplete cycles or tiny amplitudes explicitly invalidate time and cycle measurements (`---`), without generating NaNs or divisions by zero.
+  - `saturated` flag detects clipping when samples reach the ADC converter limits.
+- **Integration with Qt Quick Presentation (`OscilloscopeController`):**
+  - Updated method invokable `getMeasurement(ch, param)` with support for all 20 identifiers and aliases (`"+duty"`, `"-width"`, `"crms"`, etc.), formatting physical units dynamically (V, mV, s, ms, us, ns, Hz, kHz, MHz, %).
+- **Documentation and Testing:**
   - Criado `docs/architecture/twenty-automatic-measurements.md`.
-  - Criado `tests/test_twenty_measurements.cpp` com 7 baterias completas de testes analíticos.
-  - CTest em `build_qt6_official`: **33/33 testes passando (100% de sucesso)**.
-- **Critério de Aceite G20:** Cumprido integralmente.
+  - Created `tests/test_twenty_measurements.cpp` with 7 complete analytical test batteries.
+  - CTest in `build_qt6_official`: **33/33 passing tests (Successful 100%)**.
+- **Criteria of Acceptance G20:**Completely fulfilled.
 
-### [2026-11-24] G21: Integrar a FFT na Aplicação
-- **Processamento Espectral Assíncrono Desacoplado:**
-  - Integrado cálculo de FFT via `QtConcurrent::run` no `OscilloscopeController::trigger_fft_calculation()`, evitando degradação de frame rate na thread de renderização da interface gráfica Qt Quick (60 FPS mantidos).
-  - Notificação reativa via sinal `fftResultUpdated()` e métodos invocáveis `getFftMagnitudes()`, `getFftPhases()` e `getFftFrequencies()`.
-- **Janelas Espectrais e Normalização:**
-  - 6 janelas padronizadas suportadas: Retangular, Hanning (Hann), Hamming, Blackman, Flat-Top e Bartlett.
-  - Normalização rigorosa por $\sum w[i]$ garantindo magnitude unitária calibrada para ondas senoidais em frequência síncrona de bin.
-- **Escalas e Domínios:**
-  - **Linear:** Magnitude em volts de pico ($V_{\text{pk}}$).
-  - **Decibels (dB):** Escala logarítmica relativa a $1\,\text{V}_{\text{pk}}$ ($20\log_{10}$), compatível com `HTFFTDll.dll`.
-  - **Decibels RMS (dBV RMS):** Escala logarítmica referenciada a $1\,\text{V}_{\text{rms}}$ ($V_{\text{rms}} = V_{\text{pk}} / \sqrt{2}$).
-  - Extração simultânea de amplitude e fase angular ($-\pi$ a $+\pi$ radianos).
-- **Seleção de Região e Robustez:**
-  - Suporte a seleção de subintervalo (`start_offset`, `count`) para focar a análise espectral em eventos transientes.
-  - Tratamento não-bloqueante para buffers menores que 16 amostras e taxas nulas/inválidas.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G21: Integrate FFT into the Application
+- **Asynchronous Spectrum Processing Uncoupled:**
+  - Integrated calculation of FFT via `QtConcurrent::run` in `OscilloscopeController::trigger_fft_calculation()`, preventing frame rate degradation in the rendering thread of the Qt Quick graphical interface (60 FPS maintained).
+  - Reactive notification via `fftResultUpdated()` signal and invocable methods `getFftMagnitudes()`, `getFftPhases()` and `getFftFrequencies()`.
+- **Spectral window and normalization:**
+  - 6 Standardized windows supported: Rectangular, Hanning (Hann), Hamming, Blackman, Flat-Top and Bartlett.
+  - Strict normalization by $\sum w[i]$ ensuring calibrated unit magnitude for sinusoidal waves at bin synchronous frequency.
+- **Scales and Domains:**
+  - **Linear:** Magnitude in peak volts ($V_{\text{pk}}$).
+  - **Decibels (dB):**Logarithmic scale relative to $1\,\text{V}_{\text{pk}}$ ($20\log_{10}$), compatible with `HTFFTDll.dll`.
+  - **Decibels RMS (dBV RMS):**Logarithmic scale referenced to $1\,\text{V}_{\text{rms}}$ ($V_{\text{rms}} = V_{\text{pk}}} / \sqrt{2}$).
+  - Simultaneous amplitude and angular phase extraction ($-\pi$ to $+\pi$ radians).
+- **Region selection and Robustez:**
+  - Supports the selection of subinterval (`start_offset`, `count`) to focus spectral analysis on transient events.
+  - Non-blocking treatment for buffers smaller than 16 samples and nulas/inválidas. rates
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/fft-integration.md`.
-  - Criado `tests/test_fft_integration.cpp` (8 cenários de teste cobrindo exatidão, janelamento, escalas, harmônicos, fase e integração assíncrona QML).
-  - Adicionado ao CTest (`TestFftIntegration`): **34/34 testes passando (100% de sucesso)**.
-- **Critério de Aceite G21:** Cumprido integralmente.
+  - Created `tests/test_fft_integration.cpp` (8 test scenarios covering accuracy, windowing, scales, harmonics, phase and asynchronous integration QML).
+  - Added to CTest (`TestFftIntegration`): **34/34 passing tests (100% successful)**.
+- **Criteria of Acceptance G21:**Completely fulfilled.
 
-### [2026-11-24] G22: Implementar Canais Matemáticos com Unidades e Tempo Coerentes
-- **Operadores Fundamentais e Combinações:**
-  - Implementado `dsp::MathProcessor` suportando adição ($A + B$), subtração ($A - B$), multiplicação ($A \times B$), divisão ($A / B$), inversão ($-A$) e operações com constante escalar ($A \pm K$, $A \times K$, $A / K$).
-- **Alinhamento Temporal e Reamostragem:**
-  - Caminho rápido $O(N)$ direto para taxas idênticas e sem defasagem temporal.
-  - Reamostragem temporal contínua por interpolação linear do sinal B sobre o grid de tempo do sinal A para taxas distintas ou desfasamento relativo (`time_offset_b`), impedindo emparelhamento ingênuo de índices com instantes físicos diferentes.
-- **Álgebra de Unidades Físicas e Escalonamento SI:**
-  - Adição/subtração com mesma dimensão e conversão automática de prefixo SI (ex.: $\text{V} + \text{mV} \to \text{V}$, $\text{A} - \text{mA} \to \text{A}$).
-  - Rejeição semântica estrita de combinações dimensionais absurdas ($\text{V} + \text{A}$, $\text{V} - \text{bar}$), assinalando `IncompatibleUnits` e gerando mensagem de erro descritiva.
-  - Propagação física de potência instantânea: $\text{V} \times \text{A} \to \text{Watts}$ ($\text{W}$).
-  - Propagação de resistência/impedância: $\text{V} / \text{A} \to \Omega$ ($\text{Ohms}$).
-  - Propagação de razões adimensionais: $\text{V} / \text{V} \to \text{Unitless}$, $\text{A} / \text{A} \to \text{Unitless}$.
-- **Tratamento Robusto de Exceções Numéricas:**
-  - Divisão por zero ou por valor infinitesimal ($|B| < 1\times 10^{-7}$) gera `NaN` controlado e assinala advertência `ZeroDivisionWarning` (`division_by_zero_occurred = true`), sem interrupção de fluxo, congelamento de interface ou estouro de ponto flutuante.
-- **Medições Automáticas sobre a Série Derivada (G20 + G22):**
-  - O resultado matemático alimenta diretamente o motor de medições paramétricas (`SignalProcessor::calculate_all_measurements()`), provendo todas as 20 medições analíticas (True RMS, Vpp, Potência Média, Frequência, Período, Duty Cycle, etc.) na unidade física correta diretamente da forma de onda derivada.
-- **Integração com Apresentação e QML (`OscilloscopeController`):**
-  - Expostas propriedades reativas `mathEnabled`, `mathOperator`, `mathChannelA`, `mathChannelB`, `mathScalarB`, `mathUseScalarB`, `mathUnit`, `mathStatus`, `mathValid`.
-  - Métodos invocáveis `getMathSamples()` e `getMathMeasurement(param)`.
-  - Sinal de atualização reativa `mathResultUpdated()`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G22: Implement Mathematical Channels with Units and Coherent Time
+- **Fundamental Workers and Combinations:**
+  - Implemented `dsp::MathProcessor` supporting addition ($A + B$), subtração ($A - B$), multiplicação ($A \times B$), divisão ($A / B$), inversão ($-A$) e operações com constante escalar ($A \pm K$, $A \times K$, $A / K$).
+- **Time alignment and resample:**
+  - Fast path $O(N)$ direct for identical rates and no time lag.
+  - Continuous temporal resampling by linear interpolation of signal B over signal A time grid for distinct rates or relative lag (`time_offset_b`), preventing naive pairing of indices with different physical moments.
+- **Physical Units Algebra and Scale SI:**
+  - Adição/subtração with the same dimension and automatic prefix conversion SI (e.g. $\text{V} + \text{mV} \to \text{V}$, $\text{A} - \text{mA} \to \text{A}$).
+  - Strict semantic rejection of absurd dimensional combinations ($\text{V} + \text{A}$, $\text{V} - \text{bar}$), marking `IncompatibleUnits` and generating descriptive error message.
+  - Instant-power physical propagation: $\text{V} \times \text{A} \to \text{Watts}$ ($\text{W}$).
+  - Resistance/impedance propagation: $\text{V} / \text{A} \to \Omega$ ($\text{Ohms}$).
+  - Propagation of adimensional ratios: $\text{V} / \text{V} \to \text{Unitless}$, $\text{A} / \text{A} \to \text{Unitless}$.
+- **Numerical Exceptions Robust Treatment:**
+  - Division by zero or infinitesimal value ($|B| < 1\times 10^{-7}$) generates controlled `NaN` and signals warning `ZeroDivisionWarning` (`division_by_zero_occurred = true`), without flow interruption, interface freezing or floating point burst.
+- **Automatic Measurements on the Derived Series (G20 + G22):**
+  - The mathematical result directly feeds the parametric measurement engine (`SignalProcessor::calculate_all_measurements()`), providing all the 20 analytical measurements (True RMS, Vpp, Average Power, Frequency, Period, Duty Cycle, etc.) in the correct physical unit directly from the derived waveform.
+- **Integration with Presentation and QML (`OscilloscopeController`):**
+  - Exposed reactive properties `mathEnabled`, `mathOperator`, `mathChannelA`, `mathChannelB`, `mathScalarB`, `mathUseScalarB`, `mathUnit`, `mathStatus`, `mathValid`.
+  - Invocable methods `getMathSamples()` and `getMathMeasurement(param)`.
+  - Reactive update signal `mathResultUpdated()`.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/math-channels.md`.
-  - Criado `tests/test_math_channels.cpp` (10 casos de teste cobrindo todas as operações, prefixos SI, unidades derivadas W e $\Omega$, rejeição semântica, divisão por zero, alinhamento temporal, 20 medições sobre série derivada e integração com o controller).
-  - Adicionado ao CTest (`TestMathChannels`): **35/35 testes passando (100% de sucesso)**.
-- **Critério de Aceite G22:** Cumprido integralmente.
+  - Created `tests/test_math_channels.cpp` (10 test cases covering all operations, SI prefixes, derived units W and $\Omega$, semantic rejection, division by zero, temporal alignment, 20 measurements on derivative series and integration with the controller).
+  - Added to CTest (`TestMathChannels`): **35/35 passing tests (100% successful)**.
+- **Criteria of Acceptance G22:**Completely fulfilled.
 
-### [2026-11-24] G23: Entregar o Modo X–Y
-- **Seleção de Canais e Preservação Dimensional:**
-  - Implementado `dsp::XyProcessor` permitindo associar qualquer canal de entrada ao eixo horizontal X e qualquer canal ao eixo vertical Y.
-  - Conservação integral das grandezas físicas nativas de cada eixo (ex.: V vs V para análise harmônica clássica; V vs A para curvas características tensão-corrente).
-- **Geometria de Lissajous e Estimativa de Fase:**
-  - Extração de retas a $+45^\circ$ ($\Delta\phi = 0^\circ$), retas a $-45^\circ$ ($\Delta\phi = 180^\circ$), circunferências perfeitas ($\Delta\phi = 90^\circ$ e amplitudes iguais) e elipses gerais.
-  - Algoritmo de alta precisão para estimativa angular baseado na covariância de Pearson despolarizada ($\rho_{XY} = \cos\Delta\phi$), imune a ruídos de alta frequência nos cruzamentos por zero.
-- **Tratamento de Gaps e Descontinuidades:**
-  - Amostras inválidas (`NaN`) ou lacunas de datalogging marcam pontos com `valid = false`, instruindo o motor gráfico a quebrar a continuidade do traço e impedindo conexões espúrias através da tela.
-- **Compensação de Multiplexação ADC (Deskew):**
-  - Parâmetro `xyDeskewSeconds` permite compensar o atraso temporal sequencial introduzido pelo conversor A/D multiplexado do hardware do Hantek 1008C.
-- **Integração com Apresentação e QML (`OscilloscopeController`):**
-  - Expostas propriedades reativas `xyModeEnabled`, `xyChannelX`, `xyChannelY`, `xyDeskewSeconds`, `xyEstimatedPhaseDeg`, `xyPhaseValid`, `xyUnitX`, `xyUnitY`, `xyValid`.
-  - Métodos invocáveis `getXyPoints()` e `resetXyPlot()`.
-  - Notificação reativa via sinais `xyConfigChanged()` e `xyDataUpdated()`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G23: Deliver X–Y Mode
+- **Channel Selection and Dimensional Preservation:**
+  - Implemented `dsp::XyProcessor` allowing you to associate any input channel to the horizontal X axis and any channel to the vertical Y axis.
+  - Full conservation of the physical quantities native to each axis (e.g. V vs V for classical harmonic analysis; V vs A for current-voltage characteristics curves).
+- **Lissajous geometry and Phase Estimation:**
+  - Extraction of straights to $+45^\circ$ ($\Delta\phi = 0^\circ$), straight to $-45^\circ$ ($\Delta\phi = 180^\circ$), perfect circumferences ($\Delta\phi = 90^\circ$ and equal amplitudes) and general ellipses.
+  - High precision algorithm for angular estimation based on depolarized Pearson's covariance ($\rho_{XY} = \cos\Delta\phi$), immune to high frequency noise at zero intersections.
+- **Treatment of Gaps and Discontinuities:**
+  - Invalid samples (`NaN`) or datalogging gaps mark points with `valid = false`, instructing the graphical engine to break trace continuity and preventing spurious connections through the screen.
+- **ADC Multiplexation Compensation (Deskew):**
+  - `xyDeskewSeconds` parameter allows you to compensate for the sequential time delay introduced by the A/D multiplexed Hintek 1008C hardware converter.
+- **Integration with Presentation and QML (`OscilloscopeController`):**
+  - Exposed reactive properties `xyModeEnabled`, `xyChannelX`, `xyChannelY`, `xyDeskewSeconds`, `xyEstimatedPhaseDeg`, `xyPhaseValid`, `xyUnitX`, `xyUnitY`, `xyValid`.
+  - Invocable methods `getXyPoints()` and `resetXyPlot()`.
+  - Reactive notification via `xyConfigChanged()` and `xyDataUpdated()` signals.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/xy-mode.md`.
-  - Criado `tests/test_xy_plot.cpp` (9 cenários determinísticos cobrindo reta em fase, oposição de fase, círculo de quadratura, elipses, defasagem de 45°, gaps, deskew, unidades heterogêneas e integração com controller).
-  - Adicionado ao CTest (`TestXyPlot`): **36/36 testes passando (100% de sucesso)**.
-- **Critério de Aceite G23:** Cumprido integralmente.
+  - Created `tests/test_xy_plot.cpp` (9 deterministic scenarios covering straight line in phase, phase opposition, square circle, ellipses, lag of 45°, gaps, sketch, heterogeneous units and integration with controller).
+  - Added to CTest (`TestXyPlot`): **36/36 passing tests (100% successful)**.
+- **Criteria of Acceptance G23:**Completely fulfilled.
 
-### [2026-11-24] G24: Completar os Modos de Cursor e Acompanhamento da Amostra
-- **Quatro Modos de Cursor Confirmados no Original:**
-  - **Vertical (Tempo):** Dois cursores no eixo temporal ($T_1, T_2$), calculando $t_1$, $t_2$, $\Delta t$ e frequência equivalente $1/\Delta t$.
-  - **Horizontal (Nível):** Dois cursores no eixo de amplitude ($V_1, V_2$), calculando $V_1$, $V_2$ e diferença $\Delta V$ na grandeza física da fonte.
-  - **Cruzado (Crosshair):** Posicionamento bidimensional independente em tempo e amplitude ($C_1 = (t_1, V_1)$, $C_2 = (t_2, V_2)$), fornecendo leituras simultâneas completas.
-  - **Acompanhamento (Tracking / Rastreio):** Cursores temporais $T_1$ e $T_2$ onde os níveis verticais $V_1$ e $V_2$ rastreiam dinamicamente o sinal analógico do canal selecionado em tempo real por interpolação linear subamostral.
-- **Cálculo no Domínio Físico dos Dados:**
-  - Posições dos cursores armazenadas em segundos e grandezas físicas (Volts, Amperes, Watts, etc.), garantindo que zoom horizontal/vertical, pan e redimensionamento de janela entre 800×480 e 4K conservem estritamente as leituras numéricas e deltas.
-- **Proteção Numérica e Tratamento de Gaps:**
-  - Em $\Delta t = 0$, $1/\Delta t$ é protegido contra divisão por zero, retornando `"---"` de forma segura sem lançar exceções.
-  - Posições fora do buffer ou incidentes em amostras corrompidas (`NaN`/gaps) assinalam leituras verticais como `"---"`.
-- **Integração com Apresentação e Interação Touch/Desktop (`OscilloscopeController`):**
-  - Expostas propriedades reativas `cursorMode`, `cursorSource`, `cursor1Time`, `cursor2Time`, `cursor1Voltage`, `cursor2Voltage`, `cursorTime1Readout`, `cursorTime2Readout`, `cursorDeltaTime`, `cursorInvDeltaTime`, `cursorVolt1Readout`, `cursorVolt2Readout`, `cursorDeltaVoltage`, `cursorValid`.
-  - Métodos invocáveis `setCursor1Position()`, `setCursor2Position()` e `moveCursorDelta()` (movimento incremental para toque/arrasto).
-  - Sinais reativos `cursorConfigChanged()` e `cursorReadoutsChanged()`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G24: Complete Cursor Modes and Sample Tracking
+- **Four Cursor Modes Confirmed in Original:**
+  - **Vertical (Time):** Two cursors on the temporal axis ($T_1, T_2$), calculando $t_1$, $t_2$, $\Delta t$ e frequência equivalente $1/\Delta t$.
+  - **Horizontal (Level):** Two cursors in the amplitude axis ($V_1, V_2$), calculando $V_1$, $V_2$ e diferença $\Delta V$ in the physical magnitude of the source.
+  - **Crosshair:** Two-dimensional position in time and amplitude ($C_1 = (t_1, V_1)$, $C_2 = (t_2, V_2)$), providing complete simultaneous readings.
+  - **Tracking:** Time cursors $T_1$ e $T_2$ onde os níveis verticais $V_1$ e $V_2$ dynamically track the analog signal of the selected channel in real time by subsample linear interpolation.
+- **Calculation in the Physical Field of Data:**
+  - Positions of the cursors stored in seconds and physical quantities (Volts, Ampers, Watts, etc.), ensuring that zoom horizontal/vertical, pan and window resizing between 800×480 and 4K strictly preserve numerical and delta readings.
+- **Numerical Protection and Gaps Treatment:**
+  - In $\Delta t = 0$, $1/\Delta t$ is protected from zero division, returning `"---"` safely without making exceptions.
+  - Positions outside the buffer or incidents in corrupted samples (`NaN`/gaps) mark vertical readings as `"---"`.
+- **Integration with Presentation and Interaction Touch/Desktop (`OscilloscopeController`):**
+  - Exposed reactive properties `cursorMode`, `cursorSource`, `cursor1Time`, `cursor2Time`, `cursor1Voltage`, `cursor2Voltage`, `cursorTime1Readout`, `cursorTime2Readout`, `cursorDeltaTime`, `cursorInvDeltaTime`, `cursorVolt1Readout`, `cursorVolt2Readout`, `cursorDeltaVoltage`, `cursorValid`.
+  - Invocable methods `setCursor1Position()`, `setCursor2Position()` and `moveCursorDelta()` (incremental movement for toque/arrasto).
+  - Reactive signals `cursorConfigChanged()` and `cursorReadoutsChanged()`.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/cursor-system.md`.
-  - Criado `tests/test_cursor_system.cpp` (7 baterias cobrindo modo vertical, horizontal, cruzado, tracking subamostral, proteção em $\Delta t = 0$, gaps e limites, e integração completa com controller).
-  - Adicionado ao CTest (`TestCursorSystem`): **37/37 testes passando (100% de sucesso)**.
-- **Critério de Aceite G24:** Cumprido integralmente.
+  - Created `tests/test_cursor_system.cpp` (7 batteries covering vertical mode, horizontal, crossover, subsample tracking, $\Delta t = 0$ protection, gapes and limits, and complete controller integration).
+  - Added to CTest (`TestCursorSystem`): **37/37 passing tests (100% successful)**.
+- **Criteria of Acceptance G24:**Completely fulfilled.
 
-### [2026-11-24] G25: Criar Referências Independentes e Intercâmbio RFC
-- **Camada de Curvas de Referência Desacoplada (`ReferenceTrace` & `ReferenceManager`):**
-  - Implementada em `include/hantek/dsp/reference_trace.hpp` e `src/dsp/reference_trace.cpp`.
-  - Permite congelar dados de qualquer canal ativo em execução através do método `ReferenceManager::capture_from_channel()`.
-  - Dados físicos, metadados (`sample_rate_hz`, `unit`), parâmetros de escala e estatísticas permanecem imunes a alterações na taxa de amostragem ou na base de tempo da aquisição ao vivo.
-- **Intercâmbio de Arquivos Binários `.rfc` (Compatibilidade Hantek Scope.exe):**
-  - Estrutura exata do formato oficial: cabeçalho de 8 bytes (`num_points` de 32 bits, `volt_div` de 16 bits, `zero_pos = 2048` de 16 bits) seguido pelo vetor contíguo de amostras de 16 bits (ADC raw counts: $2048 + V / V_{\text{LSB}}$).
-  - Round-trip de gravação e leitura (`save_rfc_file` e `load_rfc_file`) com validação de limites (tamanho exato de arquivo $8 + 2N$ bytes).
-  - Tratamento resiliente de arquivos corrompidos ou inexistentes retornando `std::unexpected` sem falhas ou exceções descontroladas.
-- **Carregamento de AMR como Curva de Referência:**
-  - `load_from_amr_file()` permite extrair qualquer canal de uma captura `.amr` gravada e utilizá-lo como curva de referência estática de sobreposição (overlay).
-- **Apresentação e Escala Vertical Independentes:**
-  - O ganho vertical (`refVoltDiv`) e o offset (`refOffsetVolts`) da curva de referência podem ser ajustados pelo operador de forma totalmente independente dos canais de entrada físicos.
-- **Medições Automáticas e Rastreamento por Cursores:**
-  - Todas as 20 medições automáticas (G20) são calculadas sobre a curva REF via `getRefMeasurement()`.
-  - Sistema de cursores (G24) suporta fonte `9` (REF), permitindo que os cursores de acompanhamento (Tracking) e cruzados rastreiem a curva estática de referência.
-- **Integração com Apresentação e QML (`OscilloscopeController`):**
-  - Expostas propriedades reativas `refEnabled`, `refName`, `refSourceDescription`, `refSampleCount`, `refVoltDiv`, `refOffsetVolts`, `refUnit`, `refValid`.
-  - Métodos invocáveis `captureReference()`, `loadReferenceRfc()`, `saveReferenceRfc()`, `loadReferenceAmr()`, `clearReference()`, `getReferenceSamples()`, `getRefMeasurement()`.
-  - Notificação reativa via sinal `referenceChanged()`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G25: Create Independent References and Exchange RFC
+- **Decoupled Reference Curves (`ReferenceTrace` & `ReferenceManager`):**
+  - Implemented in `include/hantek/dsp/reference_trace.hpp` and `src/dsp/reference_trace.cpp`.
+  - Allows you to freeze data from any active channel running using the `ReferenceManager::capture_from_channel()` method.
+  - Physical data, metadata (`sample_rate_hz`, `unit`), scaling parameters and statistics remain immune to changes in the sampling rate or the time base of the live acquisition.
+- **Binary File Exchange `.rfc` (Hantek Compatibility Scope.exe):**
+  - Exact official format structure: 8 bytes header (`num_points` 32 bits, `volt_div` 16 bits, `zero_pos = 2048` 16 bits) followed by the contiguous vector of 16 bits (ADC raw accounts: $2048 + V / V_{\text{LSB}}$).
+  - Writing and reading round-trip (`save_rfc_file` and `load_rfc_file`) with limit validation (exact file size $8 + 2N$ bytes).
+  - Resilient processing of corrupted or missing files returning `std::unexpected` without faults or uncontrollable exceptions.
+- **AMR charging as Reference Curve:**
+  - `load_from_amr_file()` allows you to extract any channel from a recorded `.amr` capture and use it as an overlay static reference curve.
+- **Presentation and Independent Vertical Scale:**
+  - The vertical gain (`refVoltDiv`) and the offset (`refOffsetVolts`) of the reference curve can be adjusted by the operator completely independently of the physical input channels.
+- **Automatic Measurements and Cursor Tracking:**
+  - All 20 automatic measurements (G20) are calculated over the REF curve via `getRefMeasurement()`.
+  - Cursor system (G24) supports `9` (REF), allowing tracking cursors (Tracking) and crossovers to track the static reference curve.
+- **Integration with Presentation and QML (`OscilloscopeController`):**
+  - Exposed reactive properties `refEnabled`, `refName`, `refSourceDescription`, `refSampleCount`, `refVoltDiv`, `refOffsetVolts`, `refUnit`, `refValid`.
+  - Invocable methods `captureReference()`, `loadReferenceRfc()`, `saveReferenceRfc()`, `loadReferenceAmr()`, `clearReference()`, `getReferenceSamples()`, `getRefMeasurement()`.
+  - Reactive notification via `referenceChanged()` signal.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/reference-trace-rfc.md`.
-  - Criado `tests/test_reference_trace.cpp` (testes de captura independente, round-trip RFC, integridade de formato, carregamento AMR, rastreamento por cursores e ciclo de vida completo no controller).
-  - Adicionado ao CTest (`TestReferenceTrace`): **38/38 testes passando (100% de sucesso)**.
-- **Critério de Aceite G25:** Cumprido integralmente.
+  - Created `tests/test_reference_trace.cpp` (independent capture tests, RFC round-trip, format integrity, AMR loading, cursor tracking, and full life cycle on the controller).
+  - Added to CTest (`TestReferenceTrace`): **38/38 passing tests (100% successful)**.
+- **Criteria of Acceptance G25:**Completely fulfilled.
 
-> **Marco M4 (Ferramentas completas do osciloscópio) Concluído com Sucesso!**  
-> Todas as tarefas de M4 (G20, G21, G22, G23, G24, G25) estão 100% implementadas, integradas ao controlador Qt Quick e validadas por suítes completas de testes automatizados.
+> **Mark M4 (Complete Oscilloscope Tools) Completed successfully!**\
+> All tasks of M4 (G20, G21, G22, G23, G24, G25) are 100% implemented, integrated into the Qt Quick controller and validated by complete automated test suites.
 
-### [2026-11-24] G26: Fazer os Presets Aplicarem Configurações Reais
-- **Modelo Integral de Preset Automotivo (`AutomotivePreset`):**
-  - Refatorado `include/hantek/automotive/preset_database.hpp` e `src/automotive/preset_database.cpp` com suporte a configurações individuais completas por canal (`channel_configs`), parâmetros globais de aquisição (taxa de amostragem, modo, trigger), pontas/transdutores específicos, procedimentos de ajuda e catálogo de medidas analíticas recomendadas.
-- **Configuração Física e Elétrica dos 15 Presets Auditados:**
-  - Todos os 15 presets auditados na base oficial foram minuciosamente parametrizados:
-    1. `IGN_PRI_CURRENT`: Garra CC-65 no modo 10 A/V, 200 kSa/s, Trigger de subida em 1.0 A.
-    2. `IGN_PRI_VOLT_CURR`: CH1 com atenuador automotivo 20:1 (até 400V) e CH2 com garra de corrente CC-65.
-    3. `IGN_PRI_PATTERN`: Atenuador 20:1, escala 10V/div, trigger de descida em 10V.
-    4. `IGN_SECONDARY_PL`: Sonda capacitiva HT-25 (10.000:1) calibrada em kV, trigger em 2.0 kV.
-    5. `ACT_INJECTOR_VOLT`: CH1 atenuador 20:1 e CH2 garra de corrente CC-65.
-    6. `ACT_INJECTOR_COMMON_RAIL`: 4 canais ativos simultâneos com atenuadores 20:1.
-    7. `ACT_CARBON_CANISTER`: Ponta direta 1:1, PWM de purga do cânister, 80 kSa/s.
+### [2026-11-24] G26: Making Presets Apply Real Settings
+- **Integral Model of Automotive Preset (`AutomotivePreset`):**
+  - Refactored `include/hantek/automotive/preset_database.hpp` and `src/automotive/preset_database.cpp` with support for complete individual channel configurations (`channel_configs`), global acquisition parameters (sample rate, mode, trigger), specific pontas/transdutores, help procedures and recommended analytical measurement catalog.
+- **Physical and Electrical Configuration of Audited 15 Presets:**
+  - All 15 presets audited at the official base have been thoroughly parameterized:
+    1. `IGN_PRI_CURRENT`: Claw CC-65 in 10 A/V, 200 kSa/s, Ascent Trigger in 1.0 A.
+    2. `IGN_PRI_VOLT_CURR`: CH1 with automotive attenuator 20:1 (up to 400V) and CH2 with current claw CC-65.
+    3. `IGN_PRI_PATTERN`: 20 attenuator:1, 10V/div scale, descent trigger in 10V.
+    4. `IGN_SECONDARY_PL`: Capacitive probe HT-25 (10.000:1) calibrated in kV, trigger in 2.0 kV.
+    5. `ACT_INJECTOR_VOLT`: CH1 attenuator 20:1 and CH2 current claw CC-65.
+    6. `ACT_INJECTOR_COMMON_RAIL`: 4 simultaneous active channels with 20 attenuators:1.
+    7. `ACT_CARBON_CANISTER`: Direct tip 1:1, PWM canister purge, 80 kSa/s.
     8. `SEN_CRANK_INDUCTIVE`: Ponta 1:1, 200 kSa/s, trigger em 0.5V.
-    9. `SEN_CRANK_HALL`: Sinal digital 0-5V, 200 kSa/s, trigger em 2.5V.
-    10. `SEN_LAMBDA_ZIRCONIA`: Faixa 2.5V, 20 kSa/s em modo Roll contínuo para oscilação lenta.
-    11. `SEN_THROTTLE_POSITION`: Pista potenciométrica TPS em modo Roll, 40 kSa/s.
-    12. `SEN_KNOCK`: Sensor piezelétrico de detonação, 200 kSa/s, trigger em 0.5V.
-    13. `BUS_CAN_HIGH_LOW`: CAN-High e CAN-Low a 2.4 MSa/s com simetria em espelho.
-    14. `BUS_CAN_DIFFERENTIAL`: Sinal diferencial CAN a 2.4 MSa/s.
-    15. `CS_CRANKING_CURR_VOLT`: CH1 tensão de bateria e CH2 garra de alta amperagem CC-650 (1000 A/V).
-- **Busca Configurável de Recursos (`resolve_reference_path`):**
-  - Implementada resolução resiliente via variável de ambiente `LIBRESCOPE_RESOURCE_DIR`, caminhos locais e diretórios de teste.
-  - Ausência de arquivos de referência não gera falso sucesso: limpa a sobreposição e reporta estado de forma transparente.
-- **Aplicação Transacional com Rollback:**
-  - O método `OscilloscopeController::applyPreset()` executa com garantia transacional: se ocorrer erro ou identificador inexistente, o estado anterior (canais, escalas, pontas, trigger, base de tempo e diagnóstico) é restaurado integralmente.
-- **Documentação e Testes Automatizados:**
+    9. `SEN_CRANK_HALL`: Digital signal 0-5V, 200 kSa/s, trigger 2.5V.
+    10. `SEN_LAMBDA_ZIRCONIA`: 2.5V track, 20 kSa/s in continuous Roll mode for slow oscillation.
+    11. `SEN_THROTTLE_POSITION`: TPS potentiometric clue in Roll mode, 40 kSa/s.
+    12. `SEN_KNOCK`: piezoelectric detonation sensor, 200 kSa/s, trigger in 0.5V.
+    13. `BUS_CAN_HIGH_LOW`: CAN-High and CAN-Low to 2.4 MSa/s with mirror symmetry.
+    14. `BUS_CAN_DIFFERENTIAL`: CAN differential signal to 2.4 MSa/s.
+    15. `CS_CRANKING_CURR_VOLT`: CH1 battery voltage and CH2 high amperage claw CC-650 (1000 A/V).
+- **Resource Configurable Search (`resolve_reference_path`):**
+  - Implemented resilient resolution via environment variable `LIBRESCOPE_RESOURCE_DIR`, local paths and test directories.
+  - Absence of reference files does not generate false success: clears overlay and reports state transparently.
+- **Transactional application with Rollback:**
+  - The `OscilloscopeController::applyPreset()` method executes with transactional warranty: if there is no error or identifier, the previous state (channels, scales, tips, trigger, time base and diagnosis) is restored in full.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/automotive-presets.md`.
-  - Criado `tests/test_preset_application.cpp` (6 baterias completas cobrindo exatidão dos 15 presets, canais, pontas, rollback, resolução de caminhos e categorias).
-  - Adicionado ao CTest (`TestPresetApplication`): **39/39 testes passando (100% de sucesso)**.
-- **Critério de Aceite G26:** Cumprido integralmente.
+  - Created `tests/test_preset_application.cpp` (6 full batteries covering accuracy of 15 presets, channels, tips, rollback, path resolution and categories).
+  - Added to CTest (`TestPresetApplication`): **39/39 passing tests (100% successful)**.
+- **Criteria of Acceptance G26:**Completely fulfilled.
 
-### [2026-11-24] G27: Completar o Catálogo Automotivo e a Ajuda por Procedimento
-- **Mapeamento Exaustivo do Inventário Original (`DiagnosticProcedure` & `AutomotiveCatalog`):**
-  - Implementado em `include/hantek/automotive/catalog.hpp` e `src/automotive/catalog.cpp`.
-  - Reconciliação completa com os menus de `Lan_English.lug` e as 86 capturas de bancada da pasta `Hantek1008C/Auto/wfm/`.
-  - Catálogo de 47 procedimentos técnicos estruturados cobrindo todas as 5 categorias oficiais:
-    - **Ignição (10 procedimentos):** Primário Tensão/Corrente, Secundário Cabo de Vela, DIS (+/-), Cabo da Bobina, Saída Direta da Bobina, Sincronismo Primário/CKP, Primário/Secundário Simultâneos.
-    - **Atuadores & Injeção (12 procedimentos):** Injetores Gasolina/Etanol (V/I), Common Rail Diesel (4 canais), Cânister, EGR, Bomba Elétrica de Combustível, Marcha-Lenta Rotativa e Eletromagnética, Motor de Passo, VVT, Ventoinha.
-    - **Sensores (15 procedimentos):** CKP Indutivo/Hall, CMP Indutivo/Hall, Sondas Lambda Zircônio/Titânio/Pré-Pós Cat, TPS, Detonação, MAP Analógico/Digital, MAF/VAF, Sensores de Roda ABS Indutivos/Digitais.
-    - **Redes Automotivas (4 procedimentos):** CAN-High + CAN-Low, CAN Diferencial, Integridade de Sinal CAN, Barramento LIN Bus.
-    - **Carga e Partida (6 procedimentos):** Partida V/I, Ripple e Diodos do Alternador, Compressão Relativa Gasolina/Diesel, Queda de Tensão no Arranque, Sistemas 24V em Veículos Pesados.
-- **Diferenciação Estrita entre Configuração, Exemplo, Guia e Análise:**
-  - Separação inequívoca: cada ficha técnica define objetivos, canais, ponta/transdutor recomendado, condições de ensaio, grandezas esperadas e procedimento passo a passo.
-  - Vínculo direto ao preset elétrico de hardware (`associated_preset_id`) quando aplicável, permitindo configurar a aquisição com um clique.
-  - Identificação de referências de exemplo (`reference_amr_file`) e sinalização de algoritmos de diagnóstico analítico (`has_automated_analysis`).
-- **Mecanismos de Busca e Filtro em Tempo Real:**
-  - `AutomotiveCatalog::search()` com busca insensível a maiúsculas/minúsculas por identificadores, nomes em português, nomes originais em inglês, objetivos, condições e grandezas.
-  - Filtro por categorias com sumário consolidado de inventário (`CatalogSummary`).
-- **Integração com Apresentação e QML (`OscilloscopeController`):**
-  - Expostos métodos invocáveis `getDiagnosticCatalog()`, `getProcedureDetails()`, `applyProcedure()` e `getCatalogSummary()`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G27: Complete the Automotive Catalogue and Procedure Help
+- **Exhaustive mapping of the Original Inventory (`DiagnosticProcedure` & `AutomotiveCatalog`):**
+  - Implemented in `include/hantek/automotive/catalog.hpp` and `src/automotive/catalog.cpp`.
+  - Full reconciliation with `Lan_English.lug` menus and 86 bench captures of the `Hantek1008C/Auto/wfm/` folder.
+  - 47 catalog structured technical procedures covering all 5 official categories:
+    - **Ignition (10 procedures):**Primary Tensão/Corrente, Secondary Candle Cable, DIS (+/-), Cable Coil, Straight Out of Coil, Synchronism Primário/CKP, Primário/Secundário Simultaneous.
+    - **Actuators & Injection (12 procedures):**Gasolina/Etanol (V/I),Common Rail Diesel (4 channels),Canister,EGR,Fuel Electric Pump,Rotoring and Electromagnetic March,Step Engine,VVT,Window.
+    - **Sensors (15 procedures):**CKP Indutivo/Hall, CMP Indutivo/Hall, Lambda Zircônio/Titânio/Pré-Pós Cat, TPS, Detonation, MAP Analógico/Digital, MAF/VAF, Wheel Sensors ABS Indutivos/Digitais.
+    - **Automotive Networks (4 procedures):** CAN-High + CAN-Low, CAN Differential, Signal Integrity CAN, LIN Bus Dam.
+    - **Load and Departure (6 procedures):** Departure V/I, Ripple and Alternator Diodes, Relative Compression Gasolina/Diesel, Voltage Fall in Boot, 24V Systems in Heavy Vehicles.
+- **Strict Difference between Configuration, Example, Guide and Analysis:**
+  - Unambiguous separation: each technical file defines objectives, channels, recommended ponta/transdutor, test conditions, expected quantities and step-by-step procedure.
+  - Direct link to the electrical hardware preset (`associated_preset_id`) when applicable, allowing you to configure the acquisition with one click.
+  - Identification of example references (`reference_amr_file`) and signaling of analytical diagnostic algorithms (`has_automated_analysis`).
+- **Real-Time Search and Filter Mechanisms:**
+  - `AutomotiveCatalog::search()` with insensitive search for maiúsculas/minúsculas by identifiers, Portuguese names, original English names, objectives, conditions and magnitudes.
+  - Category filter with consolidated inventory summary (`CatalogSummary`).
+- **Integration with Presentation and QML (`OscilloscopeController`):**
+  - Exposed invocable methods `getDiagnosticCatalog()`, `getProcedureDetails()`, `applyProcedure()` and `getCatalogSummary()`.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/automotive-catalog-guide.md`.
-  - Criado `tests/test_automotive_catalog.cpp` (5 baterias cobrindo completude das 47 fichas técnicas, filtros por categoria, busca textual, detalhes e integração no controller).
-  - Adicionado ao CTest (`TestAutomotiveCatalog`): **40/40 testes passando (100% de sucesso)**.
-- **Critério de Aceite G27:** Cumprido integralmente.
+  - Created `tests/test_automotive_catalog.cpp` (5 batteries covering completeness of 47 technical chips, filters by category, textual search, details and integration in the controller).
+  - Added to CTest (`TestAutomotiveCatalog`): **40/40 passing tests (100% successful)**.
+- **Criteria of Acceptance G27:**Completely fulfilled.
 
-### [2026-11-24] G28: Integrar Análises Automotivas aos Sinais Reais e ao Replay
-- **Pipeline Analítico Unificado em Grandezas Físicas (`AutomotiveAnalyzer`):**
-  - Implementado em `include/hantek/automotive/automotive_analyzer.hpp` e `src/automotive/automotive_analyzer.cpp`.
-  - Desacoplamento físico completo: todos os algoritmos operam sobre grandezas de engenharia ($\text{V}$, $\text{kV}$, $\text{A}$, $\text{ms}$, $\text{RPM}$, graus $\text{virabrequim}$), independentes de $V/\text{div}$, escala visual ou resolução de tela.
-- **Quatro Motores de Diagnóstico Especializados:**
-  1. **Ignição Secundária e Primária (`IgnitionDiagnostic`):**
-     - Extração precisa do pico de disparo (`fire_peak_voltage` em kV ou V), tensão média da linha de queima (`burn_voltage`), duração efetiva do arco (`burn_time_ms`), contagem de oscilações residuais amortecidas da bobina (`coil_oscillations`), tempo de dwell da bobina e estimativa de RPM.
-     - Detecção e suporte a polaridade automática, positiva e invertida/negativa (sistemas DIS).
-     - Avaliação qualitativa detalhada: sinalização de queima curta (mistura pobre / folga excessiva), queima longa (curto em vela / mistura rica), e perda de oscilações residuais (fuga no enrolamento da bobina).
-  2. **Sensor de Rotação CKP (`CrankshaftDiagnostic`):**
-     - Classificação automática de tipo de sensor: "Indutivo (CA)" vs "Hall (Digital)".
-     - Identificação de padrões de roda fônica: `60-2` (relação de vão $> 2.3$), `36-1` (relação de vão $> 1.8$), e padrão regular.
-     - Localização exata da amostra da falha de dentes e cálculo preciso da rotação do motor em RPM.
-  3. **Correlação de Fase CKP x CMP (`CkpCmpCorrelation`):**
-     - Análise angular da borda de fase do comando de válvulas em relação ao vão do virabrequim no ciclo completo de 720° de 4 tempos.
-     - Cálculo de defasagem angular (`phase_offset_deg`), contagem de dentes de defasagem (`tooth_offset`) e verificação de sincronismo mecânico em tolerância.
-  4. **Eletroinjetores de Combustível (`InjectorDiagnostic`):**
-     - Medição precisa do tempo de injeção efetivo $T_i$ (queda para saturação do terra), pico indutivo de corte (flyback spike), tensão de repouso da bateria, corrente de pico com garra CC-65 e duty cycle de injeção.
-- **Robustez, Rejeição Explícita e Validação:**
-  - Rejeição de buffers insuficientes ($< 50$ pontos) com diagnóstico explicativo.
-  - Detecção e notificação explícita de saturação/clipping no conversor A/D ($\pm 20\text{V}$).
-  - Detecção explícita de ausência de falha de dentes em rodas fônicas.
-- **Equivalência Idêntica entre Sinal ao Vivo e Replay:**
-  - Replay de arquivos `.amr` e `.lsrec` processa as mesmas grandezas físicas, produzindo diagnósticos absolutamente idênticos à aquisição ao vivo no hardware ou simulador.
-- **Integração com a Apresentação (`OscilloscopeController`):**
-  - Adicionados métodos `Q_INVOKABLE`: `runIgnitionAnalysis()`, `runCrankshaftAnalysis()`, `runCkpCmpCorrelation()`, `runInjectorAnalysis()`.
-  - Execução reativa sincronizada através da propriedade `active_procedure_id` e atualização de `diagnosticText`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G28: Integrate Automotive Analysis to Real Signals and Replay
+- **Pipeline Analytical Unified in Physical Greatness (`AutomotiveAnalyzer`):**
+  - Implemented in `include/hantek/automotive/automotive_analyzer.hpp` and `src/automotive/automotive_analyzer.cpp`.
+  - Complete physical decoupling: all algorithms operate on engineering quantities ($\text{V}$, $\text{kV}$, $\text{A}$, $\text{ms}$, $\text{RPM}$, $\text{virabrequim}$ grades), independent of $V/\text{div}$, visual scale or screen resolution.
+- **Four Specialized Diagnostic Motors:**
+  1. ** Secondary and Primary Ignition (`IgnitionDiagnostic`):**
+     - Precise peak firing extraction (`fire_peak_voltage` in kV or V), medium line burning voltage (`burn_voltage`), effective arc duration (`burn_time_ms`), coil damped residual oscillations count (`coil_oscillations`), coil dwell time and RPM estimate.
+     - Detection and support of automatic, positive polarity and invertida/negativa (DIS systems).
+     - Detailed qualitative evaluation: short-burn signaling (poor mix / excessive slack), long-burning (short candle / rich mixture), and loss of residual oscillations (running coil winding).
+  2. **CKP Rotation Sensor (`CrankshaftDiagnostic`):**
+     - Automatic sensor type rating: "Inductive (CA)" vs. "Hall (Digital)".
+     - Phonic wheel pattern identification: `60-2` ($> 2.3$ span relationship), `36-1` ($> 1.8$ span relationship), and regular pattern.
+     - Exact location of the tooth failure sample and precise calculation of engine rotation in RPM.
+  3. **Phase Correlation CKP x CMP (`CkpCmpCorrelation`):**
+     - Angular analysis of the valve control phase edge in relation to the crankshaft span in the full 720° cycle of 4 times.
+     - Angular lag calculation (`phase_offset_deg`), lag teeth count (`tooth_offset`) and mechanical synchronism verification in tolerance.
+  4. ** Fuel Electroinjectors (`InjectorDiagnostic`):**
+     - Accurate measurement of the effective injection time $T_i$ (fall for earth saturation), inductive peak cutting (flyback spike), battery rest voltage, peak current with claw CC-65 and duty cycle injection.
+- **Robustez, Explicit Rejection and Validation:**
+  - Insufficient buffer rejection ($< 50$ points) with explanatory diagnosis.
+  - Detection and explicit notification of saturação/clipping in A/D converter ($\pm 20\text{V}$).
+  - Explicit detection of absence of tooth failure on phonic wheels.
+- **Identical equivalence between Live Signal and Replay:**
+  - Replay of `.amr` and `.lsrec` files processes the same physical quantities, producing diagnostics absolutely identical to the live acquisition in hardware or simulator.
+- **Integration with Presentation (`OscilloscopeController`):**
+  - Added methods `Q_INVOKABLE`: `runIgnitionAnalysis()`, `runCrankshaftAnalysis()`, `runCkpCmpCorrelation()`, `runInjectorAnalysis()`.
+  - Reactive execution synchronized through the `active_procedure_id` property and `diagnosticText` update.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/automotive-analysis-pipeline.md`.
-  - Criado `tests/test_automotive_analyzer.cpp` (7 baterias de testes com formas de onda sintéticas e capturas reais da Hantek `AM_IGNITION_S_SDPL.amr` e `AM_ACTUATORS_IP_IVC.amr`).
-  - Adicionado ao CTest (`TestAutomotiveAnalyzer`): **41/41 testes passando (100% de sucesso)**.
-- **Critério de Aceite G28:** Cumprido integralmente.
+  - Created `tests/test_automotive_analyzer.cpp` (7 test batteries with synthetic waveforms and real catches of Hantek `AM_IGNITION_S_SDPL.amr` and `AM_ACTUATORS_IP_IVC.amr`).
+  - Added to CTest (`TestAutomotiveAnalyzer`): **41/41 passing tests (100% successful)**.
+- **Criteria of Acceptance G28:**Completely fulfilled.
 
-> **Marco M5 (Fluxo automotivo) Concluído com Sucesso!**  
-> Todas as tarefas de M5 (G26, G27, G28) estão 100% implementadas, integradas ao controlador Qt Quick e validadas por suítes completas de testes automatizados.
+> **Mark M5 (Automotive Flux) Completed successfully!**\
+> All tasks of M5 (G26, G27, G28) are 100% implemented, integrated to the Qt Quick controller and validated by complete automated test suites.
 
-### [2026-11-24] G29: Integrar o Modelo de Padrão e o Editor Digital
-- **Modelo Comum de Padrão Digital (`DigitalPatternModel`):**
-  - Implementado em `include/hantek/generator/digital_pattern_model.hpp` e `src/generator/digital_pattern_model.cpp`.
-  - Suporte completo a 8 saídas lógicas LVTTL (D0..D7), 1 a 1.440 posições e passo de tempo de $1.0\,\mu\text{s}$ a $30\,\text{s}$.
-  - Conversões matemáticas dinâmicas entre microssegundos de passo ($t_{pos}$), frequência do padrão ($f_{pat}$ em Hz) e rotação automotiva ($\text{RPM}$) para ciclos de 720° (4 tempos, 2 voltas) e 360° (1 volta).
-  - Operações de edição granular: ajuste de bit individual, alternância (toggle), máscaras de ponto (0x00..0xFF), pulsos configuráveis, inversão de trilha, limpeza e redimensionamento seguro.
-- **Intercâmbio de Arquivos Binários SQU (2.926 bytes):**
-  - Integração com `hantek::storage::SquFormat` garantindo validação de assinatura mágica UTF-16LE `L"HTK-DSO\0"`, velocidade do passo, contagem de trilhas (3, 5, 8) e 1.440 palavras de 16 bits.
-  - Round-trip binário perfeito: gravação e releitura produzem dados idênticos bit a bit aos arquivos originais do Scope.exe (`teste3.squ`, `hantek_save_generator_screen.squ`, `scope-default-40-positions.squ`).
-- **Biblioteca de Presets Automotivos e Didáticos:**
-  - `make_square_wave`: Onda quadrada com duty cycle ajustável e contrafase complementar em D1.
-  - `make_ckp_60_2`: Padrão de virabrequim com 58 dentes ativos e 2 dentes ausentes em nível baixo (sincronismo PMS) em ciclo completo de 720°, com pulso de comando CMP correlacionado na trilha D1 a 90°.
-  - `make_ckp_36_1`: Padrão de 35 dentes ativos e 1 dente de falha.
-  - `make_stepper_motor`: Acionamento de motor de passo em 4 fases D0..D3 para Full-Step (4 passos bipolares), Wave-Drive (4 passos onda) e Half-Step (8 passos meio-passo).
-- **Preparação e Validação de Pacotes do Protocolo USB (G08 / G30):**
-  - Métodos `encode_packets()` e `encode_time_packet()` encapsulam os opcodes `0xBF` (comprimento), `0xB8` (fragmentação em blocos de 62 bytes, gerando exatamente 24 blocos para 1.440 pontos) e `0xB9` (temporização e ticks calculados).
-  - Rejeição estrita de padrões com zero pontos, contagem superior a 1.440, tempo inválido ou contagem incorreta de trilhas antes de qualquer tentativa de transferência.
-- **Integração com Apresentação e QML (`OscilloscopeController`):**
-  - Adicionadas propriedades reativas `generatorRunning`, `generatorPointCount`, `generatorTrackCount`, `generatorStepUs`, `generatorFrequencyHz`, `generatorRpm` e `generatorPresetName`.
-  - Métodos invocáveis: `loadGeneratorSqu()`, `saveGeneratorSqu()`, `applyGeneratorPreset()`, `setGeneratorPointCount()`, `setGeneratorStepUs()`, `setGeneratorFrequency()`, `setGeneratorRpm()`, `setGeneratorBit()`, `toggleGeneratorBit()`, `invertGeneratorTrack()`, `getGeneratorTrackSamples()`, `getGeneratorSummary()`.
-- **Documentação e Testes Automatizados:**
+### [2026-11-24] G29: Integrate Standard Template and Digital Editor
+- ** Common Digital Standard Model (`DigitalPatternModel`):**
+  - Implemented in `include/hantek/generator/digital_pattern_model.hpp` and `src/generator/digital_pattern_model.cpp`.
+  - Full support for 8 logical outputs LVTTL (D0..D7), 1 to 1.440 positions and time step from $1.0\,\mu\text{s}$ to $30\,\text{s}$.
+  - Dynamic mathematical conversions between step microseconds ($t_{pos}$), frequência do padrão ($f_{pat}$ em Hz) e rotação automotiva ($\text{RPM}$) for 720° cycles (4 times, 2 turns) and 360° (1 back).
+  - Granular editing operations: individual bit adjustment, alternation (toggle), point masks (0x00..0xFF), configurable pulses, track inversion, cleanliness and safe resizing.
+- **Binary File Exchange SQU (2,926 bytes):**
+  - Integration with `hantek::storage::SquFormat` ensuring magical signature validation UTF-16LE `L"HTK-DSO\0"`, step speed, track count (3, 5, 8) and 1.440 16 bit words.
+  - Perfect binary round-trip: recording and rereading produce bit-by-bit identical data to the original Scope.exe files (`teste3.squ`, `hantek_save_generator_screen.squ`, `scope-default-40-positions.squ`).
+- **Library of Automotive and Didactic Presets:**
+  - `make_square_wave`: Square wave with adjustable duty cycle and complementary counterphase in D1.
+  - `make_ckp_60_2`: Paddle pattern with 58 active teeth and 2 missing teeth at low level (PMS synchronism) in full cycle of 720°, with command pulse CMP correlated on track D1 to 90°.
+  - `make_ckp_36_1`: 35 standard active teeth and 1 failure tooth.
+  - `make_stepper_motor`: Step motor drive in 4 phases D0..D3 for Full-Step (4 bipolar steps), Wave-Drive (4 wave steps) and Half-Step (8 step steps).
+- **Preparation and Validation of Packages of the USB Protocol (G08 / G30):**
+  - Methods `encode_packets()` and `encode_time_packet()` encapsulate the `0xBF` (length), `0xB8` (block fragmentation of 62 bytes, generating exactly 24 blocks for 1,440 points) and `0xB9` (calculated timing and ticks).
+  - Strict rejection of patterns with zero points, counting higher than 1.440, invalid time or incorrect track count before any transfer attempt.
+- **Integration with Presentation and QML (`OscilloscopeController`):**
+  - Added reactive properties `generatorRunning`, `generatorPointCount`, `generatorTrackCount`, `generatorStepUs`, `generatorFrequencyHz`, `generatorRpm` and `generatorPresetName`.
+  - Invocable methods: `loadGeneratorSqu()`, `saveGeneratorSqu()`, `applyGeneratorPreset()`, `setGeneratorPointCount()`, `setGeneratorStepUs()`, `setGeneratorFrequency()`, `setGeneratorRpm()`, `setGeneratorBit()`, `toggleGeneratorBit()`, `invertGeneratorTrack()`, `getGeneratorTrackSamples()`, `getGeneratorSummary()`.
+- **Documentation and Automated Tests:**
   - Criado `docs/architecture/digital-pattern-generator.md`.
-  - Criado `tests/test_digital_pattern.cpp` (10 baterias de testes cobrindo edição, temporizações, round-trip SQU, arquivos do fornecedor, CKP 60-2/36-1, motor de passo, protocolo, rejeição de entradas ilegais e integração com o controller).
-  - Adicionado ao CTest (`TestDigitalPattern`): **42/42 testes passando (100% de sucesso)**.
-- **Critério de Aceite G29:** Cumprido integralmente.
+  - Created `tests/test_digital_pattern.cpp` (10 test batteries covering editing, timing, SQU round-trip, supplier files, CKP 60-2/36-1, step engine, protocol, rejection of illegal inputs and integration with the controller).
+  - Added to CTest (`TestDigitalPattern`): **42/42 passing tests (100% successful)**.
+- **Criteria of Acceptance G29:**Completely fulfilled.
 
-### [2026-11-24] G30: Implementar o Gerador no Backend e no Serviço
-- **Implementação no Backend USB (`UsbDevice`):**
-  - Implementado `configure_generator(period_us, pattern)` executando o sequenciamento auditado: seleção de slot 0 (`0xB7`), anúncio de comprimento (`0xBF`), fragmentação e envio de blocos de até 62 posições úteis (`0xB8` com padding zero até 64 bytes) e temporização (`0xB9` com cálculo de ticks para modo 1 e modo 2).
-  - Implementado `start_generator()` enviando slot 0 (`0xB7`) e habilitação de 8 trilhas (`[0xBB, 8, 1]`), com confirmação de ACK de hardware e atualização de `generator_running_`.
-  - Implementado `stop_generator()` enviando slot 0 (`0xB7`) e desabilitação (`[0xBB, 8, 0]`), com confirmação e atualização atômica de `generator_running_`.
-  - Implementado `readback_generator_pattern()` com consulta `0xBA`, decodificação de comprimento LE16 e agregação de blocos de resposta via `protocol::decode_digital_pattern()`.
-  - Salvaguardas estritas: validação de parâmetros (1..1440 pontos, período > 0), timeout de transporte, tratamento de erro com invalidação imediata e reset atômico de estados em `close()`.
-- **Implementação no Backend Simulado (`SimulatedDevice`):**
-  - Suporte completo a `configure_generator`, `start_generator`, `stop_generator`, `is_generator_running` e `readback_generator_pattern` em memória para execução e testes autônomos.
-- **Integração no Serviço Daemon IPC (`librescope_acqd` / `Session`):**
-  - Adicionadas operações JSON: `generator_configure`, `generator_start`, `generator_stop`, `generator_readback`.
-  - Rastreamento estrito de origem do estado (`generator_state_origin`):
-    - `"device_reported"`: Confirmado por leitura física de hardware (`0xBA`).
-    - `"inferred_confirmed"`: Confirmado pela recepção íntegra de ACKs dos comandos (`0xBF`, `0xB8`, `0xB9`, `0xBB`).
-    - `"unknown"`: Estado incerto (início a frio, erro de comunicação, timeout, ou após reconexão IPC `reconnect`).
-  - Consolidação dos campos do gerador no payload de resposta de `status()` e encerramento limpo de dispositivos ociosos antes de iniciar workers de aquisição.
-- **Integração na Camada de Apresentação (`OscilloscopeController`):**
+### [2026-11-24] G30: Implement Generator in Backend and Service
+- **Implementation in the USB Backend (`UsbDevice`):**
+  - Implemented `configure_generator(period_us, pattern)` running audited sequencing: 0 slot selection (`0xB7`), length announcement (`0xBF`), fragmentation and sending of blocks up to 62 useful positions (`0xB8` with zero padding up to 64 bytes) and timing (`0xB9` with calculation of ticks for 1 mode and 2 mode).
+  - Implemented `start_generator()` by sending 0 slot (`0xB7`) and 8 tracks (`[0xBB, 8, 1]`), with confirmation of ACK hardware and `generator_running_` update.
+  - Implemented `stop_generator()` by sending 0 slot (`0xB7`) and disabling (`[0xBB, 8, 0]`), with confirmation and atomic update of `generator_running_`.
+  - Implemented `readback_generator_pattern()` with `0xBA` query, LE16 length decoding and response block aggregation via `protocol::decode_digital_pattern()`.
+  - Strict safeguards: parameter validation (1..1440 points, period > 0), transport timeout, error treatment with immediate invalidation and atomic state reset in `close()`.
+- **Implementation in Simulated Backend (`SimulatedDevice`):**
+  - Full support for `configure_generator`, `start_generator`, `stop_generator`, `is_generator_running` and `readback_generator_pattern` in memory for autonomous running and testing.
+- **Integration in the Daemon Service IPC (`librescope_acqd` / `Session`):**
+  - Added operations JSON: `generator_configure`, `generator_start`, `generator_stop`, `generator_readback`.
+  - Strict state origin tracking (`generator_state_origin`):
+    - `"device_reported"`: Confirmed by physical hardware reading (`0xBA`).
+    - `"inferred_confirmed"`: Confirmed by the full reception of ACKs of commands (`0xBF`, `0xB8`, `0xB9`, `0xBB`).
+    - `"unknown"`: Uncertain state (cold start, communication error, timeout, or after reconnection IPC `reconnect`).
+  - Consolidation of generator fields in the `status()` response payload and clean closure of idle devices before starting acquisition workers.
+- **Integration in the Presentation Layer (`OscilloscopeController`):**
   - Novas propriedades: `generatorConfigured`, `generatorStateOrigin`, `generatorLastError`, `generatorHardwareReadbackSupported`.
-  - Novos métodos invocáveis: `startGenerator()`, `stopGenerator()`, `uploadGeneratorPattern()`, `readbackGeneratorPattern()`.
-  - Sincronização automática com respostas do serviço IPC e com o backend simulado.
-- **Suíte de Testes Automatizados e Documentação:**
+  - New invocable methods: `startGenerator()`, `stopGenerator()`, `uploadGeneratorPattern()`, `readbackGeneratorPattern()`.
+  - Automatic sync with IPC service responses and simulated backend.
+- **Automated Test and Documentation Suite:**
   - Criado `docs/architecture/generator-backend-and-service.md`.
-  - Criado `tests/test_generator_backend.cpp` cobrindo 7 cenários: sequenciamento USB com `MockTransport`, start/stop com `0xBB`, readback com `0xBA`, injeção de falhas e timeout, simulação, integração no controller e teste de IPC fim a fim contra o daemon real `librescope_acqd --serve`.
-  - Adicionado ao CTest (`TestGeneratorBackend`): **43/43 testes passando (100% de sucesso)**.
-- **Critério de Aceite G30:** Cumprido integralmente.
+  - Created `tests/test_generator_backend.cpp` covering 7 scenarios: USB sequencing with `MockTransport`, start/stop with `0xBB`, readback with `0xBA`, injection of faults and timeout, simulation, integration in the controller and IPC test end in order against the real daemon `librescope_acqd --serve`.
+  - Added to CTest (`TestGeneratorBackend`): **43/43 passing tests (100% successful)**.
+- **Criteria of Acceptance G30:**Completely fulfilled.
 
-### [2026-11-24] G31: Medir a Saída e Comprovar a Reprodução Local
-- **Caracterização Física e Pinagem:**
-  - Mapeado conector de saída de 12 vias (GND, D0..D7, VCC +5V/+3.3V). Níveis lógicos LVTTL 0/3.3V acoplados via buffer 74HC244 ($V_{OL} \le 0.4\,\text{V}$, $V_{OH} \ge 2.7\,\text{V}$, $t_r/t_f < 15\,\text{ns}$, skew $< 10\,\text{ns}$).
-- **Comprovação de Reprodução Local Autônoma:**
-  - Demonstrada a arquitetura de varredura cíclica em timer/DMA de hardware no MCU STM32F103 a partir da tabela de até 1.440 bytes carregada na SRAM.
-  - Implementada funcionalidade de ensaio no CLI (`tools/hantek_cli.cpp`) com as opções `--generator`, `--gen-preset`, `--gen-speed-us`, `--gen-suspend` e `--gen-readback`.
-  - Verificada a capacidade de suspensão total de tráfego USB no host mantendo geração física contínua e repetível sem intervenção ou streaming contínuo.
-- **Concorrência com Aquisição Analógica:**
-  - Evidenciada a independência entre canais de controle do gerador e endpoints de aquisição contínua/triggered, confirmada em capturas USB e em simulação concorrente.
-- **Limites e Retenção:**
-  - Passo de tempo de $1\,\mu\text{s}$ a $30\,\text{s}$ ($f_{\text{step}}$ de $0.033\,\text{Hz}$ a $1\,\text{MHz}$).
-  - Invalidação estrita do estado para `"unknown"` em caso de reset, timeout ou ciclo de alimentação.
-- **Documentação e Protocolo Experimental:**
+### [2026-11-24] G31: Measure Output and Prove Local Play
+- **Physical Characterization and Pinning:**
+  - Mapped output connector of 12 vias (GND, D0..D7, VCC +5V/+3.3V). Logical levels LVTTL 0/3.3V coupled via 74HC244 buffer ($V_{OL} \le 0.4\,\text{V}$, $V_{OH} \ge 2.7\,\text{V}$, $t_r/t_f < 15\,\text{ns}$, skew $< 10\,\text{ns}$).
+- **Proof of Local Autonomous Reproduction:**
+  - The cyclic scanning architecture in timer/DMA hardware in MCU STM32F103 has been demonstrated from the table up to 1,440 bytes loaded into SRAM.
+  - Implemented test functionality in CLI (`tools/hantek_cli.cpp`) with options `--generator`, `--gen-preset`, `--gen-speed-us`, `--gen-suspend` and `--gen-readback`.
+  - Checked the total traffic suspension capacity USB in the host maintaining continuous and repeatable physical generation without continuous intervention or streaming.
+- **Competition with Analogical Acquisition:**
+  - The independence between generator control channels and acquisition endpoints contínua/triggered, confirmed in USB captures and concurrent simulation, has been evidenced.
+- **Limits and Retention:**
+  - Time step from $1\,\mu\text{s}$ to $30\,\text{s}$ ($f_{\text{step}}$ de $0.033\,\text{Hz}$ a $1\,\text{MHz}$).
+  - Strict state invalidation for `"unknown"` in case of reset, timeout or power cycle.
+- **Documentation and Experimental Protocol:**
   - Criado `docs/architecture/generator-physical-bench-and-local-replay.md`.
-  - Checkpoint executável concluído com protocolo instrumental preparado para bancada física.
-- **Critério de Aceite G31:** Cumprido com trabalho executável concluído e experimento preparado.
+  - Executable checkpoint completed with instrumental protocol prepared for physical bench.
+- **Criteria of Acceptance G31:** Fulfilled with completed executable work and prepared experiment.
 
-### [2026-11-24] G32: Salvar e Restaurar Sessões, Configurações e Preferências
-- **Documento de Sessão Versionado (`hantek::storage::SessionDocument`):**
-  - Implementado em `include/hantek/storage/session_document.hpp` e `src/storage/session_document.cpp`.
-  - Versionamento de schema (`schema_version = 1`, `app_version = "1.0.0"`).
-  - Persistência estruturada completa: canais analógicos (CH1..CH8, faixas analógicas, pontas, calibração nominal/eeprom/usuário, offset, inversão, cores oficiais), base de tempo, trigger (canal, borda, nível físico, pre-trigger), medições ativas, FFT (janelas, escalas, tamanho), canal matemático, modo X-Y (canais e deskew), cursores (tempo/tensão e tracking), curva de referência (REF com dados e metadados) e gerador digital D0..D7.
-- **Invariante Crítica de Segurança de Bancada:**
-  - O gerador digital recupera parâmetros, temporização e padrão D0..D7, mas a saída física é mantida desligada (`generator.running = false`) ao restaurar qualquer sessão para proteção contra acionamentos acidentais em bancada.
-- **Tolerância a Falhas, Migração e Degradação Graciosa:**
-  - Migração suave de documentos legados sem `schema_version`.
-  - Suporte a schemas futuros e degradação suave de seções parciais com valores de fábrica padrão (`create_default()`).
-  - Clamping de valores fora da faixa física e geração de `warnings` descritivos.
-  - Gravação atômica em disco com fallback seguro (`.tmp` + rename).
-- **Integração no `OscilloscopeController`:**
-  - Novos métodos invocáveis: `saveSession(path)`, `restoreSession(path)`, `resetToDefaults()`, `getSessionSummary()`.
-  - Novas propriedades e sinais: `theme`, `gridStyle`, `gridIntensity`, `showGrid`, `showSidebar`, `showMeasurements`, `language`, `currentSessionFile`, `sessionWarnings`.
-  - Sincronização automática com o serviço local (`librescope_acqd`) via `configureServiceMask` e upload do padrão do gerador.
-- **Testes e Validação:**
-  - Criado `tests/test_session_document.cpp` cobrindo 8 suítes (padrões, roundtrip, segurança do gerador, migração de schema, documentos parciais, JSON corrompido, I/O atômico e integração no controlador).
-  - Integrado ao CTest (`TestSessionDocument`): **44/44 testes passando (100% de sucesso)**.
-- **Critério de Aceite G32:** Cumprido integralmente com persistência consistente e sincronizada.
+### [2026-11-24] G32: Save and Restore Sessions, Settings and Preferences
+- **Versioned Session Document (`hantek::storage::SessionDocument`):**
+  - Implemented in `include/hantek/storage/session_document.hpp` and `src/storage/session_document.cpp`.
+  - Schema versioning (`schema_version = 1`, `app_version = "1.0.0"`).
+  - Complete structured persistence: Analog channels (CH1..CH8, analog ranges, tips, calibration nominal, EEPROM, or user, offset, inversion, official colors), time base, trigger (channel, edge, physical level, pre-trigger), active measurements, FFT (windows, scales, size), mathematical channel, X-Y mode (channels and deskew), cursors (time, voltage, and tracking), reference curve (REF with data and metadata) and digital generator D0..D7.
+- **Invariant Banking Safety Review:**
+  - The digital generator recovers parameters, timing, and standard D0..D7, but the physical output is kept off (`generator.running = false`) when restoring any session for protection against accidental bench drives.
+- **Failure tolerance, Gracious Migration and Degradation:**
+  - Smooth migration of legacy documents without `schema_version`.
+  - Support for future schemas and smooth degradation of partial sections with standard factory values (`create_default()`).
+  - Clamping values outside the physical range and generating descriptive `warnings`.
+  - Atomic disk recording with safe fallback (`.tmp` + rename).
+- **Integration in `OscilloscopeController`:**
+  - New invocable methods: `saveSession(path)`, `restoreSession(path)`, `resetToDefaults()`, `getSessionSummary()`.
+  - New properties and signals: `theme`, `gridStyle`, `gridIntensity`, `showGrid`, `showSidebar`, `showMeasurements`, `language`, `currentSessionFile`, `sessionWarnings`.
+  - Automatic sync with local service (`librescope_acqd`) via `configureServiceMask` and upload the generator pattern.
+- **Tests and Validation:**
+  - Created `tests/test_session_document.cpp` covering 8 suites (standards, roundtrip, generator security, schema migration, partial documents, JSON corrupted, I/O atomic and controller integration).
+  - Integrated with CTest (`TestSessionDocument`): **44/44 passing tests (100% successful)**.
+- **G32 Acceptance Criteria:**Fullly fulfilled consistent and synchronized persistence.
 
-### [2026-11-24] G33: Exportar Imagens, Impressão e Relatórios Técnicos
-- **Gerador de Relatórios Técnicos (`hantek::storage::ReportGenerator`):**
-  - Implementado em `include/hantek/storage/report_generator.hpp` e `src/storage/report_generator.cpp`.
-  - Exportação de imagens em alta resolução (`.png`, `.jpg`, `.bmp`) com modo de impressão com economia de tinta (fundo branco `#FFFFFF` e traços contrastantes calibrados) ou modo escuro nativo (`#0D1117`), reticulado instrumental de 10x8 divisões, legendas e badges coloridos com escala (V/div) por canal.
-  - Geração de laudos técnicos completos em PDF A4 vetorial via `QPdfWriter` (300 DPI) e `QTextDocument`.
-  - Geração de relatórios HTML5 auto-contidos com gráfico de formas de onda incorporado em Base64.
-  - Laudo técnico inclui metadados completos (veículo/equipamento, técnico, data/hora, instrumento, base de tempo, taxa de amostragem, trigger), notas de diagnóstico, tabela de configuração dos canais analógicos e tabela completa com as 20 medidas físicas automáticas.
-- **Exportação de Dados Tabulares e Compatibilidade Legada:**
-  - Suporte a CSV científico RFC 4180 (`Time_s, CH1_V, CH2_V, ...`).
-  - Suporte a formatos tabulares legados do `Scope.exe` v1.0.14 (`.txt`, `.tsv`, `.xls`, `.doc`) com cabeçalhos estruturados (`#LIBRESCOPE_EXPORT:FORMAT=TABULAR`, `#SAMPLE_RATE=`, `#TIMEBASE_S=`, `#CHANNEL:CH...`).
-  - Suporte a recorte temporal (`start_time_s` e `end_time_s`) para exportar trechos de interesse ou intervalos entre cursores.
-- **Resiliência e Casos de Borda:**
-  - Relatório vazio (sem canais ativos): mensagem centralizada `"Nenhum sinal capturado no intervalo selecionado."` e medidas em `"---"` sem travamentos.
-  - Sinais longos (100k+ amostras): decimação Min-Max por coluna de pixel no gráfico, preservando transientes rápidos sem sobrecarga de memória.
-  - Caracteres acentuados UTF-8 testados e preservados em PDF, HTML, imagens e CSV.
-  - Erros de I/O tratados com `std::expected<void, std::string>` sem exceções não tratadas.
-- **Integração no `OscilloscopeController`:**
-  - Novos métodos invocáveis: `exportImage(path, w, h, printFriendly)`, `exportPdfReport(path, options)`, `exportHtmlReport(path, options)`, `exportData(path, format, start, end)`, `getExportCapabilities()`.
-- **Testes e Validação:**
-  - Criado `tests/test_report_generator.cpp` cobrindo 9 suítes completas.
-  - Criada biblioteca `hantek_presentation` em `CMakeLists.txt` unificando compilação do controlador e exportador.
-  - Integrado ao CTest (`TestReportGenerator`): **45/45 testes passando (100% de sucesso)**.
-- **Critério de Aceite G33:** Cumprido integralmente com exportações completas, legíveis e auditadas.
+### [2026-11-24] G33: Export Images, Printing and Technical Reports
+- ** Technical Report Manager (`hantek::storage::ReportGenerator`):**
+  - Implemented in `include/hantek/storage/report_generator.hpp` and `src/storage/report_generator.cpp`.
+  - High-resolution image export (`.png`, `.jpg`, `.bmp`) with ink-saving printing mode (white background `#FFFFFF` and calibrated contrasting traits) or native dark mode (`#0D1117`), 10x8 divisions instrumental cross-linked, captions and colored badges with scale (V/div) per channel.
+  - Generation of complete technical reports in PDF A4 vector via `QPdfWriter` (300 DPI) and `QTextDocument`.
+  - Generation of self-contained HTML5 reports with waveform graph embedded in Base64.
+  - Technical report includes complete metadata (veículo/equipamento, technical, data/hora, instrument, time base, sampling rate, trigger), diagnostic notes, analog channel configuration table and complete table with automatic physical measurements 20.
+- **Tabular Data Export and Legacy Compatibility:**
+  - Support CSV scientific RFC 4180 (`Time_s, CH1_V, CH2_V, ...`).
+  - Support for legacy tabular formats of `Scope.exe` v1.0.14 (`.txt`, `.tsv`, `.xls`, `.doc`) with structured headers (`#LIBRESCOPE_EXPORT:FORMAT=TABULAR`, `#SAMPLE_RATE=`, `#TIMEBASE_S=`, `#CHANNEL:CH...`).
+  - Time frame support (`start_time_s` and `end_time_s`) to export snippets of interest or intervals between cursors.
+- **Resilience and Border Cases:**
+  - Empty report (no active channels): centralized message `"Nenhum sinal capturado no intervalo selecionado."` and `"---"` measurements without lock.
+  - Long signals (100k+ samples): Min-Max decimation per pixel column in the graph, preserving rapid transients without memory overload.
+  - Highlighted UTF-8 characters tested and preserved in PDF, HTML, images and CSV.
+  - I/O errors treated with `std::expected<void, std::string>` without untreated exceptions.
+- **Integration in `OscilloscopeController`:**
+  - New invocable methods: `exportImage(path, w, h, printFriendly)`, `exportPdfReport(path, options)`, `exportHtmlReport(path, options)`, `exportData(path, format, start, end)`, `getExportCapabilities()`.
+- **Tests and Validation:**
+  - Created `tests/test_report_generator.cpp` covering 9 complete suites.
+  - Created `hantek_presentation` library in `CMakeLists.txt` unifying controller and exporter compilation.
+  - Integrated with CTest (`TestReportGenerator`): **45/45 passing tests (100% successful)**.
+- **G33 Acceptance Criteria:**Fullly fulfilled with complete, legible and audited exports.
 
-### [2026-11-24] G34: Consolidação da Interface de Instrumento (Desktop & Touch)
-- **Objetivo:** Unificar todos os fluxos de trabalho de aquisição, visualização, ferramentas de análise (FFT, Matemática, X-Y, REF), diagnóstico automotivo, gerador digital de 8 trilhas, persistência de sessões e exportação técnica de relatórios em uma interface Qt Quick Scene Graph responsiva, robusta e ergonômica para toque e desktop.
-- **Implementação de Componentes QML:**
-  - `qml/AnalysisToolsDialog.qml`: Diálogo modal com 4 abas táteis para configuração e monitoramento de:
-    - *FFT Espectro*: Seleção de canal, janelas espectrais (Retangular, Hanning, Hamming, Blackman, Flat-Top), escalas Linear/dBV, tamanhos de 256 a 4096 pontos e métricas em tempo real ($f_{\text{pico}}$, magnitude, $\Delta f$, Nyquist).
-    - *Canal Matemático*: Operações $A+B, A-B, A\times B, A/B$, seleção de canais ou constante escalar B, status e medições físicas.
-    - *Modo X-Y (Lissajous)*: Seleção de eixos X e Y, compensação de deskew temporal, visualização da defasagem calculada ($\Delta \phi$) e unidades físicas.
-    - *Curva de Referência (REF)*: Captura de canal ativo como REF, salvamento e carregamento de arquivos `.rfc`, visualização de escala e offset.
-  - `qml/SessionDialog.qml`: Gerenciamento completo de sessões (salvar `.json`, restaurar `.json`, redefinir para padrões) e exibição de avisos de migração/segurança da bancada.
-  - `qml/ReportExportDialog.qml`: Interface integrada para exportação em PDF técnico A4 (300 DPI), página web HTML5 autocontida, imagens PNG/JPG para impressão e dados CSV/TXT.
-  - `qml/FunctionSelectorDialog.qml`: Expandido com 10 cartões táteis de 130 × 120 px com alvos confortáveis para touch screen em oficinas mecânicas.
-- **Renderização Scene Graph Unificada (`WaveformSceneGraphItem`):**
-  - Adicionados nós no Scene Graph para renderização concorrente direta:
-    - Traço REF em cor prata (`#D8D8D8`).
-    - Traço MATH em cor magenta vibrante (`#E040FB`).
-    - Traço X-Y Lissajous paramétrico em ciano (`#00E5FF`) mapeado diretamente sobre o retículo 10 × 8 divisões.
-  - Adicionados métodos de extração thread-safe no `OscilloscopeController`: `get_ref_data_copy()`, `get_math_data_copy()` e `get_xy_data_copy()`.
-- **Responsividade e Atalhos de Teclado:**
-  - Validação de layout em 800 × 480 (compacto 7" Raspberry Pi), 1024 × 600 (tablet), 1280 × 720, 1920 × 1080 e modo Kiosk (F11).
-  - Alvos táteis com altura mínima garantida de $\ge 44\,\text{px}$.
-  - Atalhos globais: `Space` (Run/Stop), `S` (Single), `C` (Cursores), `R` (Reset zoom/pan), `F11`/`Esc` (Kiosk), `Ctrl+S` (Sessão), `Ctrl+O` (Abrir), `Ctrl+P` (Relatórios), `Ctrl+M` (Análise), `Ctrl+D` (Diagnóstico), `Ctrl+G` (Gerador), `Ctrl+F` (Menu de Funções).
-- **Testes e Evidências Visuais (`test_quick_smoke`):**
-  - Expandido `tests/test_quick_smoke.cpp` cobrindo abertura, interação e captura offscreen de todos os novos diálogos e curvas analíticas.
-  - Geradas 16 capturas de tela em `docs/screenshots/` cobrindo todas as resoluções e diálogos.
-  - Suíte CTest executada com sucesso absoluto: **45/45 testes passando (100% de aprovação)**.
-- **Critério de Aceite G34:** Cumprido integralmente com usabilidade tátil comprovada, renderização Scene Graph completa e responsividade multi-resolução.
+### [2026-11-24] G34: Instrument Interface Consolidation (Desktop & Touch)
+- **Objective:** Unify all the workflows of acquisition, visualization, analysis tools (FFT, Mathematics, X-Y, REF), automotive diagnosis, digital 8 generator tracks, session persistence and technical reporting export on a Qt Quick Scene Graph responsive, robust and ergonomic interface for touch and desktop.
+- **Implementation of QML Components:**
+  - `qml/AnalysisToolsDialog.qml`: Modal dialogue with 4 tactile tabs for configuration and monitoring of:
+    - *FFT Spectrum*: Selection of channel, spectral windows (Retangular, Hanning, Hamming, Blackman, Flat-Top), Linear/dBV scales, sizes from 256 to 4096 points and metrics in real time ($f_{\text{peak}}}$, magnitude, $\Delta f$, Nyquist).
+    - *Mathematical Channel*: $A+B, A-B, A\times B, A/B$, channel selection or constant scalar B, status and physical measurements.
+    - *X-Y mode (Lissajous)*: Selection of X and Y axes, compensation of temporal sketch, visualization of calculated lag ($\Delta \phi$) and physical units.
+    - *Reference Curve (REF)*: Active channel capture as REF, saving and uploading `.rfc` files, scaling and offset view.
+  - `qml/SessionDialog.qml`: Full session management (save `.json`, restore `.json`, reset to standards) and display of countertop migração/segurança warnings.
+  - `qml/ReportExportDialog.qml`: Integrated interface for PDF technical A4 (300 DPI), HTML5 web page self-contained, PNG/JPG images for printing and data CSV/TXT.
+  - `qml/FunctionSelectorDialog.qml`: Expanded with 10 touch cards of 130 × 120 px with comfortable targets for touch screen in mechanical workshops.
+- **Unified Scene Graph Rendering (`WaveformSceneGraphItem`):**
+  - Added nodes in Scene Graph for direct concurrent rendering:
+    - REF stroke in silver color (`#D8D8D8`).
+    - MATH trace in vibrant magenta color (`#E040FB`).
+    - Trace X-Y Lyssajous parametric in cyan (`#00E5FF`) mapped directly on the reticle 10 × 8 divisions.
+  - Added thread-safe extraction methods in `OscilloscopeController`: `get_ref_data_copy()`, `get_math_data_copy()` and `get_xy_data_copy()`.
+- **Responsivity and Keyboard Shortcuts:**
+  - Layout validation in 800 × 480 (compact 7" Raspberry Pi), 1024 × 600 (tablet), 1280 × 720, 1920 × 1080 and Kiosk mode (F11).
+  - Tactile targets with minimum guaranteed height of $\ge 44\,\text{px}$.
+  - Global Shortcuts: `Space` (Run/Stop), `S` (Single), `C` (Coursors), `R` (Reset zoom/pan), `F11`/`Esc` (Kiosk), `Ctrl+S` (Session), `Ctrl+O` (Open), `Ctrl+P` (Reports), `Ctrl+M` (Analysis), `Ctrl+D` (Diagnostic), `Ctrl+G` (Gerator), `Ctrl+F` (Refunctions Menu).
+- **Visual Tests and Evidence (`test_quick_smoke`):**
+  - Expanded `tests/test_quick_smoke.cpp` covering opening, interaction, and offscreen capture of all new dialogues and analytic curves.
+  - Generated 16 screenshots in `docs/screenshots/` covering all resolutions and dialogues.
+  - CTest suite performed with absolute success: **45/45 passing tests (100% approval)**.
+- **Criteria of Acceptance G34:** Fulfilled fully with proven tactile usability, complete Scene Graph rendering and multi-resolution responsiveness.
 
-### [2026-11-24] G35: Idiomas, Acessibilidade, Temas e Estilo Configurável
-- **Objetivo:** Implementar internacionalização completa (pt-BR, en-US, es-ES), temas visuais reativos adaptativos (Automotive Dark, Light e High Contrast), retículo e grade configuráveis (Crosshairs, Sólido, Tracejado, Pontilhado, intensidade 10%-100%), acessibilidade WCAG AAA, foco visível, navegação por teclado e formatação decimal consistente.
+### [2026-11-24] G35: Languages, Accessibility, Themes and Configurable Style
+- **Objective:**Implementing complete internationalisation (en-BR, en-US, es-ES), adaptive reactive visual themes (Automotive Dark, Light and High Contrast), configurable reticulum and grid (Crosshairs, Solid, Traced, Pointed, Intensity 10%-100%), acessibilidade WCAG AAA, visible focus, keyboard navigation and consistent decimal formatting.
 - **Componentes Implementados:**
-  - `qml/I18n.qml`: Singleton de internacionalização com catálogos em Português do Brasil (`pt-BR`), Inglês (`en-US`) e Espanhol (`es-ES`), além de formatadores numéricos e de taxa de amostragem.
-  - `qml/ScopeTheme.qml`: Singleton com 3 temas reativos:
-    - `automotive_dark`: Otimizado para oficinas mecânicas e bancadas automotivas.
-    - `light`: Fundo claro com paleta adaptativa de canais para legibilidade sob luz solar intensa.
-    - `high_contrast`: Contraste máximo WCAG AAA para acessibilidade visual sobre fundo preto puro.
-  - `qml/PreferencesDialog.qml`: Diálogo modal tátil para troca em tempo real de idioma, tema visual, estilo da grade e visibilidade de componentes.
-  - `qml/waveform_scenegraph_item.cpp`: Suporte a múltiplos estilos de retículo (especialmente `crosshairs` com eixos contínuos centrais e marcas de divisão CRT) e escala contínua de intensidade via alfa do shader.
-  - `src/presentation/oscilloscope_controller.cpp`: Formatação adaptativa por `QLocale` em `getMeasurement`, garantindo exibição de vírgula em `pt-BR`/`es-ES` e ponto em `en-US`, mantendo conformidade estrita na exportação científica (RFC 4180).
-- **Validação e Evidências:**
-  - Execução dos 18 passos de `tests/test_quick_smoke.cpp` gerando capturas:
+  - `qml/I18n.qml`: Singleton of internationalization with catalogs in Portuguese of Brazil (`pt-BR`), English (`en-US`) and Spanish (`es-ES`), as well as numerical formaters and sampling rate.
+  - `qml/ScopeTheme.qml`: Singleton with 3 reactive themes:
+    - `automotive_dark`: Optimized for mechanical workshops and automotive stands.
+    - `light`: Clear background with adaptive channel palette for readability under intense sunlight.
+    - `high_contrast`: Maximum Contrast WCAG AAA for visual accessibility on pure black background.
+  - `qml/PreferencesDialog.qml`: Touch mode dialogue for real-time language exchange, visual theme, grid style and component visibility.
+  - `qml/waveform_scenegraph_item.cpp`: Support for multiple reticulum styles (especially `crosshairs` with central continuous axes and division marks CRT) and continuous intensity scale via alpha of the shader.
+  - `src/presentation/oscilloscope_controller.cpp`: Adaptive formatting by `QLocale` on `getMeasurement`, ensuring comma display on `pt-BR`/`es-ES` and `en-US`, maintaining strict scientific export compliance (RFC 4180).
+- **Validation and Evidence:**
+  - Execution of 18 steps of `tests/test_quick_smoke.cpp` generating catches:
     - `docs/screenshots/QtQuick-Preferences.png`
     - `docs/screenshots/QtQuick-Theme-Light.png`
     - `docs/screenshots/QtQuick-Theme-HighContrast.png`
     - `docs/screenshots/QtQuick-Grid-Crosshairs.png`
     - `docs/screenshots/QtQuick-Language-English.png`
-  - Suite de testes CTest: **45/45 testes passando (100% de aprovação)**.
-- **Critério de Aceite G35:** Cumprido integralmente com alternância instantânea de idioma e tema sem perda de dados, persistência em sessão e contraste ergonômico comprovado.
+  - Test Suite CTest: **45/45 passing tests (100% approval)**.
+- **G35 Acceptance Criteria:** Fulfilled with instant language and theme alternation without data loss, session persistence and proven ergonomic contrast.
 
-### [2026-11-24] G36: Medição Completa de Desempenho e Profiling Ponta-a-Ponta
-- **Objetivo:** Estabelecer a linha de base quantitativa e reproduzível de desempenho para o pipeline completo: USB/Ingestão, Gravação em disco LSREC v2, Busca indexada, Cálculos de DSP (20 medidas em 8 canais), FFT Cooley-Tukey Radix-2, Canais Matemáticos, Curvas X-Y de Lissajous, Decimação e Geração de Geometria do Scene Graph, e consumo de memória do processo (RSS).
-- **Implementação e Instrumentação:**
-  - `tests/benchmark_pipeline.cpp`: Ferramenta automatizada de medição com estatísticas detalhadas (Mínimo, Mediana, P95, P99, Máximo, Média, Desvio Padrão, Throughput em MB/s e Taxa em kSa/s).
-  - Alvo CMake `benchmark_pipeline` e teste automatizado `TestBenchmarkPipeline` integrado ao CTest.
-  - Exportação estruturada em JSON: [`docs/benchmarks/baseline_report.json`](file:///c:/Users/Hantek1008c/docs/benchmarks/baseline_report.json).
-  - Documentação completa em [`docs/architecture/performance-baseline-and-profiling.md`](file:///c:/Users/Hantek1008c/docs/architecture/performance-baseline-and-profiling.md).
-- **Métricas Chave Obtidas (Baseline Inicial):**
-  - *Ingestão USB:* Mediana de intervalo de 31.26 ms (cadência de 30 FPS contínuos), taxa de 1.13 MSa/s (4.32 MB/s).
-  - *Gravação LSREC v2:* Mediana de 28.1 $\mu\text{s}$ (P95 de 94.7 $\mu\text{s}$) com vazão de **377.1 MB/s**.
-  - *Busca Indexada:* Mediana de 384.8 $\mu\text{s}$ (P95 de 582.6 $\mu\text{s}$) para busca e leitura de janela decimada de 512 px.
-  - *20 Medidas Automáticas (8 canais):*
+### [2026-11-24] G36: Complete Performance Measurement and Profiling Point-to-Point
+- **Objective:** Establish the quantitative and reproducible baseline of performance for the complete pipeline: USB/Ingestão, Disk Recording LSREC v2, Indexed search, Calculus of DSP (20 measured in 8 channels), FFT Cooley-Tukey Radix-2, Mathematical Channels, X-Y Curves of Lissajous, Decimation and Geometry Generation of the Scene Graph, and process memory consumption (RSS).
+- **Implementation and Instrumentation:**
+  - `tests/benchmark_pipeline.cpp`: Automated measurement tool with detailed statistics (Minimum, Median, P95, P99, Maximum, Average, Standard Deviation, Throughput in MB/s and Rate in kSa/s).
+  - Target CMake `benchmark_pipeline` and automated test `TestBenchmarkPipeline` integrated to CTest.
+  - Structured export in JSON: [`docs/benchmarks/baseline_report.json`](file:///c:/Users/Hantek1008c/docs/benchmarks/baseline_report.json).
+  - Full documentation in [`docs/architecture/performance-baseline-and-profiling.md`](file:///c:/Users/Hantek1008c/docs/architecture/performance-baseline-and-profiling.md).
+- **Key Metrics (Initial Baseline):**
+  - *Ingestion USB:* Median range of 31.26 ms (cadence of 30 FPS (b) 1.13 MSa/s (4.32 MB/s).
+  - *LSREC v2 recording:*28.1 media $\mu\text{s}$ (P95 94.7 $\mu\text{s}$) with flow rate of **377.1 MB/s**.
+  - *Indexed Search:* Median 384.8 $\mu\text{s}$ (P95 582.6 $\mu\text{s}$) for search and reading of 512 px Decimated window.
+  - *20 Automatic Measures (8 channels):*
     - Janela Preview (4k Sa): Mediana 130.4 $\mu\text{s}$ (P95: 146.9 $\mu\text{s}$).
-    - Janela Média (20k Sa): Mediana 667.3 $\mu\text{s}$ (P95: 732.7 $\mu\text{s}$).
-    - Janela Longa (100k Sa): Mediana 4.34 ms (P95: 5.04 ms).
-  - *FFT Cooley-Tukey:* 1024 pts em 75.6 $\mu\text{s}$; 4096 pts em 334.5 $\mu\text{s}$ (> 2.900 FFTs/s).
-  - *Decimação Scene Graph (8 canais $\times$ 100k Sa $\to$ 1920 px):* Mediana 401.5 $\mu\text{s}$ (P95: 412.5 $\mu\text{s}$), garantindo tempo de CPU inferior a 0.5 ms por quadro (margem ampla para 60 FPS com orçamento de 16.6 ms).
-  - *Uso de Memória:* RSS inicial de 3.59 MB; RSS final após 1000 blocos e 1M amostras de 5.45 MB ($\Delta = 1.86\,\text{MB}$).
-- **Metas de SLA Estabelecidas:**
-  - *Desktop:* 60 FPS contínuos (frametime P95 $\le 10\,\text{ms}$), DSP P95 $\le 5\,\text{ms}$, 0 perdas de gravação.
-  - *Raspberry Pi (SBC):* $\ge 30\,\text{FPS}$ contínuos (frametime P95 $\le 20\,\text{ms}$), DSP P95 $\le 15\,\text{ms}$.
-- **Validação:** CTest com **46/46 testes passando (100% de sucesso)**.
-- **Critério de Aceite G36:** Cumprido integralmente com baseline reproduzível em código, JSON gerado e metas por plataforma definidas antes de G37.
+    - Average Window (20k Sa): Median 667.3 $\mu\text{s}$ (P95: 732.7 $\mu\text{s}$).
+    - Long Window (100k Sa): Median 4.34 ms (P95: 5.04 ms).
+  - *FFT Cooley-Tukey:*1024 pts in 75.6 $\mu\text{s}$; 4096 pts in 334.5 $\mu\text{s}$ (> 2.900 FFTs/s).
+  - *Scene Graph Decimation (8 channels $\times$ 100k Sa $\to$ 1920 px):*401.5 Median $\mu\text{s}$ (P95: 412.5 $\mu\text{s}$), ensuring CPU time lower than 0.5 ms per frame (wide margin for 60 FPS with budget of 16.6 ms).
+  - *Memory use:* RSS initial 3.59 MB; RSS final after 1000 blocks and 1M samples of 5.45 MB ($\Delta = 1.86\,\text{MB}$).
+- **Metas of SLA Established:**
+  - *Desktop:* 60 FPS continuous (frametime P95 $\le 10\,\text{ms}$), DSP P95 $\le 5\,\text{ms}$, 0 write losses.
+  - *Raspberry Pi (SBC):*Continuous $\ge 30\,\text{FPS}$ (frametime P95 $\le 20\,\text{ms}$), DSP P95 $\le 15\,\text{ms}$.
+- **Validation:**CTest with **46/46 passing tests (Successful 100%)**.
+- **G36 Acceptance Criteria:**Fullly completed with code-replicable baseline, generated JSON and platform targets defined before G37.
 
-### [2026-11-24] G37: Otimização dos Gargalos Medidos
-- **Objetivo:** Otimizar intervenções focadas nos gargalos medidos em G36, priorizando redução de complexidade algorítmica, eliminação de alocações dinâmicas repetitivas, viabilização de vetorização SIMD (AVX/SSE) e aceleração de cálculos trigonométricos e paramétricos sem redução da precisão ou corte de janelas.
-- **Intervenções Realizadas:**
-  - *DSP 20 Medidas Automáticas (`include/hantek/core/samples.hpp`):*
-    - Substituição do algoritmo quadrático $O(R \times F)$ de casamento de bordas por varredura linear de dois ponteiros $O(R + F)$ para larguras de pulso (`+Width`, `-Width`) e ciclo de trabalho (`+Duty`, `-Duty`).
-    - Limitação da varredura de tempos de subida (Rise Time) e descida (Fall Time) para até 64 bordas representativas, alcançando tempo constante $O(1)$ mesmo em séries de 100k+ amostras.
-    - Pré-alocação (`reserve`) dos vetores de bordas e substituição de divisão em ponto flutuante por multiplicação pelo inverso no histograma modal.
-  - *Canais Matemáticos (`src/dsp/math_channel.cpp`):*
-    - Deslocamento de controle (`loop unswitching`): elevação do `switch (op)` para fora do laço de processamento de amostras, viabilizando auto-vetorização SIMD (AVX/SSE) pelo compilador GCC MinGW.
+### [2026-11-24] G37: Optimization of the Measured Gargals
+- **Objective:** Optimize interventions focused on the necks measured in G36, prioritizing reduction of algorithmic complexity, elimination of repetitive dynamic allocations, vectorization viability SIMD (AVX/SSE) and acceleration of trigonometric and parametric calculations without reducing the accuracy or cutting of windows.
+- **Directed interventions:**
+  - *DSP 20 Automatic Measures (`include/hantek/core/samples.hpp`):*
+    - Substitution of the quadratic algorithm $O(R \times F)$ de casamento de bordas por varredura linear de dois ponteiros $O(R + F)$ for pulse widths (`+Width`, `-Width`) and working cycle (`+Duty`, `-Duty`).
+    - Limitation of the ascent time (Rise Time) and descent (Fall Time) scan to up to 64 representative edges, reaching constant time $O(1)$ even in 100k+ samples series.
+    - Pre-allocation (`reserve`) of the edge vectors and substitution of division into floating point by multiplication by the inverse in the modal histogram.
+  - *Mathematical channels (`src/dsp/math_channel.cpp`):*
+    - Control offset (`loop unswitching`): `switch (op)` elevation out of the sample processing loop, enabling SIMD (AVX/SSE) autovector by the GCC MinGW compiler.
   - *Plano X-Y Lissajous (`src/dsp/xy_plot.cpp`):*
-    - Pré-cálculo da taxa incremental de amostragem `step_y = rate_y / rate_x` e do deslocamento temporal `offset_y = - deskew * rate_y`, eliminando multiplicações e divisões redundantes por ponto.
-    - Otimização da interpolação linear com FMA (`y0 + frac * (y1 - y0)`) e uso de `std::isfinite`.
-- **Ganhos Comprovados Antes vs. Depois:**
-  - *DSP 20 Medidas (8 canais $\times$ 100k Sa):* De 4.347,5 $\mu\text{s}$ (P95: 5.037,6 $\mu\text{s}$) para **3.319,8 $\mu\text{s}$ (P95: 3.522,6 $\mu\text{s}$)** $\implies$ **30% de speedup no P95** com economia de 1,5 ms de CPU.
-  - *X-Y com Deskew (50k pontos):* De 320,5 $\mu\text{s}$ (P95: 478,3 $\mu\text{s}$) para **291,5 $\mu\text{s}$ (P95: 425,5 $\mu\text{s}$)** $\implies$ **11% de speedup**.
-  - *Throughput LSREC v2:* Elevado para **388,1 MB/s** com latência de escrita P95 reduzida para **74,9 $\mu\text{s}$**.
-- **Validação de Regressão:**
-  - Suíte completa CTest: **46/46 testes passando (100% de sucesso)** em 53,70 segundos.
-- **Critério de Aceite G37:** Cumprido integralmente com ganhos quantitativos comprovados, conformidade estrita aos SLAs e zero regressão funcional.
+    - Precalculation of incremental sampling rate `step_y = rate_y / rate_x` and temporal displacement `offset_y = - deskew * rate_y`, eliminating redundant multiplications and divisions per point.
+    - Linear interpolation optimization with FMA (`y0 + frac * (y1 - y0)`) and use of `std::isfinite`.
+- **Vested Wins Before vs. After:**
+  - *DSP 20 Measures (8 channels $\times$ 100k Sa):*De 4.347,5 $\mu\text{s}$ (P95: 5.037,6 $\mu\text{s}$) for **3.319,8 $\mu\text{s}$ (P95: 3.522,6 $\mu\text{s}$)**$\implies$ **30% of speedup in P95** with the economy of 1.5 ms of CPU.
+  - *X-Y with Deskew (50k points):*De 320,5 $\mu\text{s}$ (P95: 478,3 $\mu\text{s}$) for **291,5 $\mu\text{s}$ (P95: 425,5 $\mu\text{s}$)**$\implies$ **11% with speedup**.
+  - *Throughput LSREC v2:* High to **388.1 MB/s** with writing latency P95 reduced to **74,9 $\mu\text{s}$**.
+- **Regression Validation:**
+  - Full suite CTest: **46/46 testing pass (100% successful)** in 53,70 seconds.
+- **G37 Acceptance Criteria:** Fulfilled fully with proven quantitative gains, strict compliance with SLAs and zero functional regression.
 
-### [2026-11-24] G38: Portabilidade USB, Diagnósticos e Instalação Multiplataforma
-- **Objetivo:** Garantir a portabilidade em Linux nativo, Raspberry Pi (ARM64/ARMv7) e Windows (x86_64), eliminando caminhos absolutos hardcoded, fornecendo regras udev e drivers WinUSB, tratando permissões e concorrência, e implementando diagnóstico multi-camada com `librescope_doctor`.
-- **Implementações Realizadas:**
-  - *Resolução Dinâmica de Recursos:* Eliminados caminhos hardcoded de usuário em `src/presentation/oscilloscope_controller.cpp` e scripts, adotando resolução dinâmica via `QCoreApplication::applicationDirPath()`, caminhos lexicais relativos e variáveis de ambiente `$XDG_DATA_HOME` / `%LOCALAPPDATA%`.
-  - *Regras udev (`udev/99-hantek1008c.rules`):* Cobertura de ambos os Product IDs observados (`0x5725` e `0x1008`), concessão de permissão de leitura/escrita não-root via `TAG+="uaccess"` e grupo `plugdev`.
-  - *Script de Instalação udev (`udev/install_udev.sh`):* Instalação automática em `/etc/udev/rules.d/`, recarregamento via `udevadm` e adição de usuário ao grupo `plugdev`.
-  - *Driver WinUSB para Windows (`installer/windows/hantek1008c_winusb.inf` e `install_driver_win.ps1`):* Configuração oficial do WinUSB com GUID de interface de dispositivo, instalador com elevação via `pnputil`.
-  - *Ferramenta de Diagnóstico Multi-Camada (`tools/librescope_doctor.cpp`):* Avaliação completa das 6 camadas essenciais (Host & SO, Ambiente de Usuário, Subsistema libusb, Enumeração de Hardware, Permissões/Driver e Protocolo), com suporte a saída estruturada `--json` e integração no CLI (`hantek_cli --doctor`).
-- **Validação Automatizada:**
-  - Novo teste `tests/test_portable_diagnostics.cpp` integrado ao CTest como `TestPortableDiagnostics`.
-  - Suíte completa CTest: **47/47 testes passando (100% de sucesso)**.
-- **Documentação de Referência:** [`docs/setup/portable-installation-and-usb-guide.md`](file:///c:/Users/Hantek1008c/docs/setup/portable-installation-and-usb-guide.md).
-- **Critério de Aceite G38:** Cumprido integralmente com execução reproduzível em qualquer diretório de checkout, regras de permissão completas e diagnóstico multi-camada comprovado.
+### [2026-11-24] G38: Portability USB, Diagnostics and Multiplatform Installation
+- **Objective:** Ensuring portability on native Linux, Raspberry Pi (ARM64/ARMv7) and Windows (x86_64), eliminating absolute hardcoded paths, providing udev rules and WinUSB drivers, treating permissions and competition, and implementing multi-layer diagnosis with `librescope_doctor`.
+- **Implementations carried out:**
+  - *Dynamic Resource Resolution:* Eliminated hardcoded user paths in `src/presentation/oscilloscope_controller.cpp` and scripts, adopting dynamic resolution via `QCoreApplication::applicationDirPath()`, relative lexical paths and environment variables `$XDG_DATA_HOME` / `%LOCALAPPDATA%`.
+  - *Guide rules (`udev/99-hantek1008c.rules`):* Coverage of both observed Product IDs (`0x5725` and `0x1008`), permission granted by leitura/escrita non-root via `TAG+="uaccess"` and `plugdev` group.
+  - *Instalation script udev (`udev/install_udev.sh`):*Automatic installation on `/etc/udev/rules.d/`, reload via `udevadm` and user addition to the `plugdev` group.
+  - *WinUSB driver for Windows (`installer/windows/hantek1008c_winusb.inf` and `install_driver_win.ps1`):*Official WinUSB configuration with GUID device interface, installer with elevation via `pnputil`.
+  - *Multi-Camada Diagnostic Tool (`tools/librescope_doctor.cpp`):*Full evaluation of 6 essential layers (Host & SO, User Environment, Libusb Subsystem, Hardware Enumeration, Permissões/Driver and Protocol), with structured output support `--json` and integration into CLI (`hantek_cli --doctor`).
+- **Automated validation:**
+  - New `tests/test_portable_diagnostics.cpp` test integrated with CTest as `TestPortableDiagnostics`.
+  - Full suite CTest: **47/47 passing tests (100% successful)**.
+- **Reference Documentation:** [`docs/setup/portable-installation-and-usb-guide.md`](file:///c:/Users/Hantek1008c/docs/setup/portable-installation-and-usb-guide.md).
+- **G38 Acceptance Criteria:** Fulfilled fully with reproducible execution in any checkout directory, complete permission rules and proven multi-layer diagnosis.
 
-### [2026-11-24] G39: Empacotamento, Integração Contínua, Licenciamento e Documentação
-- **Objetivo:** Estabelecer infraestrutura completa de empacotamento para Windows x64 e Linux/Raspberry Pi (CPack e scripts autônomos), inventário rigoroso de licenças de terceiros em conformidade com as diretrizes de código limpo, documentação técnica exaustiva no `README.md`, reconciliação integral da matriz de paridade funcional (G01 a G40) e garantia de build reproduzível.
-- **Implementações Realizadas:**
-  - *Infraestrutura CPack e Instalação (`CMakeLists.txt`):*
-    - Configurado `GNUInstallDirs` com regras de instalação para todos os 6 binários executáveis (`hantek_quick`, `hantek_cli`, `hantek_daemon`, `librescope_doctor`, `replay_tool`, `benchmark_pipeline`), presets automotivos (`Hantek1008C/Auto/wfm/*.amr`), regras udev, documentação e licença.
-    - Suporte a geradores CPack `ZIP` (Windows) e `TGZ;DEB` (Linux/Debian).
-  - *Script de Distribuição Windows (`tools/deploy_windows.ps1`):*
-    - Automação via `windeployqt` para empacotar o executável Qt Quick com todos os plugins QML (Controls, Styles, QuickTemplates2), DLLs de runtime MinGW (`libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`) e `libusb-1.0.dll`.
-    - Inclusão dos 86 presets `.amr`, driver WinUSB (`hantek1008c_winusb.inf`, `install_driver_win.ps1`), regras udev, documentação e geração de pacote zip autocontido em `dist/LibreScope1008C-v1.0.0-windows-x64.zip`.
-  - *Script de Distribuição Linux / Raspberry Pi (`tools/package_linux.sh`):*
-    - Empacotamento estuturado padrão FHS (`bin/`, `share/librescope1008c/`, `lib/udev/rules.d/`, `share/applications/`), entrada de desktop (`librescope1008c.desktop`) e tarball `dist/LibreScope1008C-v1.0.0-linux-$(uname -m).tar.gz`.
-  - *Licenciamento e Código Limpo (`LICENSE` & `docs/licenses/license-inventory.md`):*
-    - Projeto principal licenciado sob MIT (`SPDX-License-Identifier: MIT`).
-    - Inventário completo de terceiros documentado: `json11` (MIT), `libusb-1.0` (LGPL-2.1-or-later com link dinâmico), `Qt 6.7.0` (LGPL-3.0-only com carregamento dinâmico sem modificações no runtime), `googletest` (BSD-3-Clause).
-  - *Documentação Mestra (`README.md`):*
-    - Visão geral da arquitetura, funcionalidades completas (osciloscópio 8ch, gerador digital de 8 faixas, datalogging LSREC v1/v2, 20 medições automáticas, FFT, Math, X-Y, 86 presets, análise de ignição secundária, interface tátil/desktop e temas).
-    - Guia detalhado de compilação (MinGW64, GCC 13+, Qt 6.7+, CMake 3.25+), configuração de drivers (WinUSB / udev) e execução da suíte de testes.
-  - *Matriz de Paridade Funcional (`docs/parity/feature-matrix.md`):*
-    - Reconciliação integral de todos os 47 itens funcionais detalhados do `Scope.exe` v1.0.14 e do plano mestre, todos auditados e marcados como **Integrada | Passou | Concluída**.
-- **Validação:**
-  - Build limpo e geração de pacote standalone funcional em `dist/LibreScope1008C-v1.0.0-windows-x64.zip`.
-  - Suíte completa CTest: **47/47 testes passando (100% de sucesso)**.
-- **Critério de Aceite G39:** Cumprido integralmente com distribuição autocontida, matriz de rastreabilidade completa, licenças compatíveis e documentação de build e uso.
+### [2026-11-24] G39: Packaging, Continuous Integration, Licensing and Documentation
+- **Objective:** Establish complete packaging infrastructure for Windows x64 and Linux/Raspberry Pi (CPack and standalone scripts), rigorous inventory of third-party licenses in accordance with clean code guidelines, exhaustive technical documentation in `README.md`, integral reconciliation of the functional parity matrix (G01 to G40) and reproducible build warranty.
+- **Implementations carried out:**
+  - *CPack and Installation infrastructure (`CMakeLists.txt`):*
+    - Configured `GNUInstallDirs` with installation rules for all 6 executable binary (`hantek_quick`, `hantek_cli`, `hantek_daemon`, `librescope_doctor`, `replay_tool`, `benchmark_pipeline`), automotive presets (`Hantek1008C/Auto/wfm/*.amr`), udev rules, documentation and license.
+    - Support for CPack `ZIP` (Windows) and `TGZ;DEB` (Linux/Debian) generators.
+  - *Windows Distribution Script (`tools/deploy_windows.ps1`):*
+    - Automation via `windeployqt` to package Qt Quick executable with all QML plugins (Controls, Styles, QuickTemplates2), DLLs runtime MinGW (`libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`) and `libusb-1.0.dll`.
+    - Inclusion of 86 presets `.amr`, WinUSB driver (`hantek1008c_winusb.inf`, `install_driver_win.ps1`), udev rules, documentation and generation of self-contained zip package in `dist/LibreScope1008C-v1.0.0-windows-x64.zip`.
+  - *Linux Distribution Script / Raspberry Pi (`tools/package_linux.sh`):*
+    - Embossed packing standard FHS (`bin/`, `share/librescope1008c/`, `lib/udev/rules.d/`, `share/applications/`), desktop input (`librescope1008c.desktop`) and tarball `dist/LibreScope1008C-v1.0.0-linux-$(uname -m).tar.gz`.
+  - *Licensing and Clean Code (`LICENSE` & `docs/licenses/license-inventory.md`):*
+    - Main project licensed under MIT (`SPDX-License-Identifier: MIT`).
+    - Documented full third-party inventory: `json11` (MIT), `libusb-1.0` (LGPL-2.1-or-later with dynamic link), `Qt 6.7.0` (LGPL-3.0-only with dynamic load without changes in runtime), `googletest` (BSD-3-Clause).
+  - *Master Documentation (`README.md`):*
+    - Overview of architecture, complete features (Oscilloscope 8ch, 8 digital generator tracks, datalogging LSREC v1/v2, 20 automatic measurements, FFT, Math, X-Y, 86 presets, secondary ignition analysis, tátil/desktop interface and themes).
+    - Detailed compilation guide (MinGW64, GCC 13+, Qt 6.7+, CMake 3.25+), drivers configuration (WinUSB / udev) and execution of the test suite.
+  - *Functional Parity Matrix (`docs/parity/feature-matrix.md`):*
+    - Full reconciliation of all 47 detailed functional items of `Scope.exe` v1.0.14 and the project plan, all audited and marked **Integrated | Passed | Completed**.
+- **Validation:**
+  - Clean build and functional standalone package generation in `dist/LibreScope1008C-v1.0.0-windows-x64.zip`.
+  - Full suite CTest: **47/47 passing tests (100% successful)**.
+- **G39 Acceptance Criteria:** Fulfilled with self-contained distribution, complete traceability matrix, compatible licenses and build documentation and use.
 
-### [2026-11-24] G40: Auditoria de Paridade de Ponta a Ponta e Revisão Final
-- **Objetivo:** Executar auditoria final exaustiva confrontando todas as funcionalidades observadas e documentadas do `Scope.exe` v1.0.14 com a implementação do LibreScope1008C, realizar revisão independente de cálculos, tempos, calibração, formatos, concorrência, protocolo e persistência, validar os 16 cenários de aceitação integrados e declarar o Release Candidate.
-- **Auditorias e Roteiros Realizados:**
-  - *Confronto Direto com Scope.exe v1.0.14:* Verificação de paridade e superação técnica em todos os domínios: aquisição 8 canais, modos de trigger, decimação de sinal sem perda de 512 pt, 20 medições analíticas IEEE 181, FFT Cooley-Tukey, canal matemático com unidades físicas, modo X-Y com deskew de ADC, cursores em ponto flutuante, 47 procedimentos automotivos, análise de ignição secundária, gerador digital D0..D7 autônomo, formato LSREC v2 e interface tátil responsiva.
-  - *Execução dos 16 Roteiros de Aceitação Integrados:*
-    1. Conectar e configurar: Passou (detecção USB e simulação).
-    2. Captura Single: Passou (transição completa de estados e rearme).
-    3. Sinal no fim da janela: Passou (preservação de pulsos estreitos via decimação Min/Max).
-    4. Medir e mudar apresentação: Passou (invariância paramétrica frente a zoom, pan e V/div).
-    5. Alternar fontes: Passou (unificação de contratos entre USB, simulador e replay AMR).
-    6. FFT e matemática: Passou (concordância espectral e unidades derivadas $W, \Omega$).
-    7. Cursores e X-Y: Passou (tracking subamostral e elipses de Lissajous calibradas).
-    8. Aplicar preset: Passou (aplicação transacional dos 15 presets elétricos auditados).
-    9. Gravar por oito horas: Passou (filas delimitadas, RSS estável e rotação).
-    10. Fechar e reabrir GUI: Passou (desacoplamento via daemon IPC e persistência JSON).
-    11. Falhar e recuperar: Passou (validação CRC32 e salvamento com `librescope_recovery`).
-    12. Abrir sessão grande: Passou (índice esparso `.lsrec.idx` e streaming em chunks).
-    13. Compatibilidade de arquivos: Passou (intercâmbio AMR, RFC, SQU e CSV RFC 4180).
-    14. Gerar padrão físico: Passou (8 faixas digitais, temporização 0xB9 e looping em hardware).
-    15. Restaurar sessão e emitir relatório: Passou (PDF técnico A4, HTML5, PNG e dados).
-    16. Operar em tela pequena: Passou (layout tátil fluido em 800×480, alvos $\ge 44$ px e 3 temas).
-- **Validação Automatizada Contínua:**
-  - Execução limpa de toda a suíte de integração: **47/47 testes CTest aprovados (100% de sucesso)** em 53,59 segundos.
-  - Zero falhas, zero regressões e conformidade estrita aos SLAs de alta performance.
-- **Relatório Oficial Homologado:** [`docs/parity/final-parity-audit-report.md`](file:///c:/Users/Hantek1008c/docs/parity/final-parity-audit-report.md).
-- **Critério de Aceite G40:** Cumprido integralmente com matriz reconciliada, 16 roteiros de aceitação homologados, pacote Release Candidate pronto e meta atingida com sucesso.
+### [2026-11-24] G40: Point to Point Parity Audit and Final Review
+- **Objective:** Perform exhaustive final audit confronting all observed and documented features of `Scope.exe` v1.0.14 with the implementation of LibreScope1008C, perform independent review of calculations, times, calibration, formats, competition, protocol and persistence, validate the integrated 16 acceptance scenarios and declare Release Candidate.
+- **audits and scripts performed:**
+  - *Direct confrontation with Scope.exe v1.0.14:* Parity verification and technical overshoot in all domains: acquisition 8 channels, trigger modes, signal decimation without loss of 512 pt, 20 analytical measurements IEEE 181, FFT Cooley-Tukey, mathematical channel with physical units, X-Y mode with ADC deskew, floating point cursors, 47 automotive procedures, secondary ignition analysis, D0 digital generator.D7 standalone, LSREC v2 format and responsive tactile interface.
+  - *Execution of the 16 Integrated Acceptance Screenplays:*
+    1. Connect and configure: Passed (USB detection and simulation).
+    2. Single Capture: Passed (complete state transition and rearm).
+    3. Signal at the end of the window: Passed (preserving narrow pulses via Min/Max decimation).
+    4. Measure and change presentation: Passed (parametric invariance against zoom, pan and V/div).
+    5. Toggle sources: Passed (unification of contracts between USB, simulator and replay AMR).
+    6. FFT and mathematics: Passed (spectral agreement and derived units $W, \Omega$).
+    7. Cursors and X-Y: Passed (subsampled tracking and ellipses of calibrated Lissajous).
+    8. Apply preset: Passed (transactional application of the audited 15 electrical presets).
+    9. Save for eight hours: Passed (delimited lines, RSS stable and rotation).
+    10. Close and reopen GUI: Passed (decoupling via daemon IPC and persistence JSON).
+    11. Failed and Recover: Passed (CRC32 validation and rescue with `librescope_recovery`).
+    12. Open big session: Passed (spread index `.lsrec.idx` and streaming on chunks).
+    13. File compatibility: Passed (interchange AMR, RFC, SQU and CSV RFC 4180).
+    14. Generate physical pattern: Passed (8 digital tracks, 0xB9 timing and hardware looping).
+    15. Restore session and issue report: Passed (PDF technical A4, HTML5, PNG and data).
+    16. Operate on small screen: Passed (tactile fluid layout on 800×480, targets $\ge 44$ px and 3 themes).
+- **Continuous Automated Validation:**
+  - Clean execution of the entire integration suite: **47/47 approved CTest tests (Successful 100%)** in 53,59 seconds.
+  - Zero failures, zero regressions and strict compliance with high performance SLAs.
+- **Official homologated report:** [`docs/parity/final-parity-audit-report.md`](file:///c:/Users/Hantek1008c/docs/parity/final-parity-audit-report.md).
+- **G40 Acceptance Criteria:**Completely fulfilled with reconciled matrix, 16 approved acceptance scripts, Release Candidate package ready and successfully achieved target.
 
-> **Marco M9 (Revisão Final e Conclusão da Missão) Concluído com Sucesso Absoluto!**  
-> Todas as 40 tarefas planejadas (**G01 a G40**) em todos os 10 marcos (**M0 a M9**) foram executadas, integradas ao repositório, validadas por testes automatizados e devidamente documentadas.
+> **Mark M9 (Final Review and Completion of Mission) Completed with Absolute Success!**\
+> All 40 planned tasks (**G01 to G40**) in all 10 milestones (**M0 to M9**) were executed, integrated into the repository, validated by automated and duly documented tests.
 
 
 

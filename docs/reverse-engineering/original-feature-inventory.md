@@ -1,103 +1,103 @@
-# Inventário Funcional do Software Original Hantek 1008C (v1.0.14)
+# Feature Inventory of the Original Hantek 1008C Software (v1.0.14)
 
-Este documento descreve exaustivamente a abrangência funcional do software original Windows, mapeando recursos, telas, binários responsáveis e o status da reconstrução em **C++23**.
+This document exhaustively describes the functional coverage of the original Windows software, mapping resources, screens, responsible binaries and the status of reconstruction in **C++23**.
 
 ---
 
-## 1. Mapeamento de Módulos e Responsabilidades
+## 1. Module Mapping and Responsibilities
 
-| Módulo Binário | Formato / Arquitetura | Responsabilidade Funcional Primária | Evidências e Símbolos Chave |
+| Binary Module | Formato / Arquitetura | Primary Functional Responsibility | Evidence and Key Symbols |
 | :--- | :--- | :--- | :--- |
-| **`Scope.exe`** | PE32 x86 (MSVC 2008 MFC) | Interface gráfica principal (MDI/SDI), menus, orquestração de threads, carregamento de `.amr` e `.hta`, acionamento de diagnósticos automotivos | MFC classes: `CMainFrame`, `CAutomotive`, `CGraphView`, `CScopeDoc`. RVA `0x00401360` (diagnóstico secundário de ignição) |
-| **`HTNTLVDll.dll`** | PE32 x86 C-export | Camada de abstração de hardware (HAL) e protocolo USB nativo do Hantek 1008C | `dsoInitDevice`, `dsoSetCHNum`, `dsoSetCHOpen`, `dsoSetCHVolt`, `dsoSetSampleRate`, `dsoStartCaptureData`, `dsoCaptureFinish`, `dsoReadNormalData`, `dsoReadScanRollData`, `dsoDownload` |
-| **`MeasDll.dll`** | PE32 x86 C-export | Algoritmos de medição paramétrica de sinais e diagnósticos automotivos de ignição | `PreMeas`, `CalVpp`, `CalRMS`, `CalFrequency`, `CalPeriod`, `CalRiseTime`, `CalFallTime`, `CalPDutyCycle`, `CalPPulseWidth`, `AMCalSecondaryIgnitionPlugLead` |
-| **`HTFFTDll.dll`** | PE32 x86 C-export | Processamento espectral FFT, janelamento e conversão de escala | `dsoHTFFT` (algoritmo Radix-2 Cooley-Tukey, 6 janelas: Retangular, Hanning, Hamming, Blackman, Triangular, Flattop, escala linear ou dBV) |
-| **`HTDisplayDll.dll`**| PE32 x86 C-export | Pipeline de renderização gráfica 2D em GDI/GDI+ para telas de osciloscópio | `HTDrawGrid`, `HTDrawGridNew`, `HTDrawWaveInYTNew`, `HTDrawWaveInXY`, `HTDrawCursorLine`, `HTDrawLevel`, `UserRound` |
-| **`HTHardDll.dll`** | PE32 x86 C-export | Infraestrutura compartilhada herdada de modelos DSO de 2 canais (2090/5200) | 416 exports ordinais legados |
-| **`HTSoftDll.dll`** | PE32 x86 C-export | Filtros e processamento de software legado | Operações matemáticas básicas entre canais |
-| **`HTETSDll.dll`** | PE32 x86 C-export | Amostragem em tempo equivalente (Equivalent Time Sampling) | Utilizado em modelos de alta frequência (não aplicável ao ADC 2.4 MSa/s do 1008C) |
-| **`HTLANDll.dll`** | PE32 x86 C-export | Suporte a comunicação de rede / Ethernet para osciloscópios de bancada | Não aplicável ao Hantek 1008C (dispositivo USB bulk) |
-| **`CyUSB.dll`** | PE32 x86 C-export | Driver de transporte Cypress USB genérico | Wrapper para o driver de kernel `CyUSB.sys` |
+| **`Scope.exe`** | PE32 x86 (MSVC 2008 MFC) | Main graphical interface (MDI/SDI), menus, thread orchestration, `.amr` and `.hta` loading, automotive diagnostic drive | MFC classes: `CMainFrame`, `CAutomotive`, `CGraphView`, `CScopeDoc`. RVA `0x00401360` (secondary ignition diagnosis) |
+| **`HTNTLVDll.dll`** | PE32 x86 C-export | Hardware abstraction layer (HAL) and native USB protocol from Hantek 1008C | `dsoInitDevice`, `dsoSetCHNum`, `dsoSetCHOpen`, `dsoSetCHVolt`, `dsoSetSampleRate`, `dsoStartCaptureData`, `dsoCaptureFinish`, `dsoReadNormalData`, `dsoReadScanRollData`, `dsoDownload` |
+| **`MeasDll.dll`** | PE32 x86 C-export | parametric signal measurement algorithms and automotive ignition diagnostics | `PreMeas`, `CalVpp`, `CalRMS`, `CalFrequency`, `CalPeriod`, `CalRiseTime`, `CalFallTime`, `CalPDutyCycle`, `CalPPulseWidth`, `AMCalSecondaryIgnitionPlugLead` |
+| **`HTFFTDll.dll`** | PE32 x86 C-export | FFT spectral processing, windowing and scale conversion | `dsoHTFFT` (radix-2 Cooley–Tukey algorithm with six windows, Rectangular, Hanning, Hamming, Blackman, Triangular, and Flat-top, with linear or dBV scaling) |
+| **`HTDisplayDll.dll`**| PE32 x86 C-export | 2D graphical rendering pipeline in GDI/GDI+ for oscilloscope displays | `HTDrawGrid`, `HTDrawGridNew`, `HTDrawWaveInYTNew`, `HTDrawWaveInXY`, `HTDrawCursorLine`, `HTDrawLevel`, `UserRound` |
+| **`HTHardDll.dll`** | PE32 x86 C-export | Shared infrastructure inherited from DSO models of 2 channels (2090/5200) | 416 legacy ordinal exports |
+| **`HTSoftDll.dll`** | PE32 x86 C-export | Filters and legacy software processing | Basic mathematical operations between channels |
+| **`HTETSDll.dll`** | PE32 x86 C-export | Equivalent Time Sampling (Equivalent Time Sampling) | Used in high frequency models (not applicable to ADC 2.4 MSa/s of 1008C) |
+| **`HTLANDll.dll`** | PE32 x86 C-export | Network / Ethernet communication support for bench oscilloscopes | Not applicable to Hantek 1008C (device USB bulk) |
+| **`CyUSB.dll`** | PE32 x86 C-export | Generic Cypress USB transport driver | Wrapper for the `CyUSB.sys` kernel driver |
 
 ---
 
-## 2. Inventário por Domínio Funcional
+## 2. Functional Domain Inventory
 
-### 2.1. Osciloscópio e Aquisição
-* **Canais Analógicos:** 8 canais independentes (CH1 a CH8).
-* **Faixas de Sensibilidade Vertical:**
+### 2.1. Oscilloscope and Acquisition
+* **Analog channels:** 8 independent channels (CH1 to CH8).
+* **Vertical Sensitivity Tracks:**
   - Range 1: $\pm 400\text{ mV}$ ($10\text{ mV/div}$ a $100\text{ mV/div}$)
   - Range 2: $\pm 2.5\text{ V}$ ($200\text{ mV/div}$ a $500\text{ mV/div}$)
   - Range 3: $\pm 20\text{ V}$ ($1\text{ V/div}$ a $5\text{ V/div}$)
-  - Atenuadores de ponta suportados: 1:1, 10:1, 20:1 (comum em automotivo), 100:1, 1000:1.
-* **Bases de Tempo (Timebase):** 10 taxas discretas (2.4 MSa/s compartilhado, 800 kSa/s, 400 kSa/s, 200 kSa/s, 80 kSa/s, 40 kSa/s, 20 kSa/s, 8 kSa/s, 4 kSa/s, 2 kSa/s).
-* **Modos de Aquisição:**
-  - **Normal / Triggered:** Disparo por borda (Rising/Falling), preenchimento de buffer de hardware (Bank 2 e 3) e descarga em blocos de 64 bytes (`0xC6`/`0xA6`).
-  - **Scan:** Amostragem contínua para bases de tempo lentas ($\ge 100\text{ ms/div}$), dreno via `0xC9`/`0xCA`.
-  - **Roll:** Modo contínuo tipo registrador de deslocamento para monitoramento contínuo em baixa frequência, dreno via `0xC7`/`0xC8`.
-* **Sistema de Trigger:**
-  - Fontes: CH1 a CH8.
-  - Tipos de Borda: Subida (Rising) ou Descida (Falling).
-  - Nível de Disparo: Ajustável por DAC de 12 bits (`0xAB`).
+  - Supported end-of-the-art attenuators: 1:1, 10:1, 20:1 (common in automotive), 100:1, 1000:1.
+* **Timebases (Timebase):**10 discrete rates (2.4 MSa/s shared, 800 kSa/s, 400 kSa/s, 200 kSa/s, 80 kSa/s, 40 kSa/s, 20 kSa/s, 8 kSa/s, 4 kSa/s, 2 kSa/s).
+* **Acquisition Modes:**
+  - **Normal / Triggered:** Edge shooting (Rising/Falling), hardware buffer filling (Bank 2 and 3) and block loading of 64 bytes (`0xC6`/`0xA6`).
+  - **Scan:**Continuous sampling for slow time bases ($\ge 100\text{ ms/div}$), drain via `0xC9`/`0xCA`.
+  - **Roll:** Continuous mode displacement logger type for continuous low frequency monitoring, drain via `0xC7`/`0xC8`.
+* **Trigger system:**
+  - Sources: CH1 to CH8.
+  - Types of Edge: Uphill (Rising) or Downhill (Falling).
+  - Shooting Level: Adjustable by DAC of 12 bits (`0xAB`).
   - Modos: Auto, Normal, Single.
 
-### 2.2. Medições Paramétricas e Estatísticas (`MeasDll.dll`)
-* **Medições de Tensão:**
+### 2.2. parametric Measurements and Statistics (`MeasDll.dll`)
+* **Voltage Measurements:**
   - Vpp (Pico a pico): $\text{Vpp} = \frac{V_{\text{div}} \times 8.0}{4095.0} \times (V_{\text{max}} - V_{\text{min}})$
-  - Vmax, Vmin, Vmean (Tensão média aritmética), Vrms (Root Mean Square real), Vtop, Vbase, Vmid, Vamp.
-* **Medições Temporais:**
-  - Frequência (Hz): Calculada via detecção de período por histerese ($\pm 6\text{ LSB}$).
-  - Período (s): Intervalo entre bordas consecutivas de mesma polaridade.
-  - Duty Cycle (%) Positivo e Negativo: Razão entre largura de pulso e período.
-  - Largura de Pulso ($\mu\text{s}$): Tempo em nível alto ou baixo.
-  - Tempo de Subida (Rise Time) e Descida (Fall Time): Tempo de transição entre 10% e 90% da amplitude.
+  - Vmax, Vmin, Vmean (Middle arithmetic tension), Vrms (Root Mean Square real), Vtop, Vbase, Vmid, Vamp.
+* **Time measurements:**
+  - Frequency (Hz): Calculated via hysteresis period detection ($\pm 6\text{ LSB}$).
+  - Period (s): Range between consecutive edges of the same polarity.
+  - Duty Cycle (%) Positive and Negative: Ratio between pulse width and period.
+  - Pulse Width ($\mu\text{s}$): High or low level time.
+  - Rise Time (Rise Time) and Descent (Fall Time): Transition time between 10% and 90% of amplitude.
 
-### 2.3. Diagnóstico Automotivo (`Scope.exe` + `MeasDll.dll` + Banco `.amr`)
-* **Ignição Secundária (Secondary Ignition):**
-  - Algoritmo: `AMCalSecondaryIgnitionPlugLead` em `MeasDll.dll:0x10001D00`.
-  - Parâmetros extraídos:
-    - **Tensão de Disparo (Fire Peak kV):** Tensão de pico para ionização da centelha na vela.
-    - **Tensão de Queima (Burn Voltage):** Tensão média durante a queima do arco elétrico.
-    - **Tempo de Queima (Burn Time / Duration):** Duração do arco elétrico na câmara de combustão em milissegundos.
-    - **Dwell Time:** Tempo de carga da bobina.
-* **Biblioteca de 87 Formatos de Onda de Referência (`Hantek1008C/Auto/wfm/`):**
-  - Ignição: Primário e Secundário (convencional, DIS, bobina individual COP).
-  - Injeção: Injetores multiponto, injeção direta Common Rail (CRD).
-  - Sensores: Sensor de rotação (CKP indutivo e Hall), sensor de fase (CMP), fluxo de ar (MAF), pressão do coletor (MAP), sonda lambda (O2 Zircônia e Titânio), sensor de borboleta (TPS), sensor de detonação (KS), sensor de temperatura (ECT).
-  - Atuadores: Válvula de controle de marcha lenta (IAC), solenoide de canister, acelerador eletrônico.
-  - Redes de Comunicação Veicular: Barramento CAN-Bus (CAN-High, CAN-Low diferencial), LIN-Bus.
-  - Sistema de Carga e Partida: Queda de tensão de partida, ripple do alternador com diodos abertos.
+### 2.3. Automotive Diagnosis (`Scope.exe` + `MeasDll.dll` + `.amr` Bank)
+* **Secondary Ignition:**
+  - Algorithm: `AMCalSecondaryIgnitionPlugLead` in `MeasDll.dll:0x10001D00`.
+  - Extracted parameters:
+    - **Fire Peak kV:**peak voltage for spark ionization in the sail.
+    - **Burn Voltage (Burn Voltage):** Average tension during the burning of the electric arc.
+    - **Burn Time:** Duration of the electric arc in the combustion chamber in milliseconds.
+    - **Dwell Time:** Coil load time.
+* **87 Library Reference Wave Formats (`Hantek1008C/Auto/wfm/`):**
+  - Ignition: Primary and Secondary (conventional, DIS, individual coil COP).
+  - Injection: Multipoint injectors, direct injection Common Rail (CRD).
+  - Sensors: Inductive CKP and Hall, Phase Sensor (CMP), Air Flow (MAF), Collector Pressure (MAP), Lambda Probe (O2 Zirconia and Titanium), Butterfly Sensor (TPS), Detonation Sensor (KS), Temperature Sensor (ECT).
+  - Actuators: Slow-motion control valve (IAC), canister solenoid, electronic accelerator.
+  - Veicular Communication Networks: CAN-Bus Dam (CAN-High, CAN-Low differential), LIN-Bus.
+  - Cargo and Departure System: Start voltage drop, alternator ripple with open diodes.
 
-### 2.4. Análise Espectral FFT (`HTFFTDll.dll`)
-* Algoritmo: Transformada Rápida de Fourier Radix-2 Cooley-Tukey ($N = 1024, 2048, 4096$).
-* Janelas de Ponderação:
+### 2.4. Spectral Analysis FFT (`HTFFTDll.dll`)
+* Algorithm: Fourier Radix-2 Quick Transform Cooley-Tukey ($N = 1024, 2048, 4096$).
+* Weighting Windows:
   1. Retangular
   2. Hanning
   3. Hamming
   4. Blackman
   5. Bartlett (Triangular)
   6. Flattop
-* Escalas: Linear (Vrms) ou Logarítmica ($20 \log_{10}(V)$ em dBV).
+* Scales: Linear (Vrms) or Logarithmic ($20 \log_{10}(V)$ in dBV).
 
-### 2.5. Gerador de Sinais e DDS (`HTNTLVDll.dll`)
-* 8 saídas lógicas TTL/CMOS configuráveis para simulação de sensores de virabrequim, eixo de comando, pulsos de injeção e gerador de onda quadrada/PWM programável.
-* Opcodes: `0xA1` (upload de tabela DDS), `0xB7`/`0xBB` (saídas), `0xB9` (temporização em microssegundos).
+### 2.5. Signal Generator and DDS (`HTNTLVDll.dll`)
+* 8 logical outputs TTL/CMOS configurable for simulation of crankshaft sensors, control axis, injection pulses and programmable quadrada/PWM wave generator.
+* Options: `0xA1` (upload table DDS), `0xB7`/`0xBB` (outputs), `0xB9` (time in microseconds).
 
 ---
 
-## 3. Matriz de Rastreabilidade e Estado da Reconstrução C++23
+## 3. Traceability Matrix and State of Reconstruction C++23
 
-| Recurso Original | Binário Original | Implementação C++23 | Status | Cobertura de Testes |
+| Recurso Original | Original Binary | Implementation C++23 | Status | Test Coverage |
 | :--- | :--- | :--- | :--- | :--- |
-| Leitura de Arquivo AMR | `Scope.exe` | `hantek::core::AmrParser` | **Completo (100%)** | 12 testes unitários (`test_amr_parser.cpp`) |
-| Escrita de Arquivo AMR | `Scope.exe` | `hantek::core::AmrWriter` | **Completo (100%)** | Teste de round-trip bit a bit |
-| Hardware Abstraction | `HTNTLVDll.dll` | `hantek::core::IDevice` | **Completo (100%)** | Mocks e backends polimórficos |
-| Backend Simulado | Interno | `hantek::backends::SimulatedDevice` | **Completo (100%)** | 4 testes unitários (`test_simulated_device.cpp`) |
-| Backend USB | `HTNTLVDll.dll` | `hantek::backends::UsbDevice` | **Completo (100%)** | Teste de lifecycle e handshake |
-| Protocolo e Desentrelaçamento | `HTNTLVDll.dll` | `hantek::protocol::PacketBuilder` | **Completo (100%)** | 9 testes unitários (`test_protocol.cpp`) |
-| Medições Básicas (Vpp, Vrms, Duty) | `MeasDll.dll` | `hantek::dsp::SignalProcessor` | **Completo (100%)** | 4 testes unitários (`test_dsp.cpp`) |
-| Algoritmo Ignição Secundária | `MeasDll.dll` | `hantek::automotive::IgnitionAnalyzer` | **Implementado** | Suíte de testes automotivos |
-| Processador FFT e Janelas | `HTFFTDll.dll` | `hantek::dsp::FftProcessor` | **Implementado** | Suíte de testes de DSP |
-| Catálogo Presets Automotivos | `Scope.exe` | `hantek::automotive::PresetDatabase`| **Completo (100%)** | 3 testes unitários (`test_automotive_presets.cpp`) |
-| CLI de Diagnóstico e Replay | Não existia | `tools/hantek_cli.cpp` | **Completo (100%)** | Verificado em 3 modos operacionais |
-| Interface Gráfica Qt 6 | `Scope.exe` | `ui/MainWindow` e `ui/WaveformView` | **Em Construção** | Smoke tests visuais automatizados |
+| AMR File Reading | `Scope.exe` | `hantek::core::AmrParser` | **Completo (100%)** | 12 unit tests (`test_amr_parser.cpp`) |
+| AMR File Writing | `Scope.exe` | `hantek::core::AmrWriter` | **Completo (100%)** | Bit round-trip test |
+| Hardware Abstraction | `HTNTLVDll.dll` | `hantek::core::IDevice` | **Completo (100%)** | Polymorphic Mocks and Backends |
+| Backend Simulado | Interno | `hantek::backends::SimulatedDevice` | **Completo (100%)** | 4 unit tests (`test_simulated_device.cpp`) |
+| Backend USB | `HTNTLVDll.dll` | `hantek::backends::UsbDevice` | **Completo (100%)** | Lifecycle and handshake test |
+| Protocol and Deinterlacing | `HTNTLVDll.dll` | `hantek::protocol::PacketBuilder` | **Completo (100%)** | 9 unit tests (`test_protocol.cpp`) |
+| Basic Measurements (Vpp, Vrms, Duty) | `MeasDll.dll` | `hantek::dsp::SignalProcessor` | **Completo (100%)** | 4 unit tests (`test_dsp.cpp`) |
+| Secondary Ignition Algorithm | `MeasDll.dll` | `hantek::automotive::IgnitionAnalyzer` | **Implemented** | Automotive test suite |
+| FFT Processor and Windows | `HTFFTDll.dll` | `hantek::dsp::FftProcessor` | **Implemented** | DSP Test Suite |
+| Catalogue Automotive Presets | `Scope.exe` | `hantek::automotive::PresetDatabase`| **Completo (100%)** | 3 unit tests (`test_automotive_presets.cpp`) |
+| CLI Diagnosis and Replay | It didn't exist | `tools/hantek_cli.cpp` | **Completo (100%)** | Verified in 3 operating modes |
+| Qt 6 Graphic Interface | `Scope.exe` | `ui/MainWindow` e `ui/WaveformView` | **In Construction** | Smoke automated visual tests |

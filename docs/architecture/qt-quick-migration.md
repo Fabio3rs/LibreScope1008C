@@ -1,22 +1,22 @@
-# Migração para Qt Quick / QML e Scene Graph Acelerado por GPU
+# Migration to Qt Quick, QML, and the GPU-Accelerated Scene Graph
 
-Este documento descreve a arquitetura, as decisões técnicas e as diretrizes de implantação da migração do **Hantek 1008C Native** da interface legada baseada em Qt Widgets para **Qt Quick / QML** com renderização direta no **Qt Quick Scene Graph**.
-
----
-
-## 1. Visão Geral e Objetivos Arquiteturais
-
-O objetivo central desta migração é proporcionar uma interface gráfica moderna, fluida e responsiva, com renderização acelerada por GPU adequada para ambientes desktop e embarcados (notadamente **Raspberry Pi 3B+, 4 e 5**), mantendo a estrita separação entre a lógica de instrumentação em C++23 e a camada declarativa de apresentação.
-
-### Princípios Norteadores:
-1. **Lógica e DSP estritamente em C++23:** Aquisição USB, decodificação de pacotes, calibração ADC, decimação para tela, FFT radix-2, janelamentos e diagnósticos automotivos operam em C++ nativo compilado sem sobrecarga de interpretadores.
-2. **Interface Declarativa em QML:** Layouts fluidos, botões, barras de ferramentas, seletores de funções, diálogos e gerenciamento de estados visuais implementados em QML / Qt Quick Controls 2 com tema automotivo escuro de alta legibilidade.
-3. **Zero QPainter / Zero Raster Intermediário:** O componente de forma de onda (`WaveformSceneGraphItem`) e o gerador digital (`GeneratorSceneGraphItem`) herdam diretamente de `QQuickItem` e implementam `updatePaintNode()`, gerando primitivas `QSGGeometry` (`DrawLines`, `DrawLineStrip`) consumidas pela GPU via **Qt Rendering Hardware Interface (RHI)**.
-4. **Coexistência e Estabilidade:** A interface Qt Widgets legada (`hantek_gui`) é preservada intacta, permitindo validação cruzada contínua, enquanto a nova interface (`hantek_quick`) opera de forma autônoma.
+This document describes the architecture, technical decisions and guidelines for deployment of migration of **Hantek 1008C Native** from the legacy Qt Widget-based interface to **Qt Quick / QML** with direct rendering in **Qt Quick Scene Graph**.
 
 ---
 
-## 2. Diagrama Arquitetural de Camadas
+## 1. Overview and Architecture Goals
+
+The central objective of this migration is to provide a modern, fluid and responsive graphical interface, with accelerated rendering by GPU suitable for desktop environments and embedded (notably **Raspberry Pi 3B+, 4 and 5**), maintaining the strict separation between the instrumentation logic in C++23 and the declarative presentation layer.
+
+### Northerly Principles:
+1. **Logic and DSP strictly in C++23:** Acquisition USB, package decoding, ADC calibration, screen decimation, FFT radix-2, auto-mutilative windowing and diagnostics operate in C++ native compiled without overlay of interpreters.
+2. **Interface Declarativa em QML:** Fluid layouts, buttons, toolbars, function selectors, dialogues and management of visual states implemented in QML / Qt Quick Controls 2 with dark automotive theme of high readability.
+3. **Zero QPainter / Zero Raster Intermediate:**The waveform component (`WaveformSceneGraphItem`) and the digital generator (`GeneratorSceneGraphItem`) inherit directly from `QQuickItem` and implement `updatePaintNode()`, generating primitive `QSGGeometry` (`DrawLines`, `DrawLineStrip`) consumed by GPU via **Qt Rendering Hardware Interface (RHI)**.
+4. **Coexistence and Stability:** The legacy Qt Widgets interface (`hantek_gui`) is preserved intact, allowing continuous cross validation, while the new interface (`hantek_quick`) operates autonomously.
+
+---
+
+## 2. Architectural Layer Diagram
 
 ```
 +-----------------------------------------------------------------------------------+
@@ -59,43 +59,43 @@ O objetivo central desta migração é proporcionar uma interface gráfica moder
 
 ---
 
-## 3. Implementação do Qt Quick Scene Graph
+## 3. Qt Quick Scene Graph Implementation
 
-A classe `hantek::qml::WaveformSceneGraphItem` é derivada de `QQuickItem` com a flag `ItemHasContents` ativada:
+The `hantek::qml::WaveformSceneGraphItem` class is derived from `QQuickItem` with the `ItemHasContents` flag activated:
 
 ```cpp
 setFlag(ItemHasContents, true);
 ```
 
-### Estrutura da Árvore de Nós (`QSGNode`):
-O método `updatePaintNode()` constrói e sincroniza uma subárvore hierárquica na GPU:
-- **Nó 0 (Grid):** `QSGGeometryNode` com topologia `QSGGeometry::DrawLines`, desenhando a retícula 10x8 com divisões calibradas.
-- **Nó 1 (Linha de Trigger):** `QSGGeometryNode` com topologia `QSGGeometry::DrawLines`, renderizando a linha tracejada de nível de trigger ajustável.
-- **Nó 2 (Marcadores de Terra):** `QSGGeometryNode` posicionando os indicadores de nível zero de cada canal ativo na borda lateral.
-- **Nós 3 a 10 (Canais CH1 a CH8):** Cada canal possui seu próprio `QSGGeometryNode` e `QSGFlatColorMaterial` com a paleta oficial do osciloscópio (Amarelo, Ciano, Magenta, Verde, Laranja, Azul Elétrico, Violeta, Prata).
+### Node Tree Structure (`QSGNode`):
+The `updatePaintNode()` method builds and synchronizes a hierarchical subtree in the GPU:
+- **0 (Grid):** `QSGGeometryNode` with `QSGGeometry::DrawLines` topology, drawing the 10x8 reticle with calibrated divisions.
+- **1 (Trigger Line):**`QSGGeometryNode` with `QSGGeometry::DrawLines` topology, rendering the dashed line of adjustable trigger level.
+- **2 (Earth Markers):**`QSGGeometryNode` positioning the zero level indicators of each active channel on the side edge.
+- **We 3 to 10 (CH1 to CH8 channels):** Each channel has its own `QSGGeometryNode` and `QSGFlatColorMaterial` with the official oscilloscope palette (Amarelo, Ciano, Magenta, Green, Orange, Electric Blue, Violet, Silver).
 
-### Decimação Min/Max de Alta Performance (Peak-Detect):
-Para evitar gargalos de transferência e desenho de centenas de milhares de pontos na GPU, o algoritmo de visualização aplica decimação Min/Max vinculada à largura física da viewport em pixels:
-- Para $N$ amostras no buffer e $W$ pixels de largura horizontal, cada coluna de pixels calcula:
+### High Performance Min/Max (Peak-Detect):
+To avoid transfer and drawing bottlenecks of hundreds of thousands of points in GPU, the viewing algorithm applies Min/Max decimation linked to the physical width of the viewport in pixels:
+- For $N$ amostras no buffer e $W$ pixels of horizontal width, each column of pixels calculates:
   $$\text{pixel\_min} = \min_{i \in [\text{start}, \text{end}]} s[i], \quad \text{pixel\_max} = \max_{i \in [\text{start}, \text{end}]} s[i]$$
-- Esse envelope gera exatamente $2 \times W$ vértices por canal. Em resolução Full HD (1920x1080), um canal ativo gera no máximo 3.840 vértices, e todos os 8 canais somam no máximo 30.720 vértices.
-- **Benefício Automotivo Fundamental:** Picos estreitos de queima de vela (com duração de sub-microsegundos, como os transitórios de 15 kV a 30 kV) **nunca são perdidos por subamostragem**, preservando integralmente o diagnóstico visual do motor.
+- This envelope generates exactly $2 \times W$ vertices per channel. In Full HD resolution (1920x1080), an active channel generates maximum 3.840 vertices, and all 8 channels add maximum 30.720 vertices.
+- **Basic Automotive Goods:**Short sail burning peaks (during sub-microseconds, such as the transients from 15 kV to 30 kV) **never lost by sub-sample**, fully preserving the visual diagnosis of the engine.
 
 ---
 
-## 4. Estratégia de Implantação no Raspberry Pi
+## 4. Implantation Strategy in Raspberry Pi
 
-O Raspberry Pi 3B+ e o Pi 4 são os alvos prioritários do projeto. A tabela indica os backends do Qt RHI previstos para cada GPU; nenhum foi executado em um Pi:
+The Raspberry Pi 3B+ and the Pi 4 are the priority targets of the project. The table indicates the Qt RHI backends predicted for each GPU; none was executed in a Pi:
 
-| Plataforma | GPU / SoC | API Gráfica Recomendada | Driver Linux / Mesa |
+| Platform | GPU / SoC | API Recommended Graphics | Driver Linux / Mesa |
 |---|---|---|---|
-| **Raspberry Pi 3B+** | Broadcom VideoCore IV (BCM2837) | **OpenGL ES 2.0** (`QSG_RHI_BACKEND=opengl`) | Mesa `vc4` (DRM/KMS com `eglfs`) |
+| **Raspberry Pi 3B+** | Broadcom VideoCore IV (BCM2837) | **OpenGL ES 2.0** (`QSG_RHI_BACKEND=opengl`) | `vc4` table (DRM/KMS with `eglfs`) |
 | **Raspberry Pi 4B** | Broadcom VideoCore VI (BCM2711) | **Vulkan** ou **OpenGL ES 3.1** | Mesa `v3dv` ou `v3d` (`eglfs` / Wayland) |
-| **Raspberry Pi 5** | Broadcom VideoCore VII (BCM2712)| **Vulkan 1.3** (`QSG_RHI_BACKEND=vulkan`) | Mesa `v3dv` nativo com suporte a Wayland |
+| **Raspberry Pi 5** | Broadcom VideoCore VII (BCM2712)| **Vulkan 1.3** (`QSG_RHI_BACKEND=vulkan`) | `v3dv` native table with Wayland support |
 
-### Execução Standalone Kiosk com `eglfs`:
-Em ambientes industriais ou automotivos sem servidor de janelas X11/Wayland pesado, a aplicação pode ser iniciada diretamente sobre o buffer DRM/KMS:
+### Running Standalone Kiosk with `eglfs`:
+In industrial or automotive environments without heavy X11/Wayland window server, the application can be started directly on the DRM/KMS buffer:
 ```bash
 ./hantek_quick -platform eglfs
 ```
-A tabela acima registra o planejamento da migração. Consumo de memória e taxa de quadros não foram medidos em Raspberry Pi; a versão anterior deste parágrafo afirmava menos de 45 MB e 60 FPS sem medição correspondente. Estado atual em [`raspberry-pi-compatibility.md`](raspberry-pi-compatibility.md).
+The table above records migration planning. Memory consumption and frame rate were not measured in Raspberry Pi; the previous version of this paragraph claimed less than 45 MB and 60 FPS without corresponding measurement. Current state in [`raspberry-pi-compatibility.md`](raspberry-pi-compatibility.md).

@@ -1,41 +1,41 @@
-# Arquitetura e Consolidação da Interface de Instrumento (G34)
+# Instrument Interface Architecture and Consolidation (G34)
 
-## 1. Visão Geral e Objetivos de Paridade
+## 1. Overview and Parity Goals
 
-A interface gráfica do **LibreScope 1008C** foi consolidada em C++23 e Qt Quick Scene Graph para unificar todos os fluxos operacionais de bancada do osciloscópio automotivo Hantek 1008C, superando as limitações de usabilidade do aplicativo original Windows (`Scope.exe` v1.0.14) e viabilizando operação contínua tanto em ambientes desktop convencionais quanto em telas sensíveis ao toque em oficina mecânica (especialmente painéis compactos de 7" e 10" em Raspberry Pi e tablets industriais).
+The graphical interface of **LibreScope 1008C** has been consolidated into C++23 and Qt Quick Scene Graph to unify all the operating bench flows of the Handek 1008C automotive oscilloscope, overcoming the usability limitations of the original Windows application (`Scope.exe` v1.0.14) and enabling continuous operation in both conventional desktop environments and touch screens in mechanical workshop (especially compact 7" and 10" panels in Raspberry Pi and industrial tablets).
 
-O design prioriza a área útil do traço analógico, a legibilidade imediata das escalas físicas e o acesso sem atrito aos seguintes fluxos integrados:
-1. **Aquisição e Visualização**: Formas de onda no tempo, escalas por divisão (V/div), offset vertical com marcadores de terra dinâmicos, linha de nível de trigger, modo Single, Roll e Scan.
-2. **Ferramentas de Análise**: Espectro FFT com janelamento, canal matemático ($A+B, A-B, A\times B, A/B$), modo X-Y paramétrico (Lissajous com cálculo de fase $\Delta \phi$) e curvas de referência estáticas (REF).
-3. **Cursores de Precisão**: Cursores manuais de tempo ($T_1, T_2, \Delta t, 1/\Delta t$) e tensão ($V_1, V_2, \Delta V$) com rastreamento tátil e ancoragem durante zoom e pan.
-4. **Diagnóstico Automotivo**: Catálogo estruturado com mais de 80 procedimentos guiados (ignição primária e secundária, CKP/CMP, atuadores, sensores e barramentos automotivos).
-5. **Gerador Digital Virtual e Físico**: 8 trilhas lógicas (D0..D7), rotação RPM (0° a 720°), arquivos `.squ` e integração com o daemon de hardware.
-6. **Persistência de Sessão**: Salvamento e restauração atômica de configurações e preferências em formato JSON versionado (`.json`).
-7. **Exportação Técnica e Laudos**: Geração de relatórios PDF A4 de 300 DPI, relatórios web HTML5 autocontidos, imagens PNG/JPG para impressão e exportação tabular de dados (CSV científico e formato legado `.txt` do `Scope.exe`).
+The design prioritizes the useful area of the analog trait, the immediate readability of the physical scales, and the friction-free access to the following integrated flows:
+1. **Acquisition and Visualization**: Waveforms in time, split scales (V/div), vertical offset with dynamic earth markers, trigger level line, Single mode, Roll and Scan.
+2. **Analysis Tools**: Spectrum FFT with windowing, mathematical channel ($A+B, A-B, A\times B, A/B$), modo X-Y paramétrico (Lissajous com cálculo de fase $\Delta \phi$) and static reference curves (REF).
+3. **Precision Cursors**: Manual time cursors ($T_1, T_2, \Delta t, 1/\Delta t$) and voltage ($V_1, V_2, \Delta V$) with tactile tracking and anchoring during zoom and pan.
+4. **Automotive Diagnosis**: Structured catalogue with more than 80 guided procedures (primary and secondary ignition, CKP/CMP, actuators, sensors and automotive buses).
+5. **Virtual and Physical Digital Generator**: 8 logical trails (D0..D7), RPM rotation (0° to 720°), `.squ` files, and hardware daemon integration.
+6. **Session Persistence**: Atomic saving and restoration of JSON format settings and preferences (`.json`).
+7. **Technical Export and Laudos**:Generation of PDF A4 300 DPI reports, self-contained HTML5 web reports, PNG/JPG images for printing and exporting data tabular (CSV scientific and legacy `.txt` format `Scope.exe`).
 
 ---
 
-## 2. Responsividade Multi-Resolução
+## 2. Multi-Resolution Responsivity
 
-A interface foi projetada para se adaptar fluidamente a três categorias principais de resolução de tela:
+The interface is designed to adapt smoothly to three main screen resolution categories:
 
-| Form Factor | Resolução Típica | Comportamento do Layout |
+| Form Factor | Typical Resolution | Layout Behavior |
 | :--- | :--- | :--- |
-| **Compact Touch** | 800 × 480 (7" Raspberry Pi) | Painel lateral de canais com rolagem tátil suave (`Flickable`); tabela de medidas inferior recolhível (32 px); botões de zoom in/out táteis flutuantes no canto inferior direito; menu de funções global (`☰ Funções`) com cartões de toque de 130 × 120 px. |
-| **Workshop Tablet** | 1024 × 600 (10" Tablet) | Painel lateral de canais com botão de recolhimento (`TouchDrawer` / colapso lateral para 42 px); exibição de botões rápidos de cursores e diagnóstico; barra de status com taxa de amostragem agregada e por canal. |
-| **Desktop / Full HD** | 1280 × 720 / 1920 × 1080 / Kiosk | Barra de ferramentas superior completa com acesso direto a Análise, Diagnóstico, Gerador, Sessões, Relatórios e Kiosk; atalhos de teclado globais; grade dividida 10 × 8 divisões com renderização direta via Direct3D 11 / OpenGL / Vulkan / Software. |
+| **Compact Touch** | 800 × 480 (7" Raspberry Pi) | Side panel of channels with smooth touch scrolling (`Flickable`); bottom table of measurements collectible (32 px); in/out tactile zoom buttons floating in the bottom right corner; global function menu (`☰ Funções`) with 130 × 120 px touch cards. |
+| **Workshop Tablet** | 1024 × 600 (10" Tablet) | Side panel of channels with pickup button (`TouchDrawer` / side collapse for 42 px); display of fast buttons of cursors and diagnostics; status bar with aggregate sampling rate and per channel. |
+| **Desktop / Full HD** | 1280 × 720 / 1920 × 1080 / Kiosk | Top full toolbar with direct access to Analysis, Diagnosis, Generator, Sessions, Reports and Kiosk; global keyboard shortcuts; divided grid 10 × 8 divisions with direct rendering via Direct3D 11 / OpenGL / Vulkan / Software. |
 
-### Ergonomia Tátil (Touch-First Guidelines)
-- **Dimensões Mínimas de Toque**: Todos os controles interativos (`TouchButton`, `TouchIconButton`, `TouchComboBox`, `TouchSpinBox`, `CheckBox`) possuem altura mínima garantida de **44 px** a **48 px**, prevenindo toques acidentais com luvas ou dedos em bancada.
+### Touch-First Guidelines
+- **Minimum Touch Dimensions**: All interactive controls (`TouchButton`, `TouchIconButton`, `TouchComboBox`, `TouchSpinBox`, `CheckBox`) have minimum guaranteed height of **44 px** to **48 px**, preventing accidental touches with gloves or fingers in a countertop.
 - **Gestos Naturais**:
-  - *Pinch-to-Zoom*: Dois dedos para zoom temporal centrado no ponto médio do gesto.
-  - *Drag-to-Pan*: Arrastar para navegar horizontalmente pelo buffer de aquisição.
-  - *Double-Tap*: Reset instantâneo de zoom e pan para 1.0× e 0.0 s.
-  - *Anchored Zoom*: Zoom através dos botões ou roda do mouse preserva o instante temporal sob o cursor/ponto de toque.
+  - *Pinch-to-Zoom*: Two fingers for time zoom centered on the midpoint of the gesture.
+  - *Drag-to-Pan*: Drag to navigate horizontally through the acquisition buffer.
+  - *Double-Tap*: Instant zoom reset and pan reset for 1.0× and 0.0 s.
+  - *Anchored Zoom*: Zoom through the buttons or mouse wheel preserves the time frame under the cursor/ponto touch.
 
 ---
 
-## 3. Arquitetura dos Módulos da Interface
+## 3. Interface Module Architecture
 
 ```
 +----------------------------------------------------------------------------------------------------+
@@ -61,54 +61,54 @@ A interface foi projetada para se adaptar fluidamente a três categorias princip
 +----------------------------------------------------------------------------------------------------+
 ```
 
-### Diálogos Modais Integrados:
-1. **`FunctionSelectorDialog.qml`**: Hub visual com 10 cartões táteis coloridos cobrindo todas as áreas funcionais do instrumento.
-2. **`AnalysisToolsDialog.qml`**: Painel modular com 4 abas para FFT (janelamento, escala e métricas de pico), Canal Matemático ($A\pm B, A\times B, A/B$, constantes escalares), Modo X-Y (Lissajous e deskew de fase) e Curva de Referência (captura, salvar/carregar `.rfc`).
-3. **`VehicleDiagnosisDialog.qml`**: Catálogo de mais de 80 testes automotivos organizados por sistemas (Ignição, Injeção, Sensores, Redes CAN/LIN).
-4. **`GeneratorDialog.qml`**: Editor e visualizador gráfico das 8 trilhas digitais D0..D7 com medição em graus ($0^\circ - 720^\circ$) e RPM.
-5. **`SessionDialog.qml`**: Gerenciamento de arquivos `.json` de sessão, restauração, redefinição para padrões de fábrica e avisos de migração.
-6. **`ReportExportDialog.qml`**: Configuração e geração de relatórios técnicos PDF/HTML5 e imagens com modo amigável para impressão.
-7. **`serviceConfig`**: Configuração de hardware USB, taxa de amostragem agregada/canal, modo de aquisição (Triggered/Roll/Scan), pré-trigger e faixa de entrada analógica.
+### Integrated Modal Dialogues:
+1. **`FunctionSelectorDialog.qml`**: Visual hub with 10 colored tactile cards covering all functional areas of the instrument.
+2. **`AnalysisToolsDialog.qml`**: Modular panel with 4 tabs for FFT (dialing, scale and peak metrics), Mathematical channel ($A\pm B, A\times B, A/B$, scalar constants), X-Y mode (Lissajous and phase sketch) and Reference Curve (capture, salvar/carregar `.rfc`).
+3. **`VehicleDiagnosisDialog.qml`**: Catalogue of more than 80 automotive tests organized by systems (Ignition, Injection, Sensors, Networks CAN/LIN).
+4. **`GeneratorDialog.qml`**: Editor and graphical viewer of 8 digital tracks D0..D7 with measurement in degrees ($0^\circ - 720^\circ$) and RPM.
+5. **`SessionDialog.qml`**: `.json` file management, restore, reset to factory standards and migration warnings.
+6. **`ReportExportDialog.qml`**: Configuration and generation of technical reports PDF/HTML5 and images with user-friendly mode for printing.
+7. **`serviceConfig`**: Hardware Configuration USB, sampling rate agregada/canal, acquisition mode (Triggered/Roll/Scan), pre-trigger and analogue input range.
 
 ---
 
-## 4. Atalhos de Teclado Globais
+## 4. Global Keyboard Shortcut
 
-Para operadores em bancada que utilizam teclado físico ou mini-teclados industriais, os seguintes atalhos operam globalmente:
+For bench operators using physical keyboards or industrial mini-keyboards, the following shortcuts operate globally:
 
-| Tecla / Combinação | Função Associada |
+| Key / Combination | Associated Function |
 | :--- | :--- |
-| `Space` | Iniciar / Pausar aquisição (Run / Stop) |
-| `S` | Disparo único (Single acquisition) |
-| `C` | Exibir / Ocultar cursores de medição ($T_1/T_2$ e $V_1/V_2$) |
-| `R` | Redefinir zoom temporal para 1.0× e pan para 0.0 s |
-| `F11` | Alternar modo Kiosk (tela cheia sem moldura de janela) |
-| `Esc` | Sair do modo Kiosk |
-| `Ctrl + S` | Abrir diálogo de gerenciamento de sessão |
-| `Ctrl + O` | Abrir diálogo de seleção de arquivo de captura (`.amr` / `.lsrec`) |
-| `Ctrl + P` | Abrir diálogo de exportação de relatório técnico e impressão |
-| `Ctrl + M` | Abrir diálogo de ferramentas de análise (FFT, Matemática, X-Y, REF) |
-| `Ctrl + D` | Abrir diálogo de diagnóstico automotivo |
-| `Ctrl + G` | Abrir gerador de sinais digitais de 8 trilhas |
-| `Ctrl + F` | Abrir menu de funções do instrumento |
+| `Space` | Start / Pause acquisition (Run / Stop) |
+| `S` | Single acquisition (single acquisition) |
+| `C` | Show / Hide measurement cursors ($T_1/T_2$ e $V_1/V_2$) |
+| `R` | Reset time zoom to 1.0× and pan to 0.0 s |
+| `F11` | Toggle Kiosk mode (full screen without window frame) |
+| `Esc` | Quit Kiosk mode |
+| `Ctrl + S` | Open session management dialog |
+| `Ctrl + O` | Open capture file selection dialog (`.amr` / `.lsrec`) |
+| `Ctrl + P` | Open technical report export dialogue and print |
+| `Ctrl + M` | Open analysis tool dialogue (FFT, Math, X-Y, REF) |
+| `Ctrl + D` | Open automotive diagnostic dialogue |
+| `Ctrl + G` | Open 8 digital signal generator tracks |
+| `Ctrl + F` | Open instrument function menu |
 
 ---
 
-## 5. Evidências Visuais e Cobertura de Testes
+## 5. Visual Evidence and Test Coverage
 
-A integridade da interface e a aderência aos padrões de layout e renderização do Scene Graph foram verificadas de ponta a ponta pelo executável `test_quick_smoke.exe`, gerando evidências visuais completas salvas em `docs/screenshots/`:
+The integrity of the interface and the adherence to the layout and rendering patterns of Scene Graph were verified from end to end by the `test_quick_smoke.exe` executable, generating complete visual evidence saved in `docs/screenshots/`:
 
-- `QtQuick-MainWindow-Latest.png`: Interface completa em resolução desktop (1240 × 780).
-- `QtQuick-EightChannels-Latest.png`: Exibição simultânea dos 8 canais analógicos escalonados.
-- `QtQuick-800x480.png`: Layout compacto para Raspberry Pi 7" com alvos táteis $\ge 44\,\text{px}$.
-- `QtQuick-1024x600.png`: Layout tablet de oficina mecânica.
-- `QtQuick-1024x600-Collapsed.png`: Painel lateral recolhido para maximizar área de análise de sinal.
-- `QtQuick-Cursors.png`: Cursores de tempo e tensão sobrepostos com leitura de $\Delta t, 1/\Delta t, \Delta V$.
-- `QtQuick-FunctionSelector-Latest.png`: Menu de funções com 10 cartões táteis.
-- `QtQuick-AnalysisTools-Latest.png`: Diálogo de ferramentas de análise (FFT, Matemática, X-Y, REF).
-- `QtQuick-Math-Ref-Traces.png`: Renderização concorrente das curvas MATH e REF sobre o grid.
-- `QtQuick-Lissajous-Latest.png`: Curva paramétrica de Lissajous no Modo X-Y.
-- `QtQuick-Session-Latest.png`: Diálogo de gerenciamento de sessão e persistência.
-- `QtQuick-ReportExport-Latest.png`: Diálogo de exportação técnica e laudos.
-- `QtQuick-VehicleDiagnosis-Latest.png`: Diálogo de diagnóstico automotivo.
-- `QtQuick-Generator-Latest.png`: Gerador de sinais digitais de 8 trilhas.
+- `QtQuick-MainWindow-Latest.png`: Full desktop resolution interface (1240 × 780).
+- `QtQuick-EightChannels-Latest.png`: Simultaneous display of 8 scaled analog channels.
+- `QtQuick-800x480.png`: Compact layout for Raspberry Pi 7" with tactile targets $\ge 44\,\text{px}$.
+- `QtQuick-1024x600.png`: Mechanical workshop tablet layout.
+- `QtQuick-1024x600-Collapsed.png`: Side panel collected to maximize signal analysis area.
+- `QtQuick-Cursors.png`: Overlayed time and voltage cursors with $\Delta t, 1/\Delta t, \Delta V$ reading.
+- `QtQuick-FunctionSelector-Latest.png`: Function menu with 10 tactile cards.
+- `QtQuick-AnalysisTools-Latest.png`: Analysis Tool Dialog (FFT, Mathematics, X-Y, REF).
+- `QtQuick-Math-Ref-Traces.png`: Competitive rendering of MATH and REF curves on grid.
+- `QtQuick-Lissajous-Latest.png`: Lyssajous parametric curve in X-Y mode.
+- `QtQuick-Session-Latest.png`: Session and persistence management dialogue.
+- `QtQuick-ReportExport-Latest.png`: Technical export dialogue and reports.
+- `QtQuick-VehicleDiagnosis-Latest.png`: Automotive Diagnostic Dialogue.
+- `QtQuick-Generator-Latest.png`: 8 digital signal generator tracks.

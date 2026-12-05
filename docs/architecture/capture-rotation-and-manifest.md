@@ -1,20 +1,20 @@
-# Rotação de Captura, Manifesto de Sessão e Orçamento de Disco (G16)
+# Capture Rotation, Session Manifest, and Disk Budget (G16)
 
-## 1. Visão Geral
+## 1. Overview
 
-Gravações contínuas de longa duração (sessões de monitoramento de bancada ou diagnóstico automotivo em pista de 8h+) geram fluxos contínuos de dados binários que podem atingir dezenas de gigabytes. Manter toda a gravação em um único arquivo de tamanho arbitrário apresenta riscos operacionais graves:
-- Dificuldade de transferência, visualização e arquivamento de arquivos de 20+ GB.
-- Limitações de sistemas de arquivos legados (ex.: FAT32 em pendrives automotivos com teto de 4 GB por arquivo).
-- Risco de perda total em caso de corrupção ou interrupção de escrita no sistema operacional.
-- Esgotamento repentino de espaço em disco sem encerramento formal seguro.
+Long-term continuous recordings (bank monitoring sessions or automotive diagnostics on 8h+ track) generate continuous flows of binary data that can reach dozens of gigabytes. Maintaining all recording in a single arbitrary size file presents serious operational risks:
+- Difficulty transferring, viewing and archiving 20+ GB files.
+- Limitations of legacy file systems (e.g. FAT32 on 4 ceiling automotive pendrives GB per file).
+- Risk of total loss in case of corruption or write interruption on the operating system.
+- Sudden exhaustion of disk space without safe formal closure.
 
-A tarefa **G16** implementa o `RotatingCaptureWriter`: um particionador seguro e append-only de sessões multi-segmento com rotação automática, monitoramento ativo de espaço livre em disco e geração de manifesto de sessão (`captura.lsrec.manifest.json`).
+The task **G16** implements `RotatingCaptureWriter`: a secure and append-only multi-segment session partitioner with automatic rotation, active disk space monitoring and session manifest generation (`captura.lsrec.manifest.json`).
 
 ---
 
-## 2. Nomenclatura Sequencial Determinística
+## 2. Sequential Deterministic Nomenclature
 
-Para uma sessão com caminho base `captures/ensaio_ignicao.lsrec`, os segmentos gerados seguem a convenção determinística:
+For a session based on `captures/ensaio_ignicao.lsrec`, the segments generated follow the deterministic convention:
 
 ```
 captures/
@@ -24,12 +24,12 @@ captures/
   └── captura.lsrec.manifest.json
 ```
 
-- Cada segmento é um arquivo `.lsrec` autônomo, completo e válido: possui seu próprio cabeçalho `CaptureFileHeader` (64 bytes), fluxo de blocos sincronizados por `0xAA55BEEF` (36 bytes cada) e registro final de conclusão `CaptureCompletionTrailer` (64 bytes, `LSEND01\0`).
-- Caso a rotação não esteja configurada (`max_segment_bytes == nullopt` e `max_segment_duration == nullopt`), a escrita é direcionada diretamente para o arquivo base sem particionamento.
+- Each segment is an autonomous, complete and valid `.lsrec` file: it has its own `CaptureFileHeader` header (64 bytes), flow of `0xAA55BEEF` synchronized blocks (36 bytes each) and final completion record `CaptureCompletionTrailer` (64 bytes, `LSEND01\0`).
+- If the rotation is not configured (`max_segment_bytes == nullopt` and `max_segment_duration == nullopt`), the writing is directed directly to the base file without partitioning.
 
 ---
 
-## 3. Políticas de Rotação (`RotationPolicy`)
+## 3. Rotation Policies (`RotationPolicy`)
 
 ```cpp
 struct RotationPolicy {
@@ -40,39 +40,39 @@ struct RotationPolicy {
 };
 ```
 
-1. **Rotação por Tamanho (`max_segment_bytes`):** Avalia os bytes efetivamente escritos pelo `CaptureWriter::telemetry().total_bytes()`. Ao atingir ou exceder o teto, fecha o segmento atual e abre o próximo com a sequência exata do lote subsequente.
-2. **Rotação por Tempo (`max_segment_duration`):** Monitora a duração decorrida desde a abertura do segmento atual via `std::chrono::steady_clock`. Ao cruzar o tempo configurado, a virada de arquivo é executada imediatamente antes do próximo lote.
+1. **Size rotation (`max_segment_bytes`):**Evaluates the bytes actually written by the `CaptureWriter::telemetry().total_bytes()`. When reaching or exceeding the ceiling, closes the current segment and opens the next with the exact sequence of the subsequent batch.
+2. **Time Rotation (`max_segment_duration`):** Monitors the duration from the opening of the current segment via `std::chrono::steady_clock`. When crossing the configured time, the file flip is executed immediately before the next batch.
 
 ---
 
-## 4. Continuidade Temporal e Integridade entre Segmentos
+## 4. Temporal Continuity and Integrity between Segments
 
-A virada de segmento é estritamente não-destrutiva e preserva a continuidade monotônica global:
+The segment turn is strictly non-destructive and preserves global monotonic continuity:
 
 $$\text{last\_sequence}(S_k) + 1 = \text{first\_sequence}(S_{k+1})$$
 
-- O lote que aciona a rotação não é descartado: o segmento $S_k$ é fechado com seu trailer emitido, o segmento $S_{k+1}$ é aberto tendo `first_sequence = batch.sequence_id`, e o lote é imediatamente gravado no novo segmento.
-- Leitores (`CaptureReader`) que percorrem a lista ordenada de segmentos recuperam a sequência contínua completa de amostras sem descontinuidades nem lacunas artificiais.
+- The batch that triggers the rotation is not discarded: the segment $S_k$ é fechado com seu trailer emitido, o segmento $S_{k+1 is open with  `first_sequence = batch.sequence_id`, and the lot is immediately recorded in the new segment.
+- Readers (`CaptureReader`) who run the ordered list of segments recover the complete continuous sequence of samples without discontinuities or artificial gaps.
 
 ---
 
-## 5. Orçamento e Parada Preventiva por Espaço em Disco (`min_disk_free_bytes`)
+## 5. Budget and Preventative Stop by Disk Space (`min_disk_free_bytes`)
 
-Para evitar falhas abruptas de escrita por disco cheio (que deixam arquivos inacabados no sistema operacional), o `RotatingCaptureWriter` realiza verificação contínua de espaço disponível:
+To prevent abrupt write-by-full disk failures (which leave unfinished files on the operating system), `RotatingCaptureWriter` performs continuous space checking available:
 
-1. Antes de iniciar qualquer segmento e a cada chamada de `write_batch`, consulta o espaço livre disponível na partição (`std::filesystem::space`).
-2. Se `available_space < policy.min_disk_free_bytes` (padrão de 100 MB de margem de segurança):
-   - O segmento ativo é fechado imediatamente com `ClosureReason::DiskSpaceLow`.
-   - O trailer `LSEND01\0` é gravado atestando formalmente o motivo `DiskSpaceLow`.
-   - O manifesto `captura.lsrec.manifest.json` é gravado com `closure_reason = "DiskSpaceLow"`.
-   - A chamada retorna `DeviceError::BufferOverflow`, permitindo parada limpa de todo o pipeline de aquisição.
-3. Na auditoria com `CaptureReader::audit_integrity()`, o arquivo é certificado como íntegro (`CaptureIntegrityStatus::Complete`) com encerramento `DiskSpaceLow`.
+1. Before starting any segment and every call of `write_batch`, consult the available free space on the partition (`std::filesystem::space`).
+2. If `available_space < policy.min_disk_free_bytes` (default 100 MB security margin):
+   - The active segment is immediately closed with `ClosureReason::DiskSpaceLow`.
+   - The `LSEND01\0` trailer is recorded formally attesting to the `DiskSpaceLow` motive.
+   - The `captura.lsrec.manifest.json` manifesto is recorded with `closure_reason = "DiskSpaceLow"`.
+   - The call returns `DeviceError::BufferOverflow`, allowing clean stop of the entire acquisition pipeline.
+3. In the audit with `CaptureReader::audit_integrity()`, the file is certified as integrity (`CaptureIntegrityStatus::Complete`) with closure `DiskSpaceLow`.
 
 ---
 
-## 6. Especificação do Manifesto de Sessão (`captura.lsrec.manifest.json`)
+## 6. Session Manifest Specification (`captura.lsrec.manifest.json`)
 
-O arquivo `captura.lsrec.manifest.json` é gravado no diretório pai da captura e consolida todos os metadados da gravação:
+The `captura.lsrec.manifest.json` file is saved in the parent directory of the capture and consolidates all the metadata of the recording:
 
 ```json
 {
@@ -108,35 +108,35 @@ O arquivo `captura.lsrec.manifest.json` é gravado no diretório pai da captura 
 
 ---
 
-## 7. Suíte de Testes e Validação (`TestCaptureRotation`)
+## 7. Test and Validation Suite (`TestCaptureRotation`)
 
-Registrada no CTest como `TestCaptureRotation`, com 5 baterias de testes:
+Registered in CTest as `TestCaptureRotation`, with 5 test batteries:
 
-| Teste | Descrição | Resultado |
+| Test | Description | Result |
 |---|---|---|
-| `test_rotation_by_size` | Limite de 8 KB por segmento força rotação contínua em múltiplos arquivos mantendo `total_blocks == 15` e sequência contínua. | **Passou** |
-| `test_rotation_by_duration` | Limite de 1s de duração força rotação após intervalo temporal com contagens de blocos preservadas. | **Passou** |
-| `test_manifest_generation_and_validation` | Valida schema do `captura.lsrec.manifest.json`, conferência de tamanhos e conferência byte a byte dos checksums CRC32 de cada segmento. | **Passou** |
-| `test_low_disk_space_clean_stop` | Simulação com mock de disco esgotado (< 100 MB) encerra preventivamente com `ClosureReason::DiskSpaceLow` e trailer íntegro. | **Passou** |
-| `test_adjacent_segments_data_continuity` | Leitura integral em múltiplos segmentos com `CaptureReader` confirma 100% das amostras na ordem exata sem gaps. | **Passou** |
+| `test_rotation_by_size` | 8 limit KB per segment forces continuous rotation in multiple files maintaining `total_blocks == 15` and continuous sequence. | **Passed** |
+| `test_rotation_by_duration` | Limit of 1s duration rotation force after time interval with preserved block counts. | **Passed** |
+| `test_manifest_generation_and_validation` | Validate `captura.lsrec.manifest.json` schema, conference of sizes and conference byte a byte of CRC32 checksums of each segment. | **Passed** |
+| `test_low_disk_space_clean_stop` | Simulation with sold-out disk mock (< 100 MB) preemptively closes with `ClosureReason::DiskSpaceLow` and intact trailer. | **Passed** |
+| `test_adjacent_segments_data_continuity` | Full multiple-segment reading with `CaptureReader` confirms 100% of the samples in the exact order without gaps. | **Passed** |
 
 
-## Checkpoints por gravação
+## Recording Checkpoints
 
-O gravador gera `<nome-base>.manifest.json` ao lado dos segmentos. Após fechar cada segmento intermediário, publica atomicamente um checkpoint com `final: false` e os segmentos fechados. Ao fechar a sessão, publica a versão com `final: true` e a causa de encerramento. Falha na publicação retorna erro. O checkpoint anterior permanece disponível quando a nova versão não pode ser publicada.
+The writer generates `<nome-base>.manifest.json` next to the segments. After closing each intermediate segment, it atomically publishes a checkpoint with `final: false` and closed segments. When closing the session, it publishes the version with `final: true` and the cause of closure. Publication fails to return error. The previous checkpoint remains available when the new version cannot be published.
 
-O campo `final: true` descreve o encerramento da sessão. Quando a sincronização do diretório é solicitada e falha depois da publicação da versão final, o manifesto pode permanecer visível com `final: true` e a causa original do encerramento. Nesse caso, `close()` retorna `IoError` e a durabilidade do manifesto após uma queda de energia fica sem confirmação.
+The `final: true` field describes the session closure. When directory synchronization is requested and fails after the final version is published, the manifest can remain visible with `final: true` and the original cause of the closure. In this case, `close()` returns `IoError` and the durability of the manifest after a power drop is unconfirmed.
 
-A abertura exclusiva recusa manifesto já existente, e a sessão só substitui o manifesto depois de ter publicado um com sucesso: um arquivo que surja no destino durante a gravação é preservado e a publicação reporta erro. Com `--sync-on-close`, `segments` lista apenas segmentos sincronizados; depois de uma falha de `fsync`, os demais segmentos fechados aparecem em `unconfirmed_segments` (ver `capture-durability-and-recovery.md`). Sessões com nomes-base distintos podem compartilhar um diretório. Um segmento ainda aberto no instante de uma interrupção pode estar ausente do último checkpoint. A descoberta desse segmento e a sincronização durável continuam em validação.
+The unique opening manifest refusal already existing, and the session only replaces the manifest after having successfully published one: a file that appears in the destination during the recording is preserved and the publication reports error. With `--sync-on-close`, `segments` lists only synchronized segments; after a `fsync` failure, the other closed segments appear in `unconfirmed_segments` (see `capture-durability-and-recovery.md`). Sessions with distinct base names can share a directory. A segment still open at the moment of a break may be missing from the last checkpoint. The discovery of this segment and durable synchronization continue to be validated.
 
-## Identidade de sessão no LSREC v5 e no manifesto v2 (C07)
+## Login identity in LSREC v5 and in manifesto v2 (C07)
 
-Os manifestos v1 vinculam os arquivos por nome, ordem, sequência e CRC integral. A reconstrução ainda depende da seleção dos arquivos pelo operador. O timestamp de início pertence a cada segmento e pode mudar na rotação.
+The v1 manifests link the files by name, order, sequence and CRC integral. The reconstruction still depends on the selection of the files by the operator. The start timestamp belongs to each segment and can change in rotation.
 
-- O gravador rotativo gera um UUID por sessão e o preserva até o encerramento, inclusive após reabertura do transporte USB.
-- O LSREC v5 acrescenta 24 bytes após o cabeçalho fixo e a extensão de transformação, quando presente. São 16 bytes de UUID, quatro de índice de segmento little-endian a partir de 1 e quatro de CRC32 little-endian sobre os 20 bytes anteriores. O leitor valida versão, tamanho, UUID e índice antes de expor o segmento ao replay.
-- O manifesto v2 publica o mesmo UUID e o replay exige correspondência com todos os segmentos e seus índices. O replay continua aceitando manifestos v1 e legados sem campo de versão para capturas antigas.
-- A reconstrução confere os índices com os nomes dos arquivos, marca lacunas e recusa múltiplos UUIDs para o mesmo caminho base. Se todos os segmentos encontrados forem legados, emite um manifesto v1.
-- Verificar duas sessões com a mesma configuração e sequência inicial, substituindo um segmento e atualizando o CRC no manifesto. O replay deve rejeitar o UUID divergente. Verificar também índice duplicado, extensão corrompida, manifesto removido e leitura das versões anteriores.
+- The rotary recorder generates a UUID per session and preserves it until closure, including after reopening the USB transport.
+- LSREC v5 adds 24 bytes after fixed header and transformation extension when present. They are 16 bytes of UUID, four of little-endian segment index from 1 and four of CRC32 little-endian over previous 20 bytes. The reader validates version, size, UUID and index before exposing the segment to the replay.
+- The v2 manifesto publishes the same UUID and the replay requires matching with all segments and their indexes. The replay continues to accept v1 manifests and legacy without version field for old captures.
+- The reconstruction checks the indexes with the filenames, marks gaps and refuses multiple UUIDs for the same base path. If all segments found are legacy, it emits a v1 manifest.
+- Check two sessions with the same configuration and initial sequence, replacing a segment and updating the CRC in the manifest. Replay should reject the divergent UUID. Also check duplicate index, corrupted extension, manifest removed and read from previous versions.
 
-O UUID identifica a origem comum dos segmentos. O CRC32 detecta corrupção acidental.
+UUID identifies the common origin of segments. CRC32 detects accidental corruption.

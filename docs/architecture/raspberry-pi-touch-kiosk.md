@@ -1,34 +1,34 @@
-# Guia de Operação Touch-First e Modo Kiosk no Raspberry Pi
-## LibreScope1008C — Osciloscópio Automotivo Qt Quick Scene Graph
+# Touch and Kiosk Operation on Raspberry Pi
+## LibreScope1008C — Automotive Oscilloscope Qt Quick Scene Graph
 
-Este guia descreve a interface touch-first, o modo kiosk e a configuração de entrada tátil pensados para o **Raspberry Pi 3B+ e 4**.
+This guide describes the touch-first interface, kiosk mode and tactile input configuration designed for **Raspberry Pi 3B+ and 4**.
 
-> **Estado em 28/11/2026.** Nenhum item deste guia foi executado em Raspberry Pi ou em tela tátil física. Os gestos e layouts foram exercitados com entrada sintetizada pelo Qt Test, offscreen e no WSLg ([evidência C14](../goal/consolidation-evidence.md)). As configurações de sistema (udev, systemd, `eglfs`) são exemplos a validar. O estado geral do Pi está em [`raspberry-pi-compatibility.md`](raspberry-pi-compatibility.md).
+> **State in 28/11/2026.**No item of this guide was executed in Raspberry Pi or physical touchscreen. The gestures and layouts were exercised with input synthesized by Qt Test, offscreen and WSLg ([C14 evidence](../goal/consolidation-evidence.md)). System settings (udev, systemd, `eglfs`) are examples to validate. The general state of Pi is in [`raspberry-pi-compatibility.md`](raspberry-pi-compatibility.md).
 
 ---
 
-## 1. Alvo de Hardware e Telas Suportadas
+## 1. Supported Hardware and Screen Target
 
-| Tipo de Tela | Resolução Típica | Barramento / Interface | Controlador Touch | Driver / QPA |
+| Screen Type | Typical Resolution | Bus / Interface | Controlador Touch | Driver / QPA |
 |---|---|---|---|---|
 | **Display Touch Oficial Raspberry Pi (DSI 7")** | 800×480 | DSI + I2C | FT5406 (Capacitivo) | `vc4-kms-v3d` + `libinput` |
-| **Display Waveshare / HDMI Touch 7"** | **1024×600** (Alvo Prioritário) | HDMI + USB | Goodix / Silicon Labs (Capacitivo) | DRM/KMS + `libinput` |
-| **Display Resistivo Industrial (USB/SPI)** | 800×480 / 1024×600 | HDMI/SPI + ADS7846 | Single-touch resistivo | `tslib` / `libinput` com botões virtuais |
-| **Monitor Desktop / Painel de Oficina** | 1280×720 / 1920×1080 | HDMI | Multitouch óptico/capacitivo | Wayland (`wayfire`/`labwc`) ou X11 |
+| **Display Waveshare / HDMI Touch 7"** | **1024×600** (Priority Target) | HDMI + USB | Goodix / Silicon Labs (Capacitivo) | DRM/KMS + `libinput` |
+| **Display Resistivo Industrial (USB/SPI)** | 800×480 / 1024×600 | HDMI/SPI + ADS7846 | Single-touch resistivo | `tslib` / `libinput` with virtual buttons |
+| **Desktop Monitor / Workshop Panel** | 1280×720 / 1920×1080 | HDMI | Multitouch óptico/capacitivo | Wayland (`wayfire`/`labwc`) ou X11 |
 
 ---
 
-## 2. Inicialização e Modos de Execução
+## 2. Initialization and Run Modes
 
-### 2.1. Modo Kiosk Automotivo Dedicado (Sem Ambiente Desktop X11/Wayland)
-Para instrumentos automotivos de bancada ou embutidos no painel de ferramentas, a aplicação inicia diretamente sobre o KMS/DRM via backend `eglfs`:
+### 2.1. Dedicated Automotive Kiosk Mode (No Desktop Environment X11/Wayland)
+For countertop automotive instruments or embedded in the tool panel, the application starts directly on the KMS/DRM via `eglfs` backend:
 
 ```bash
 # Execução direta com aceleração OpenGL ES 2.0/3.x e cursor invisível:
 ./hantek_quick --kiosk --no-cursor -platform eglfs
 ```
 
-Consumo de memória, cadência de quadros e latência de toque nesse modo ainda não foram medidos no Pi.
+Memory consumption, frame cadence and latency of touch in this mode have not yet been measured in Pi.
 
 ### 2.2. Modo Desktop / Wayland
 ```bash
@@ -36,7 +36,7 @@ Consumo de memória, cadência de quadros e latência de toque nesse modo ainda 
 ./hantek_quick --kiosk
 ```
 
-### 2.3. Opções de Linha de Comando Suportadas
+### 2.3. Supported Command Line Options
 
 ```text
 Uso: hantek_quick [opções]
@@ -50,41 +50,41 @@ Opções de interface e execução:
 
 ---
 
-## 3. Gestos Táteis e Controles de Bancada
+## 3. Tactile Gestures and Banking Controls
 
-### 3.1. Navegação na Forma de Onda
-- **Pinch-to-Zoom (2 dedos):** Aproxima ou afasta a base de tempo de forma contínua e ancorada no centro do gesto.
-- **Pan Horizontal (1 dedo / arrasto):** Desloca o sinal no tempo para inspecionar transitórios anteriores ou posteriores.
-- **Duplo Toque (Double Tap):** Restaura instantaneamente o enquadramento ideal (Zoom 1.0 e Pan centralizado).
-- **Botões Flutuantes (Single-Touch Fallback):** Para telas resistivas de toque único, os botões `+`, `−`, `◀`, `▶`, `1:1` e `✛` na lateral inferior garantem operação completa com alvos táteis mínimos de **48×48px**.
+### 3.1. Waveform Navigation
+- **Pinch-to-Zoom (2 fingers):**Approximate or remove the time base continuously and anchored at the center of the gesture.
+- **Horizontal Pan (1 finger / drag):** Displace the signal in time to inspect previous or later transients.
+- **Double Tap:** Instantly restores the ideal frame (Zoom 1.0 and centralized Pan).
+- **Floating Buttons (Single-Touch Fallback):** For single-touch resistive screens, the `+`, `−`, `◀`, `▶`, `1:1` and `✛` buttons on the lower side ensure complete operation with minimum touch targets of **48×48px**.
 
-### 3.2. Painéis Retráteis e Otimização de Espaço Vertical
-- Em resoluções compactas (**1024×600** e **800×480**), a barra lateral de canais e o painel de medições possuem botões de recolhimento de um toque:
-  - Botão `[ ◀ / ▶ ]`: Recolhe os controles de canais, expandindo a largura útil da forma de onda.
-  - Botão `[ ▲ / ▼ ]`: Recolhe a tabela de medições para apenas uma barra de status compacta de 28px, maximizando a área de leitura dos sinais de ignição.
+### 3.2. Retractable Panels and Vertical Space Optimization
+- In compact resolutions (**1024×600** and **800×480**), the channel sidebar and the measurement panel have one-touch pickup buttons:
+  - `[ ◀ / ▶ ]` button: Collect channel controls by expanding the useful width of the waveform.
+  - `[ ▲ / ▼ ]` Button: Collect the measurement table for only a 28px compact status bar, maximizing the ignition signal reading area.
 
-### 3.3. Cursores de Precisão Touch (T1, T2, V1, V2)
-- Ativação pelo botão `✛` na barra flutuante ou no menu.
-- Alças táteis ampliadas com identificação visual por canal e cor.
-- Medição em tempo real de $\Delta t$, frequência equivalente ($1/\Delta t$) e $\Delta V$.
+### 3.3. Touch Precision Cursors (T1, T2, V1, V2)
+- Activate by `✛` button in the floating bar or menu.
+- Enlarged tactile handles with visual identification by channel and color.
+- Real-time measurement of $\Delta t$, equivalent frequency ($1/\Delta t$) and $\Delta V$.
 
-### 3.4. Teclado Virtual Numérico Integrado (`TouchKeypad`)
-- Campos de parametrização (ex: nível de disparo do trigger, frequência do gerador) possuem acionamento tátil do teclado numérico integrado (`⌨`), eliminando a necessidade de teclado físico ou dependências pesadas externas no Raspberry Pi.
-- Validação automática de limites (`minimumValue`, `maximumValue`) e normalização de entradas vazias ou incompletas.
+### 3.4. Integrated Numeric Virtual Keyboard (`TouchKeypad`)
+- Parametrization fields (e.g. trigger level, generator frequency) have integrated numerical keyboard tactile drive (`⌨`), eliminating the need for physical keyboard or external heavy dependencies in Raspberry Pi.
+- Automatic validation of limits (`minimumValue`, `maximumValue`) and normalization of empty or incomplete inputs.
 
-### 3.5. Alternância do Modo Kiosk em Tempo de Execução (Runtime Toggle)
-- **Botão na Barra Superior (`TouchButton`):** Exibe `⛶ Kiosk` quando em janela normal e `🗗 Janela` quando em tela cheia.
-- **Menu de Funções (`FunctionSelectorDialog`):** Cartão dedicado `⛶ Modo Kiosk` acessível em qualquer resolução.
-- **Atalhos de Teclado de Conveniência:**
-  - `F11`: Alterna entre tela cheia kiosk e modo em janela.
-  - `Esc`: Sai do modo fullscreen/kiosk retornando ao enquadramento em janela.
+### 3.5. Kiosk Mode Alternance at Runtime (Runtime Toggle)
+- **Upper Toolbar Button (`TouchButton`):** Displays `⛶ Kiosk` when in normal window and `🗗 Janela` when in full screen.
+- ** Function menu (`FunctionSelectorDialog`):** Dedicated card `⛶ Modo Kiosk` accessible in any resolution.
+- **Convenience Keyboard Shortcuts:**
+  - `F11`: Switch between full screen kiosk and window mode.
+  - `Esc`: Quit fullscreen/kiosk mode by returning to the frame in window.
 
 ---
 
-## 4. Configuração do Sistema e Entrada Tátil (Raspberry Pi OS)
+## 4. System Configuration and Tactile Input (Raspberry Pi OS)
 
-### 4.1. Calibração e Rotação Touch via `udev` e `libinput`
-Para telas touch USB ou I2C que apresentem eixos invertidos ou precisem de rotação 180°:
+### 4.1. Touch Calibration and Rotation via `udev` and `libinput`
+For touch screens USB or I2C which have inverted axles or need rotation 180°:
 
 Crie `/etc/udev/rules.d/99-touchscreen.rules`:
 ```udev
@@ -92,16 +92,16 @@ Crie `/etc/udev/rules.d/99-touchscreen.rules`:
 ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="-1 0 1 0 -1 1"
 ```
 
-Para testar eventos táteis em modo texto sem X11:
+To test tactile events in text mode without X11:
 ```bash
 sudo libinput debug-events
 ```
 
-### 4.2. Configuração Automática de Autostart (Systemd Kiosk)
+### 4.2. Autostart Configuration (Systemd Kiosk)
 
-Para configurar o LibreScope1008C para iniciar automaticamente ao ligar o Raspberry Pi:
+To configure LibreScope1008C to start automatically when connecting Raspberry Pi:
 
-1. Crie o arquivo `/etc/systemd/system/librescope-kiosk.service`:
+1. Create `/etc/systemd/system/librescope-kiosk.service` file:
 
 ```ini
 [Unit]
@@ -122,7 +122,7 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
-2. Ative e inicie o serviço:
+2. Activate and start the service:
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable librescope-kiosk.service
@@ -131,6 +131,6 @@ sudo systemctl start librescope-kiosk.service
 
 ---
 
-## 5. Desempenho
+## 5. Performance
 
-Não há medição de desempenho em Raspberry Pi. A versão anterior desta seção reproduzia uma tabela do `benchmark_renderer` obtida em PC x86-64 (MinGW GCC 13.1, Qt 6.7) e concluía que o Pi teria folga para 60 quadros/s. Essa conclusão não tinha medição no Pi e foi removida. Os resultados do PC estão em [`performance-benchmarks.md`](performance-benchmarks.md), com o ambiente registrado. O benchmark mede a preparação de geometria na CPU, sem tempo de GPU nem cadência de apresentação.
+No performance measurement in Raspberry Pi. The previous version of this section reproduced a table of `benchmark_renderer` obtained in PC x86-64 (MinGW GCC 13.1, Qt 6.7) and concluded that Pi would have clearance for 60 quadros/s. This conclusion had no measurement in Pi and was removed. The results of PC are in [`performance-benchmarks.md`](performance-benchmarks.md), with the environment registered. The benchmark measures geometry preparation in CPU, without time of GPU or presentation cadence.

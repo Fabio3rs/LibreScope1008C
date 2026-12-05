@@ -1,54 +1,54 @@
-# LSREC Compressão — Rodada 3: Política de Prazo de Chunk, fsync e Tolerância a Stall em Tempo Real
+# LSREC Compression, Round 3 — Chunk Deadlines, fsync, and Real-Time Stall Tolerance
 
 > [!IMPORTANT]
-> **Status.** A compressão (`.lsrecx` v2) continua experimental, restrita a `benchmarks/compression/`, e o formato de produção (`LSREC01`–`LSREC05`) não muda. Esta rodada também altera a **gravação de produção** para sistemas sob pressão (§9): fsync da rotação numa thread própria, teto de RAM da fila com devolução de memória após picos, capacidade padrão de 4.096 blocos, `PendingProbe` opcional em `RecordingQueue` e a unit `librescope-record@` com `--queue-policy drop` e `OOMScoreAdjust=-500`. Detalhes em [`queue-and-memory-budget.md`](../architecture/queue-and-memory-budget.md#41-teto-de-ram-capacidade-por-tempo-e-fsync-fora-da-thread-de-escrita-01122026).
+> **Status.** Compression (`.lsrecx` v2) remains experimental, restricted to `benchmarks/compression/`, and the production format (`LSREC01`–`LSREC05`) does not change. This round also changes the **production recording** for pressure systems (§9): rotation fsync on a proper thread, RAM roof of the queue with memory return after peaks, standard capacity of 4,096 blocks, optional `PendingProbe` in `RecordingQueue` and the unit `librescope-record@` with `--queue-policy drop` and `OOMScoreAdjust=-500`. Details on [`queue-and-memory-budget.md`](../architecture/queue-and-memory-budget.md#41-ram-ceiling-time-capacity-and-fsync-out-of-writing-thread-01122026).
 >
-> Esta rodada **corrige conclusões** de [`lsrec-compression.md`](lsrec-compression.md) (Rodada 1) e [`lsrec-compression-advanced.md`](lsrec-compression-advanced.md) (Rodada 2). Veja a §1.
+> This round **follows conclusions** from [`lsrec-compression.md`](lsrec-compression.md) (1 Rodada) and [`lsrec-compression-advanced.md`](lsrec-compression-advanced.md) (2 Rodada). See §1.
 
 ---
 
-## 1. Por que esta rodada existe (correções às Rodadas 1 e 2)
+## 1. Why this round exists (corrections to the 1 and 2 rounds)
 
-Uma revisão de metodologia encontrou problemas que mudam as recomendações:
+A review of methodology has found problems that change the recommendations:
 
-| # | Afirmação anterior | O que estava errado | Status |
+| # | Previous statement | What was wrong | Status |
 |---|---|---|---|
-| 1 | Roll comprime `4,0–5,4×` (1ch `9,56×`) com chunks de 64 KiB e prazo de fechamento de `500–1000 ms` | As razões foram medidas **offline sem prazo**: o arquivo inteiro cabia em 1–7 chunks. Em Roll (~1,4 KB/s de payload), encher 64 KiB leva ~46 s, então quem fecha o chunk é o prazo. Com 500 ms a razão cai para **`1,33×`** (8ch). | Corrigido na §3 |
-| 2 | "Deadlines monotônicos garantem que nenhuma gravação de baixa cadência acumule dados não persistidos além do teto" | **Bug**: `poll_deadline()` só era chamado no flush da `RecordingQueue`, e esse flush só é armado por uma escrita. Com a entrada ociosa, o chunk aberto ficava em RAM **indefinidamente** (até o `finalize`). | Corrigido e testado (§4) |
-| 3 | Perda máxima `≤ 64 KiB / ≤ 1 s` em "SIGKILL / queda de energia" | O teste mata o processo; o page cache sobrevive. O escritor só fazia `fsync` no fechamento, então nada limitava a perda em queda de energia ou kernel panic. SIGTERM e SIGKILL deram resultado idêntico por construção (sem handler, kill sempre aos 160 ms). | `fsync_interval` novo e medido (§5) |
-| 4 | Zstd multithread não ajuda no Pi 4 | Com `ZSTD_c_nbWorkers`, entradas ≤ 512 KiB rodam em uma thread só e 1 MiB vira 1 job; o teste media overhead. Paralelismo **por chunk** escala (§7). | Remedido |
-| 5 | Soak 120 s `37,98×`, `8,5%` de CPU; escala 5 GiB a `133 MiB/s` | Payload idêntico repetido (soak) e seno repetido sem fsync (escala). CPU era do processo inteiro, não da thread de escrita. | Fsync/stall (§5, §6) agora usam capturas reais em cadência nativa e CPU da thread de escrita |
-| 6 | Arch P verifica "byte a byte" antes de promover/remover o original | `audit_integrity()` só confere CRCs gerados pelo próprio compressor; não compara com o `.lsrec` de origem. | **Em aberto** (§8). A suíte `deadline_policy` desta rodada compara byte a byte |
-| 7 | "Livre de data races" (TSan) | TSan rodou antes das últimas edições, em 3 testes quase sem concorrência. `ArchEV2Reader` não é thread-safe (cache mutável, um `FILE*`). | **Em aberto** (§8) |
+| 1 | Roll compresses `4,0–5,4×` (1ch `9,56×`) with 64 KiB chunks and closing time of `500–1000 ms` | The reasons were measured **offline without time**: the entire file fit in 1–7 chunks. In Roll (~1,4 KB/s payload), fill 64 KiB takes ~46 s, so the closing chunk is the deadline. With 500 ms the ratio drops to **`1,33×`** (8ch). | Corrigido na §3 |
+| 2 | "monotonic deadlines ensure that no low cadence recording accumulates data not persisted beyond the ceiling" | **Bug**: `poll_deadline()` was only called in the flush of `RecordingQueue`, and this flush is only armed with one writing. With the idle entry, the open chunk was in RAM **indefinitely** (up to `finalize`). | Corrected and tested (§4) |
+| 3 | Maximum loss `≤ 64 KiB / ≤ 1 s` in "SIGKILL / power loss" | The test kills the process; the cache page survives. The writer only did `fsync` at closing, so nothing limited the loss in power drop or kernel panic. SIGTERM and SIGKILL gave identical result by construction (without handler, kill always to 160 ms). | `fsync_interval` new and measured (§5) |
+| 4 | Zstd multithread does not help in Pi 4 | With `ZSTD_c_nbWorkers`, inputs ≤ 512 KiB run on a single thread and 1 MiB turns 1 job; the test media overhead. Parallelism**by chunk**scale (§7). | Remedido |
+| 5 | Soak 120 s `37,98×`, `8,5%` of CPU; 5 scale GiB to `133 MiB/s` | Repeated identical payload (soak) and sine repeated without fsync (scale). CPU was of the whole process, not of the writing thread. | Fsync/stall (§5, §6) now use real captures in native cadence and CPU of writing thread |
+| 6 | Arch P checks "byte a byte" before promover/remover the original | `audit_integrity()` only checks CRCs generated by the compressor itself; it does not compare with the source `.lsrec`. | **Open** (§8). The `deadline_policy` suite of this round compares byte to byte |
+| 7 | Free of date races (TSan) | TSan ran before the last editions, in 3 tests almost without competition. `ArchEV2Reader` is not thread-safe (changeable cache, a `FILE*`). | **Open** (§8) |
 
 ---
 
 ## 2. Ambiente
 
-Mesmo Raspberry Pi 4 Model B Rev 1.5 das rodadas anteriores (`aarch64`, kernel `6.12.115+rpt-rpi-v8`, governor `ondemand`, `throttled=0x0`), Clang 22.1.8 `-O3`, `zstd 1.5.4`. Diretório de trabalho e evidências em `/home/pi/librescope-pi4-evidence/r3/` (pendrive USB 3 SanDisk, `ext4`; `/tmp` **não** é tmpfs nesta imagem). Saídas brutas: `deadline_policy.txt`, `idle_deadline.txt`, `stall.txt`, `fsync_cadence.txt`.
+Even Raspberry Pi 4 Model B Rev 1.5 from previous rounds (`aarch64`, kernel `6.12.115+rpt-rpi-v8`, governor `ondemand`, `throttled=0x0`), Clang 22.1.8 `-O3`, `zstd 1.5.4`. Working directory and evidence in `/home/pi/librescope-pi4-evidence/r3/` (pendrive USB 3 SanDisk, `ext4`; `/tmp` **not** is tmpfs in this image). Crude outputs: `deadline_policy.txt`, `idle_deadline.txt`, `stall.txt`, `fsync_cadence.txt`.
 
-Novos controles (em `ArchEV2Options` e no CLI):
+New controls (in `ArchEV2Options` and CLI):
 
-| Opção | CLI | Protege contra | Padrão |
+| Option | CLI | Protege contra | Default |
 |---|---|---|---|
-| `max_chunk_duration` (prazo do chunk) | `--chunk-deadline 30` | **Crash do processo**: o chunk aberto só existe em RAM | `0` (off) |
-| `deadline_clock = BlockTimestamp` | (usado na conversão offline) | — reproduz offline o fatiamento de uma gravação ao vivo com o mesmo prazo | `HostMonotonic` |
-| `fsync_interval` | `--fsync-interval 60` | **Kernel panic / falta de energia**: dados no page cache | `0` (só no fechamento) |
-| `RecordingQueue(..., PendingProbe)` | — | Mantém o timer de flush armado enquanto o escritor tiver chunk aberto | vazio (comportamento antigo) |
+| `max_chunk_duration` (prazo do chunk) | `--chunk-deadline 30` | **Process Crash**: open chunk only exists in RAM | `0` (off) |
+| `deadline_clock = BlockTimestamp` | (used on offline conversion) | — plays offline the slice of a live recording with the same deadline | `HostMonotonic` |
+| `fsync_interval` | `--fsync-interval 60` | **Kernel panic / power failure**: data in cache page | `0` (closed only) |
+| `RecordingQueue(..., PendingProbe)` | — | Keep the flush timer armed while the writer has chunk open | empty (old behavior) |
 
-Os dois prazos são independentes: o prazo do chunk limita a perda num crash do processo; o intervalo de fsync limita a perda num crash do sistema. Valores sugeridos como predefinições: `30 s`, `60 s`, `120 s` e `off`.
+The two deadlines are independent: the chunk time limits the loss in a process crash; the fsync interval limits the loss in a system crash. Suggested values as presets: `30 s`, `60 s`, `120 s` and `off`.
 
 ---
 
-## 3. Razão de compressão × prazo de chunk (`--suite deadline_policy`)
+## 3. Compression ratio × chunk time (`--suite deadline_policy`)
 
-Configuração E4 (`SoAConstHoisted` + `PerChannel`, Zstd 1, `delta1-shuffle` / `xor-shuffle`), prazo medido pelos timestamps dos blocos. **Cada uma das 196 saídas foi reconstruída e comparada byte a byte com o `.lsrec` original: 196/196 PASS.**
+Configuration E4 (`SoAConstHoisted` + `PerChannel`, Zstd 1, `delta1-shuffle` / `xor-shuffle`), time measured by the timestamps of the blocks. **Each of the 196 outputs was reconstructed and compared byte to byte with the original `.lsrec`: 196/196 PASS.**
 
-`max_window_s` = maior intervalo de tempo de dados coberto por um chunk (= perda máxima num crash do processo). `fill 64 KiB` = tempo para o payload encher 64 KiB na taxa da captura.
+`max_window_s` = longer time span of data covered by a chunk (= maximum loss in a process crash). `fill 64 KiB` = time for payload to fill 64 KiB at catch rate.
 
-### 3.1 Roll / Scan (baixa cadência) — alvo 64 KiB
+### 3.1 Roll / Scan (low cadence) — target 64 KiB
 
-| Captura | fill 64 KiB | 0,5 s | 1 s | 5 s | **30 s** | 60 s | off |
+| Capture | fill 64 KiB | 0.5 s | 1 s | 5 s | **30 s** | 60 s | off |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `pi4-usb-1h-b/roll_part0001` 8ch, keep CRC | 46 s | 1,33× | 2,04× | 3,35× | **4,12×** | 4,19× | 4,19× |
 | idem, omit CRC | | 1,43× | 2,27× | 4,02× | **5,26×** | 5,38× | 5,38× |
@@ -59,115 +59,115 @@ Configuração E4 (`SoAConstHoisted` + `PerChannel`, Zstd 1, `delta1-shuffle` / 
 | `scan_r10_m255` 8ch, keep | 34 s | 1,56× | 2,18× | 3,31× | **3,31×** | 3,31× | 3,31× |
 | idem, omit | | 1,70× | 2,46× | 4,00× | **4,00×** | 4,00× | 4,00× |
 
-(`c_part0001` e `scan_r10_m255` duram só 20 s e 4 s; acima disso o prazo não tem mais efeito.)
+(`c_part0001` and `scan_r10_m255` last only 20 s and 4 s; above that the deadline has no effect.)
 
 ### 3.2 Roll com alvo 256 KiB
 
-Com alvo maior, prazos acima do tempo de enchimento de 64 KiB voltam a contar:
+With higher target, deadlines above the 64 KiB filling time count back:
 
 | `pi4-usb-1h-b/roll_part0001` | 30 s | 60 s | 120 s | off |
 |---|---:|---:|---:|---:|
 | 64 KiB keep / omit | 4,12× / 5,26× | 4,19× / 5,38× | 4,19× / 5,38× | 4,19× / 5,38× |
-| 256 KiB keep / omit | 4,12× / 5,26× | 4,25× / 5,49× | 4,34× / 5,66× (janela 120 s) | 4,35× / 5,66× (janela 184 s) |
+| 256 KiB keep / omit | 4,12× / 5,26× | 4,25× / 5,49× | 4,34× / 5,66× (window 120 s) | 4,35× / 5,66× (window 184 s) |
 
-### 3.3 Triggered / Float32 (alta cadência)
+### 3.3 Triggered / Float32 (high cadence)
 
-Com alvo de 64 KiB, o alvo de bytes sempre fecha o chunk antes do prazo, e o prazo não tem efeito em nenhum valor testado (0,5 s a off). Com 256 KiB, só prazos ≤ 1 s interferem:
+Targeted by 64 KiB, the byte target always closes the chunk before the deadline, and the deadline has no effect on any tested value (0.5 s a off). With 256 KiB, only deadlines ≤ 1 s interfere:
 
-| Captura | fill 64 KiB | 64 KiB keep (qualquer prazo) | 256 KiB keep, prazo 0,5 s | 256 KiB keep, prazo ≥ 5 s |
+| Capture | fill 64 KiB | 64 KiB keep (any deadline) | 256 KiB keep, prazo 0.5 s | 256 KiB keep, prazo ≥ 5 s |
 |---|---:|---:|---:|---:|
-| `t_r0_c8` 8ch Raw16 | 0,3 s | 5,11× | 5,28× | 5,48× |
-| `trig_r2_m129` 2ch Raw16 | 0,3 s | 5,97× | 6,03× | 6,07× |
-| `capture-3cce588c` 4ch Float32 | < 0,1 s | 3,49× | 3,89× | 3,89× |
+| `t_r0_c8` 8ch Raw16 | 0.3 s | 5,11× | 5,28× | 5,48× |
+| `trig_r2_m129` 2ch Raw16 | 0.3 s | 5,97× | 6,03× | 6,07× |
+| `capture-3cce588c` 4ch Float32 | < 0.1 s | 3,49× | 3,89× | 3,89× |
 
-### 3.4 Leitura
+### 3.4 Reading
 
-- **Prazo de 30 s entrega 97–100% do ganho máximo** com alvo de 64 KiB em todas as capturas Roll/Scan, com perda máxima de 30 s num crash do processo.
-- Prazos de 60 s e 120 s **não mudam nada com alvo de 64 KiB** em Roll 8ch, porque o chunk enche em ~46 s. Só fazem diferença com alvo maior (256 KiB: +3–5%).
-- O prazo é só um teto: em Triggered/Float32 ele nunca dispara, então um prazo longo não custa memória nem latência nas taxas altas.
-- Os números "sem prazo" das Rodadas 1/2 só valem para conversão offline ou para prazos ≥ ~46 s.
+- **30 is delivered 97–100% of maximum gain**64 KiB target in all Roll/Scan catches, with maximum loss of 30 s in a process crash.
+- Timeframes of 60 s and 120 s**do not change anything with target of 64 KiB** in Roll 8ch, because chunk fills in ~46 s. Only make a difference with larger target (256 KiB: +3–5%).
+- The term is just a roof: in Triggered/Float32 it never shoots, so a long term does not cost memory or latency at high rates.
+- The "no-term" numbers of the 1/2 rounds are only valid for offline conversion or for deadlines ≥ ~46 s.
 
 ---
 
-## 4. Prazo com entrada ociosa (`--suite idle_deadline`)
+## 4. Deadline with idle entry (`--suite idle_deadline`)
 
-Gravação ao vivo (`RecordingQueue` + `ExperimentalChunkWriter`, flush a cada 250 ms): 3 s de blocos Roll a 32 blk/s, depois nenhum bloco.
+Live recording (`RecordingQueue` + `ExperimentalChunkWriter`, flush every 250 ms): 3 blocks from Roll to 32 blk/s, then no block.
 
-| Prazo | `PendingProbe` | Bytes ociosos que chegaram ao disco | Tempo até persistir | `max_lag` |
+| Prazo | `PendingProbe` | Idle Bytes that reached the disk | Time to persist | `max_lag` |
 |---|---|---:|---|---:|
-| 2 s | off (comportamento antigo) | **0** | **nunca (só no `finalize`)** | — |
-| 2 s | **on** | 1.451 B | 1,0 s após a parada (limite: 2,25 s) | 3 ms |
+| 2 s | off (old behavior) | **0** | **never (only in `finalize`)** | — |
+| 2 s | **on** | 1.451 B | 1.0 s after stop (limit: 2.25 s) | 3 ms |
 | 5 s | off | **0** | **nunca** | — |
-| 5 s | **on** | 3.307 B | 2,0 s após a parada (limite: 5,25 s) | 3 ms |
+| 5 s | **on** | 3.307 B | 2.0 s after stop (limit: 5.25 s) | 3 ms |
 
-Entrada esparsa (1 bloco a cada 3 s, prazo 1 s, probe on): 5 chunks, 5 fechamentos por prazo, atraso máximo 1 ms.
+Sparse input (1 block every 3 s, 1 s, probe on): 5 chunks, 5 closings by deadline, maximum delay 1 ms.
 
-**Correção:** `RecordingQueue` aceita um `PendingProbe` opcional, chamado na thread de escrita depois de cada flush temporizado; se ele retorna `true`, o timer é rearmado mesmo sem escrita nova. Com isso, o atraso de fechamento fica limitado a `flush_interval` (250 ms). Testes: `RecordingQueueControlTest.PendingProbeKeepsFlushingWhileSinkHoldsData` e `LsrecCompressionTest.ChunkDeadlinePolicyAndFsyncCadence`.
+**Correction:**`RecordingQueue` accepts an optional `PendingProbe`, called in the write thread after each time flush; if it returns `true`, the timer is rearmed even without new writing. Thus, the closing delay is limited to `flush_interval` (250 ms). Tests: `RecordingQueueControlTest.PendingProbeKeepsFlushingWhileSinkHoldsData` and `LsrecCompressionTest.ChunkDeadlinePolicyAndFsyncCadence`.
 
 ---
 
-## 5. Custo da cadência de fsync no pendrive (`--suite fsync_cadence`)
+## 5. Cost of cadence of fsync on pendrive (`--suite fsync_cadence`)
 
-Réplica ao vivo de capturas reais na cadência nativa por 30 s por execução, no pendrive USB real (`ext4`). **A** = `CaptureWriter` de produção (fsync via segundo descritor, que age no mesmo inode); **E** = `.lsrecx` E4 com prazo de chunk de 30 s. O fsync roda na thread de escrita, depois do flush temporizado da fila. `max_wait` = maior tempo que um bloco esperou na fila; `fechamento` inclui o fsync final. CPU é da **thread de escrita** (`CLOCK_THREAD_CPUTIME_ID`), não do processo. 0 drops em todas as 30 execuções.
+live replica of actual catches at native cadence by 30 s per run, in the actual USB pendrive (`ext4`). **A** = `CaptureWriter` of production (fsync via second descriptor, which acts in the same inode); **E** = `.lsrecx` E4 with a chunk time of 30 s. The fsync runs in the writing thread after the timed flush of the queue. `max_wait` = longer than a block waited in the queue; `fechamento` includes the final fsync. CPU is from the **thread of writing** (`CLOCK_THREAD_CPUTIME_ID`), not the process. 0 drops on all 30 runs.
 
-> Nota: nesta execução a contagem de fsync do E não incluía o fsync do fechamento (o tempo estava incluído em `fechamento`); isso foi corrigido no código depois da medição.
+> Note: In this execution the E fsync count did not include the closing fsync (time was included in `fechamento`); this was fixed in the code after measurement.
 
-### 5.1 Simulador Float32 4ch (3,2 MB/s, 50 blk/s) — caso pesado
+### 5.1 Float32 simulation 4ch (3,2 MB/s, 50 blk/s) — heavy case
 
-| fsync | Arch | Bytes escritos | fsyncs | maior fsync | soma fsync | pico fila | `max_wait` | fechamento | CPU escrita |
+| fsync | Arch | Bytes escritos | fsyncs | maior fsync | soma fsync | peak queue | `max_wait` | closing | CPU escrita |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| off | A | 96,1 MB | — | — | — | 1 | 0,2 ms | **8.172 ms** | 2,7% |
-| off | E | 27,5 MB | — | — | — | 4 | 66 ms | **3.643 ms** | 7,0% |
-| 1 s | A | 96,2 MB | 27 | 258 ms | 3.089 ms | 13 | 249 ms | 28 ms | 2,9% |
-| 1 s | E | 27,6 MB | 28 | 180 ms | 1.091 ms | 9 | 180 ms | 32 ms | 7,1% |
-| 5 s | A | 96,1 MB | 5 | **3.839 ms** | 6.274 ms | **192** | **3.830 ms** | 385 ms | 2,7% |
-| 5 s | E | 27,5 MB | 5 | 139 ms | 761 ms | 7 | 137 ms | 125 ms | 7,1% |
-| 30 s | A | 96,1 MB | 1 + close | 2.431 ms | 2.431 ms | 1 | 2,5 ms | 0,3 ms | 2,7% |
-| 30 s | E | 27,5 MB | 1 | 694 ms | 702 ms | 1 | 2,4 ms | 14 ms | 7,0% |
-| 60 s | A | 96,1 MB | — | — | — | 1 | 4,1 ms | 3.351 ms | 2,5% |
-| 60 s | E | 27,5 MB | — | — | — | 1 | 0,7 ms | 895 ms | 7,1% |
+| off | A | 96.1 MB | — | — | — | 1 | 0.2 ms | **8.172 ms** | 2.7% |
+| off | E | 27.5 MB | — | — | — | 4 | 66 ms | **3.643 ms** | 7.0% |
+| 1 s | A | 96.2 MB | 27 | 258 ms | 3.089 ms | 13 | 249 ms | 28 ms | 2.9% |
+| 1 s | E | 27.6 MB | 28 | 180 ms | 1.091 ms | 9 | 180 ms | 32 ms | 7.1% |
+| 5 s | A | 96.1 MB | 5 | **3.839 ms** | 6.274 ms | **192** | **3.830 ms** | 385 ms | 2.7% |
+| 5 s | E | 27.5 MB | 5 | 139 ms | 761 ms | 7 | 137 ms | 125 ms | 7.1% |
+| 30 s | A | 96.1 MB | 1 + close | 2.431 ms | 2.431 ms | 1 | 2.5 ms | 0.3 ms | 2.7% |
+| 30 s | E | 27.5 MB | 1 | 694 ms | 702 ms | 1 | 2.4 ms | 14 ms | 7.0% |
+| 60 s | A | 96.1 MB | — | — | — | 1 | 4.1 ms | 3.351 ms | 2.5% |
+| 60 s | E | 27.5 MB | — | — | — | 1 | 0.7 ms | 895 ms | 7.1% |
 
 ### 5.2 Triggered 8ch Raw16 real (244 KB/s, 30 blk/s)
 
-| fsync | A: soma / maior fsync | E: soma / maior fsync | A / E bytes | A / E `max_wait` | CPU escrita A / E |
+| fsync | A: sum / largest fsync | E: soma / maior fsync | A / E bytes | A / E `max_wait` | CPU written A / E |
 |---|---|---|---|---|---|
-| off | fechamento 207 ms | fechamento 51 ms | 7,29 / 1,43 MB | 1,9 / 0,2 ms | 0,40% / 1,13% |
-| 1 s | 372 / 16,5 ms (29×) | 162 / 7,9 ms (29×) | 7,40 / 1,54 MB | 2,1 / 5,9 ms | 0,45% / 1,21% |
-| 5 s | 225 / 48 ms | 77 / 13,8 ms | 7,31 / 1,45 MB | 28 / 10 ms | 0,41% / 1,17% |
-| 30 s | 135 / 135 ms | 23 / 17,9 ms | 7,29 / 1,43 MB | 0,1 / 0,1 ms | 0,40% / 1,14% |
+| off | 207 ms closure | 51 ms closure | 7,29 / 1.43 MB | 1,9 / 0.2 ms | 0.40% / 1.13% |
+| 1 s | 372 / 16.5 ms (29×) | 162 / 7.9 ms (29×) | 7,40 / 1.54 MB | 2,1 / 5.9 ms | 0.45% / 1.21% |
+| 5 s | 225 / 48 ms | 77 / 13.8 ms | 7,31 / 1.45 MB | 28 / 10 ms | 0.41% / 1.17% |
+| 30 s | 135 / 135 ms | 23 / 17.9 ms | 7,29 / 1.43 MB | 0,1 / 0.1 ms | 0.40% / 1.14% |
 
 ### 5.3 Roll 8ch real (1,4 KB/s)
 
-Irrelevante em custo: A e E fazem fsync em 7–11 ms; com fsync a cada 1 s, A escreve 180 KB de blocos de metadados/journal para 78 KB de dados (2,3×), E escreve 29 KB para 19 KB. O E com prazo de 30 s só tem dados novos a cada 30 s, então fsyncs mais frequentes não fazem nada (2 fsyncs em 30 s com intervalo de 1 s).
+Irrelevant in cost: A and E fsync in 7–11 ms; with fsync every 1 s, A writes 180 KB blocks of metadados/journal for 78 KB data (2,3×), and writes 29 KB for 19 KB. The E with 30 timeframe only has new data every 30 s, so more frequent fsyncs do nothing (2 fsyncs in 30 s with 1 s interval).
 
-### 5.4 Leitura
+### 5.4 Reading
 
-- O **E reduz o custo de cada fsync** na mesma proporção do volume: no caso pesado, fsync de 5 s custou no máximo 139 ms (E) contra **3,8 s** (A), e o A acumulou 192 blocos na fila.
-- O **custo não cresce linearmente com o intervalo**: o kernel já faz writeback por conta própria (`dirty_writeback` 5 s, `dirty_expire` 30 s), então um fsync a cada 30–60 s encontra pouco pendente. O pior caso observado é fsync a cada ~5 s no A, que coincide com o writeback do kernel.
-- A CPU da thread de escrita fica em **1,2% (Triggered real) e 7% (simulador 3,2 MB/s)** de um núcleo no E, contra 0,4% / 2,7% no A.
-- O fsync roda na thread de escrita: cada stall vira atraso na fila (`max_wait`). Com a folga da §6 (20–34 s), nenhum stall medido chega perto de causar drop.
-- **Perda máxima em queda de energia ≈ prazo do chunk + intervalo de fsync** (o chunk aberto está em RAM; os fechados podem estar no page cache até o próximo fsync). Com 30 s + 30 s: ≤ 60 s, e na prática ~30–35 s por causa do writeback do kernel.
+- **E reduces the cost of each fsync** in the same proportion of volume: in the heavy case, 5 fsync s cost maximum 139 ms (E) against **3.8 s** (A), and A accumulated 192 blocks in the queue.
+- **Cost does not grow linearly with the interval.** The kernel already performs writeback (`dirty_writeback` at 5 s, `dirty_expire` at 30 s), so syncing every 30–60 s leaves little outstanding work for fsync. The worst observed case was fsync about every 5 s in A, coinciding with kernel writeback.
+- The CPU of the writing thread is in **1.2% (real Triggered) and 7% (3.2 MB/s)** of a core in the E, against 0.4% / 2.7% in the A.
+- The fsync runs on the writing thread: each stall turns to queue delay (`max_wait`). With the ¢Ü6 (20–34 s), no measured stall comes close to causing drop.
+- **Maximum data loss on power failure ≈ chunk deadline + fsync interval.** The open chunk is in RAM. Closed chunks can remain in the page cache until the next fsync. With 30 s + 30 s, the bound is ≤60 s. In practice, the estimate is about 30–35 s because of kernel writeback.
 
 ---
 
-## 6. Tolerância a stall do escritor (`--suite stall`)
+## 6. Tolerance to writer's stall (`--suite stall`)
 
-Um único stall de `S` segundos injetado na thread de escrita 2 s após o início, política `DropAndRecordGap`, capacidade padrão de 1024 slots, Arch E, réplica de capturas reais em cadência nativa:
+A single `S` stack seconds injected into the 2 writing thread after the start, `DropAndRecordGap` policy, standard capacity of 1024 slots, Arch E, true capture replica in native cadence:
 
-| Captura | Folga prevista (1024 × período do bloco) | Stall 2 s | 5 s | 10 s | 30 s |
+| Capture | Expected break (1024 × block period) | Stall 2 s | 5 s | 10 s | 30 s |
 |---|---:|---|---|---|---|
-| `t_r0_c8` 8ch Raw16, 30 blk/s, 244 KB/s | 33,9 s | 0 drops, pico 61, 0,5 MiB | 0 / 152 / 1,3 MiB | 0 / 303 / 2,6 MiB | **0** / 907 / 7,8 MiB |
-| `capture-3cce588c` 4ch Float32, 50 blk/s, 3,2 MB/s | 20,5 s | 0 / 101 / 6,3 MiB | 0 / 251 / 15,6 MiB | 0 / 501 / 31,0 MiB | **476 drops** / 1024 / **63,5 MiB** |
+| `t_r0_c8` 8ch Raw16, 30 blk/s, 244 KB/s | 33.9 s | 0 drops, pico 61, 0.5 MiB | 0 / 152 / 1.3 MiB | 0 / 303 / 2.6 MiB | **0** / 907 / 7.8 MiB |
+| `capture-3cce588c` 4ch Float32, 50 blk/s, 3.2 MB/s | 20.5 s | 0 / 101 / 6.3 MiB | 0 / 251 / 15.6 MiB | 0 / 501 / 31.0 MiB | **476 drops** / 1024 / **63.5 MiB** |
 
-- A folga real coincide com `capacidade × período do bloco`. Ela não depende da compressão.
-- **Memória:** o backlog guarda blocos descomprimidos. Na taxa do simulador Float32, uma fila cheia ocupa **63,5 MiB**, o que é relevante para o Pi 3B+ (1 GiB). Em Triggered real são 7,8 MiB.
-- Com stalls de fsync no pendrive de 2–10 s (medidos antes nesta bancada), a capacidade padrão aguenta todas as taxas reais testadas.
+- Real clearance matches `capacidade × período do bloco`. It does not depend on compression.
+- **Memory:** the backlog holds uncompressed blocks. At the Float32 simulator rate, a full queue occupies **63.5 MiB**, which is relevant to the Pi 3B+ (1 GiB). In real Triggered are 7.8 MiB.
+- With fsync stacks on the 2–10 (measured earlier on this bench), the standard capacity supports all actual tested rates.
 
 ---
 
-## 7. Paralelismo por chunk (experimento ad hoc)
+## 7. Chunk parallelism (ad hoc experiment)
 
-Medido fora do CLI: compressão independente de chunks de 64 KiB do arquivo `capture-3cce588c` (bytes do arquivo, sem filtro), cada thread com seu próprio `ZSTD_CCtx`, mediana de 5 repetições:
+Measured outside CLI: independent compression of 64 KiB chunks of the `capture-3cce588c` file (file bytes, no filter), each thread with its own `ZSTD_CCtx`, median 5 repetitions:
 
 | Threads | Zstd 1 (MiB/s) | Zstd 3 (MiB/s) |
 |---:|---:|---:|
@@ -176,88 +176,88 @@ Medido fora do CLI: compressão independente de chunks de 64 KiB do arquivo `cap
 | 3 | 913 | 321 |
 | 4 | 1126 | 283 |
 
-L1 escala quase linearmente (3,5× com 4 threads). L3 satura a partir de 2 threads, provavelmente por disputa do L2 compartilhado de 1 MiB (contexto de ~650 KiB por thread); a causa não foi confirmada. Para as taxas atuais (≤ 3,2 MB/s) uma thread sobra; se for preciso mais vazão, o caminho é paralelizar **por chunk** em L1, não `nbWorkers`.
+L1 almost linearly scaled (3,5× with 4 threads). L3 satura from 2 threads, probably by L2 shared 1 MiB (context of ~650 KiB by thread); the cause has not been confirmed. For current rates (≤ 3.2 MB/s) a leftover thread; if needed more flow, the path is to parallelize **by chunk** in L1, not `nbWorkers`.
 
 ---
 
-## 8. Recomendação atualizada e pendências
+## 8. Recommendation updated and pending
 
-**Política proposta para gravação comprimida ao vivo (`.lsrecx`):**
+**Proposed policy for live compressed recording (`.lsrecx`):**
 
-1. Prazo do chunk **30 s por padrão**, configurável (`30 s / 60 s / 120 s / off`); alvo de 64 KiB. Em Roll, 60 s+ só vale a pena junto com alvo de 256 KiB.
-2. `fsync_interval` independente do prazo do chunk, padrão **30 s** (custo ≤ 0,7 s de stall a cada 30 s no caso de 3,2 MB/s, ≤ 18 ms em Triggered real). Sob bateria, `off` + writeback do kernel também é aceitável; o fsync de 1 s só se justifica se a perda tolerada for de poucos segundos.
-3. `RecordingQueue` sempre construída com `PendingProbe` quando o sink guarda dados em memória.
-4. CRC por bloco: `OmitVerifiedReconstruct` em Roll/Scan (+21% a +91% de razão com prazo de 30 s), `KeepInline` em Triggered/Float32 (diferença < 0,3%).
+1. Chunk term **30 s by default**, configurable (`30 s / 60 s / 120 s / off`); 64 KiB target. In Roll, 60 s+ is only worth along with 256 KiB target.
+2. `fsync_interval` regardless of the chunk term, standard **30 s**(cost ≤ 0.7 s of stall each 30 s in the case of 3.2 MB/s, ≤ 18 ms in real Triggered). Under battery, `off` + kernel writeback is also acceptable; the Fsync of 1 s is only justified if the tolerated loss is of few seconds.
+3. `RecordingQueue` always built with `PendingProbe` when the sink stores data in memory.
+4. CRC per block: `OmitVerifiedReconstruct` in Roll/Scan (+21% to +91% ratio with 30 s term), `KeepInline` in Triggered/Float32 (difference < 0.3%).
 
-**Pendências (não resolvidas nesta rodada):**
+**Thinks (unresolved in this round):**
 
-- ~~Arch P: verificar a saída contra o `.lsrec` de origem antes de publicar~~ (feito na validação de 02/12/2026, §8.1). Falta rodar o compressor com `nice`/`ioprio` baixos e medir a interferência com uma gravação ao vivo no mesmo pendrive.
-- ~~Modelo de leitura concorrente~~: um `ArchEV2Reader` por consumidor foi validado com TSan (§8.1). Uma mesma instância continua não sendo thread-safe.
-- Visualização ao vivo durante a gravação não vê o chunk aberto (até 30 s); a UI precisaria ler esse chunk da memória.
-- Corpus: Float32 só do simulador; mais sessões Triggered reais.
+- ~~Arch P: Check the output against the source `.lsrec` before publishing~~ (made in the validation of 02/12/2026, §8.1). The compressor needs to run with low `nice`/`ioprio` and measure interference with a live recording on the same pendrive.
+- ~~Competitive reading model~~: a `ArchEV2Reader` per consumer has been validated with TSan (§8.1).
+- Live preview during recording does not see the chunk open (until 30 s); UI would need to read that chunk from memory.
+- Corpus: Float32 simulator only; more real Triggered sessions.
 
-### 8.1 Validação no Pi 4 em 02/12/2026
+### 8.1 Pi Validation 4 in 02/12/2026
 
-Rodada de validação para produção ([relatório](../goal/raspberry-pi4-production-validation-round2.md)). O formato `.lsrecx` v2 continua experimental.
-
-| Item | Antes | Agora |
-|---|---|---|
-| Arch P (`AsyncPostRotationCompressor`) | Podia substituir um destino existente; publicava após a auditoria interna; tinha opção de remover o original | Recusa destino existente; reconstrói o `.lsrec` a partir da saída preparada e compara byte a byte com a origem antes de publicar; falha no sync do diretório conta como falha; a remoção do original saiu do código |
-| CRC de bloco guardado (`KeepInline`) de uma origem já corrompida | `audit_integrity` não conferia o CRC com o payload e `reconstruct_lsrec` marcava `original_crcs_verified = true` sempre: a origem danificada aparecia como `ByteExactComplete` (os bytes voltavam danificados, sem reparo, mas o rótulo dizia "verificado") | As duas funções conferem cada CRC guardado (fragmentos divididos reunidos, cabeçalho do primeiro fragmento), contam `source_crc_mismatches` e classificam como `SourceCrcMismatchPreserved`; a Arch P recusa essa origem |
-| Orçamento do cache do leitor | Contava só bytes de amostra. Em Roll 8ch real (9.767 blocos em 7 chunks) o heap retido foi 14,4× o contado em `DecompressedChunk` e 21,7× em `SampleWindow` | `put_cache` mede a entrada (capacidades, `sizeof(SampleBatch)` = 944 B, overhead por alocação, nós da LRU): 0,8–1,3× em todas as unidades, Roll e Triggered |
-| Leitura concorrente | Não validada | 4 threads, cada uma com seu `ArchEV2Reader` sobre o mesmo arquivo (cache por chunk e por janela, 3 passagens em ordem permutada e auditoria): 0 divergências em relação à leitura sequencial e 0 avisos do TSan, em Roll e Triggered |
-| Fragmento central de bloco dividido corrompido | Sem teste | O bloco nunca volta como válido: a reconstrução o descarta e marca `truncated_incomplete_blocks_dropped`, e a janela de amostras não o devolve inteiro |
-| `deadline_policy` com capturas físicas desta revisão (segmento do soak Roll 8ch, Roll r8, Scan 1ch, Triggered 8ch e máscara 0x55, reconfiguração e simulador Float32) | — | 196/196 reconstruções idênticas byte a byte; Roll 8ch com prazo de 1 s: 2,12×, 30 s: 4,93× (CRC omitido); Triggered 8ch: 2,08× |
-
-A razão de compressão mede o tamanho lógico dos arquivos. Ela não equivale à redução de escritas físicas na memória flash: o controlador do pendrive grava em páginas e blocos de apagamento próprios, e chunks pequenos fechados por prazo, `fsync` frequente e metadados do ext4 podem gravar bem mais bytes físicos do que o arquivo cresce. A redução de desgaste não foi medida.
-
-Testes novos: `CorruptedSplitFragmentIsNeverReassembledAsValid`, `CacheBudgetCountsPerBatchOverheadOfSmallBlocks` (falha nas unidades 2 e 5 com a contagem antiga), e o caso `KeepInline` em `ColumnarMetadataNonMonotonicTsAndCrcReconstruct` (três expectativas falhavam antes). As razões vêm de CH1/CH8 na quadrada de calibração e CH2–CH7 com cabos soltos, e não estimam sinais automotivos.
-
-### 8.2 Contratos de remontagem e da Arch P (revisão de 02/12/2026)
+Production validation round ([report](../goal/raspberry-pi4-production-validation-round2.md)). The `.lsrecx` v2 format is still experimental.
 
 | Item | Antes | Agora |
 |---|---|---|
-| Remontagem de blocos divididos | Duas implementações. A auditoria abria um acumulador sempre que a sequência mudava, mesmo num `SplitMid`/`SplitEnd` sem início; a reconstrução seguia `SplitStart`/`Mid`/`End`. Nenhuma limitava o tamanho acumulado | `SplitReassembler`, uma máquina de estados usada pelas duas. Uma continuação exige bloco aberto com a mesma identidade (sequência, timestamp, máscara, flags e CRC guardado); só a última fatia leva trailing words; o payload acumulado é limitado a `MAX_BLOCK_PAYLOAD_BYTES` (50 MiB). Transição inválida, chunk perdido ou limite excedido descartam o bloco e contam a perda uma vez por bloco lógico (`blocks_dropped`). `blocks_recovered` passou a contar blocos lógicos, e `fragments_read` conta as fatias |
-| Trailer `LSEND01` na reconstrução | Restaurado com `chunks_lost == 0`, mesmo com blocos incompletos descartados | Só é restaurado sem chunk perdido, sem bloco descartado e com `total_blocks`/`total_samples_per_channel` do trailer iguais ao que foi remontado (`trailer_totals_mismatch`). A conferência dos totais também pega uma fatia ausente quando o CRC é omitido, caso que a identidade não distingue. Nesses casos a classificação é `ContainerCorruptedRecovered`, salvo quando há CRC de origem divergente, que tem precedência (`SourceCrcMismatchPreserved`) |
-| Comparação lossless da Arch P | Reconstruía um `.lsrec` temporário completo e comparava com `fread`, sem checar erro de leitura (dois `fread` com falha terminavam como "iguais"). Pico de disco: original + comprimido + cópia descomprimida | `reconstruct_lsrec(LsrecByteSink&)` e `ComparingByteSink`: a reconstrução é comparada com a origem enquanto é produzida, em blocos de 64 KiB, com `std::ifstream` (caminho largo no Windows). Erro de leitura (`read_error`) e diferença de bytes ou de tamanho (`mismatch`) são distintos. Não há segunda cópia em disco. `bench_suites_rt` usa o mesmo sink |
-| Classificação da origem na Arch P | A comparação provava fidelidade à origem, inclusive a uma origem com trailer danificado | `CaptureReader::audit_integrity()` de produção classifica a origem antes da conversão. `PostRotationResult` mantém separados: estado da origem, container íntegro, conversão lossless, publicação e publicação durável. `PostRotationStats` conta `sources_complete`, `sources_incomplete` e `sources_damaged`. Uma origem com o CRC do trailer corrompido é convertida sem perdas e registrada como danificada |
+| Arch P (`AsyncPostRotationCompressor`) | Could replace an existing destination; post post internal audit; had option to remove the original | Refuses existing destination; rebuilds `.lsrec` from the prepared output and compares byte to byte to source before publishing; failed sync of directory counts as failure; deletion of original has left code |
+| CRC saved block (`KeepInline`) from an already corrupted source | `audit_integrity` would not check CRC with payload and `reconstruct_lsrec` would mark `original_crcs_verified = true` always: the damaged origin appeared as `ByteExactComplete` (the bytes returned damaged, without repair, but the label said "verified") | The two functions confer each CRC stored (divided fragments gathered, header of the first fragment), count `source_crc_mismatches` and classify as `SourceCrcMismatchPreserved`; Arch P rejects this origin |
+| Reader cache budget | Counted only bytes of sample. In actual Roll 8ch (9,767 blocks in 7 chunks) the retained heat was 14,4× the count in `DecompressedChunk` and 21,7× in `SampleWindow` | `put_cache` measures input (capabilities, `sizeof(SampleBatch)` = 944 B, overhead per allocation, nodes of LRU): 0,8–1,3× on all drives, Roll and Triggered |
+| Competing reading | Not validated | 4 threads, each with its `ArchEV2Reader` on the same file (cache by chunk and window, 3 in exchange order and audit): 0 divergences in relation to sequential reading and 0 warnings of TSan, Roll and Triggered |
+| Central Fragment of Corrupt Split Block | No test | The block never returns as valid: the reconstruction discards and marks `truncated_incomplete_blocks_dropped`, and the sample window does not return it whole |
+| `deadline_policy` with physical captures of this review (saak segment Roll 8ch, Roll r8, Scan 1ch, Triggered 8ch and mask 0x55, Float32 reconfiguration and simulator) | — | 196/196 identical reconstructions byte to byte; Roll 8ch with 1 timeframes: 2,12×, 30 s: 4,93× (CRC omitted); Triggered 8ch: 2,08× |
 
-Testes novos: `SplitReassemblerStateMachine`, `MissingSplitStartKeepsTrailerOutAndClassification` (com o ponto de falha `SkipSplitStartSlice`, que omite o primeiro `SplitStart` e mantém todos os chunks válidos e o footer coerente; roda com CRC guardado e omitido), `ComparingByteSinkChecksBytesAndLength` e `PostRotationClassifiesSourceWithProductionAudit`.
+The compression ratio measures the logical size of the files. It does not equal the reduction of physical writing in flash memory: the pendrive controller saves on pages and self deletion blocks, and small closed Chunks by term, `fsync` frequent and ext4 metadata can record much more physical bytes than the file grows. The wear reduction has not been measured.
 
-A leitura por janela (`read_sample_window`) mantém uma montagem própria e tolerante, porque uma janela pode começar no meio de um bloco.
+New tests: `CorruptedSplitFragmentIsNeverReassembledAsValid`, `CacheBudgetCountsPerBatchOverheadOfSmallBlocks` (failure in 2 and 5 units with the old count), and the `KeepInline` case in `ColumnarMetadataNonMonotonicTsAndCrcReconstruct` (three expectations failed before). The reasons come from CH1/CH8 in the calibration square and CH2–CH7 with loose cables, and do not estimate automotive signals.
+
+### 8.2 Reassembly contracts and Arch P (02/12/2026 revision)
+
+| Item | Antes | Agora |
+|---|---|---|
+| Reassembly of split blocks | Two implementations. The audit opened an accumulator whenever the sequence changed, even in a `SplitMid`/`SplitEnd` without beginning; the reconstruction followed `SplitStart`/`Mid`/`End`. None limited the accumulated size | `SplitReassembler`, a state machine used by the two. A continuation requires open block with the same identity (sequence, timestamp, mask, flags and CRC saved); only the last slice leads to cheating words; the accumulated payload is limited to `MAX_BLOCK_PAYLOAD_BYTES` (50 MiB). Invalid transition, lost chunk or exceeded limit discard the block and count loss once per logical block (`blocks_dropped`). `blocks_recovered` has started counting logical blocks, and `fragments_read` counts the slices |
+| Trailer `LSEND01` in reconstruction | Restored with `chunks_lost == 0`, even with incomplete discarded blocks | It is only restored without lost chunk, no discarded block and with `total_blocks`/`total_samples_per_channel` from the trailer equal to that that was reassembled (`trailer_totals_mismatch`). The totals conference also takes a missing slice when the CRC is omitted, in which case the identity does not distinguish. In these cases the rating is `ContainerCorruptedRecovered`, except when there is CRC of divergent origin, which takes precedence (`SourceCrcMismatchPreserved`) |
+| Arch P Lossless Comparison | Reconstructed a complete temporary `.lsrec` and compared it with `fread`, without checking read error (two failed `fread` ending as "equals"). Disk Peak: Original + compressed + uncompressed copy | `reconstruct_lsrec(LsrecByteSink&)` and `ComparingByteSink`: the reconstruction is compared to the source while it is produced, in blocks of 64 KiB, with `std::ifstream` (wide path on Windows). Reading error (`read_error`) and byte or size difference (`mismatch`) are distinct. There is no second copy on disk. `bench_suites_rt` uses the same sink |
+| Arch P origin rating | The comparison proved loyalty to the source, including a damaged trailer origin | `CaptureReader::audit_integrity()` production classifies the origin before conversion. `PostRotationResult` keeps separate: state of origin, intact container, lossless conversion, publication and durable publication. `PostRotationStats` account `sources_complete`, `sources_incomplete` and `sources_damaged`. An origin with the CRC of the corrupted trailer is converted lossless and registered as damaged |
+
+New tests: `SplitReassemblerStateMachine`, `MissingSplitStartKeepsTrailerOutAndClassification` (with the `SkipSplitStartSlice` failure point, which omits the first `SplitStart` and keeps all chunks valid and the footer consistent; runs with CRC saved and omitted), `ComparingByteSinkChecksBytesAndLength` and `PostRotationClassifiesSourceWithProductionAudit`.
+
+Reading by window (`read_sample_window`) maintains a proper and tolerant mount, because a window can start in the middle of a block.
 
 ---
 
-## 9. Produção: fsync da rotação fora da thread de escrita
+## 9. Production: spin fsync out of write thread
 
-Medições com o `librescope_acqd` de produção (`.lsrec` sem compressão), simulador de 4 canais Float32 (~3,2 MB/s, 50 blocos/s), rotação a cada 10 s com `--sync-on-close`, 75 s, no pendrive USB. "Sob pressão" = outro processo gravando arquivos de 256 MB com `conv=fsync` em loop no mesmo pendrive. Antes = binário da `main`; depois = esta branch (fsync da rotação em segundo plano, 4.096 slots, teto de RAM automático de 352 MiB). Todas as execuções: 3.750 blocos, 0 recusados, 0 gaps.
+Measurements with `librescope_acqd` production (`.lsrec` without compression), 4 canais Float32 (~3.2 MB/s, 50 blocos/s), rotation every 10 s com `--sync-on-close`, 75 s, no pendrive USB. "Under pressure" = another process recording files from 256 MB with `conv=fsync` in loop on the same drive. Before = torque of `main`; then = this branch (fsync of the rotation in the background, 4,096 slots, teto de RAM automatic 352 MiB). All executions: 3,750 blocks, 0 recusados, 0 gaps.
 
-| Cenário | Versão | Rotação máx. (thread de escrita) | Espera máx. na fila | Pico da fila | Pico de bytes na fila | Sync do segmento (em 2º plano) |
+| Scene | Version | Max. Rotation (thread writing) | Wait max. in line | Queue Peak | Byte Peak in Queue | Segment sync (in 2nd plane) |
 |---|---|---:|---:|---:|---:|---:|
-| Sem pressão | antes | 1.125 ms | 1.107 ms | 57 / 1024 | 3,7 MB | — |
-| Sem pressão | **depois** | **1,6 ms** | **38 ms** | **3** / 4096 | 0,2 MB | 991 ms |
-| Sob pressão #1 | antes | 6.492 ms | 6.469 ms | 325 / 1024 | 21,1 MB | — |
-| Sob pressão #1 | **depois** | **1,9 ms** | 3.188 ms | 160 / 4096 | 10,4 MB | 14.984 ms |
-| Sob pressão #2 | antes | **10.906 ms** | 10.887 ms | **546 / 1024** | 35,5 MB | — |
-| Sob pressão #2 | **depois** | **3,5 ms** | 2.987 ms | 151 / 4096 | 9,8 MB | — |
+| No pressure | antes | 1.125 ms | 1.107 ms | 57 / 1024 | 3.7 MB | — |
+| No pressure | **after** | **1.6 ms** | **38 ms** | **3** / 4096 | 0.2 MB | 991 ms |
+| Under pressure #1 | antes | 6.492 ms | 6.469 ms | 325 / 1024 | 21.1 MB | — |
+| Under pressure #1 | **after** | **1.9 ms** | 3.188 ms | 160 / 4096 | 10.4 MB | 14.984 ms |
+| Under pressure #2 | antes | **10.906 ms** | 10.887 ms | **546 / 1024** | 35.5 MB | — |
+| Under pressure #2 | **after** | **3.5 ms** | 2.987 ms | 151 / 4096 | 9.8 MB | — |
 
-- A rotação deixa de travar a gravação: de 1,1–10,9 s para 1,6–3,5 ms. O fsync continua acontecendo (até 15 s sob pressão), mas numa thread própria.
-- Sob pressão, ainda sobram travamentos de ~3 s num `write`/`fflush` comum: o pendrive saturado pelo outro processo bloqueia a escrita no kernel. Isso só a folga da fila absorve: 4.096 blocos ≈ 82 s nesta taxa, e 352 MiB de teto ≈ 110 s.
-- Na execução #2 da versão antiga a fila chegou a 546 de 1.024 blocos (53%). Um travamento ~2× maior teria encerrado a gravação com a política padrão `stop`.
-- Recomendação de hardware: um SSD reduz os dois tempos (fsync e escrita sob concorrência). As mudanças acima continuam valendo com SSD, porque o travamento vem da disputa pelo mesmo dispositivo, que também acontece num SSD sob carga, só que em escala menor.
+- The rotation stops locking the recording: from 1,1–10.9 s to 1,6–3.5 ms. The fsync keeps happening (until 15 s under pressure), but in a thread of its own.
+- Under pressure, there are still locks of ~3 s on a common `write`/`fflush`: the pendrive saturated by the other process blocks the writing in the kernel. That's just the line break absorbs: 4,096 blocks . . 82 s at this rate, and 352 MiB ceiling . . 110 s.
+- On execution #2 from the old version the queue reached 546 de 1,024 blocks (53%). Um travamento ~2× greater would have closed the recording with the standard policy `stop`.
+- Hardware Recommendation: a SSD reduces both times (fsync and written under competition). The above changes continue to be valid with SSD, because the lock comes from the dispute for the same device, which also happens on a SSD under load, only on a smaller scale.
 
-Evidências: `/home/pi/librescope-pi4-evidence/r4/` (`baseline*`, `new*`, `repeat.txt`).
+Evidence: `/home/pi/librescope-pi4-evidence/r4/` (`baseline*`, `new*`, `repeat.txt`).
 
-## 10. Verificação
+## 10. Check
 
-| Verificação | Resultado |
+| Verification | Result |
 |---|---|
-| `test_lsrec_compression` (Release, inclui `ChunkDeadlinePolicyAndFsyncCadence`) | 12/12 PASS; 14/14 após a validação de 02/12/2026 (§8.1) |
-| `librescope_tests` (produção; inclui `PendingProbeKeepsFlushingWhileSinkHoldsData`, `MemoryBudgetCapsBacklogAndReleasesItAfterDrain`, `BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure`) | 308 PASS, 7 SKIP (arquivos AMR / locale ausentes, sem relação) |
+| `test_lsrec_compression` (Release, inclui `ChunkDeadlinePolicyAndFsyncCadence`) | 12/12 PASS; 14/14 after validation of 02/12/2026 (§8.1) |
+| `librescope_tests` (production; includes `PendingProbeKeepsFlushingWhileSinkHoldsData`, `MemoryBudgetCapsBacklogAndReleasesItAfterDrain`, `BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure`) | 308 PASS, 7 SKIP (AMR / locale files missing, unrelated) |
 | CTest `TestDoctorPassive`, `TestLinuxInstalledHeadless` | 2/2 PASS |
-| Clang 22 TSan (`halt_on_error=1`), código final: `RecordingQueue*`, `CaptureRotation*`, `CaptureRecording*` + `test_lsrec_compression` | 45/45 + 12/12 PASS, 0 races |
-| Gravações de §9: manifesto final, segmentos auditados | `final=true`, 0 gaps, `Complete` |
-| `deadline_policy`: reconstrução comparada byte a byte com o original | 196/196 PASS |
+| Clang 22 TSan (`halt_on_error=1`), final code: `RecordingQueue*`, `CaptureRotation*`, `CaptureRecording*` + `test_lsrec_compression` | 45/45 + 12/12 PASS, 0 races |
+| §9 recordings: final manifesto, audited segments | `final=true`, 0 gaps, `Complete` |
+| `deadline_policy`: reconstruction compared byte to byte with original | 196/196 PASS |
 
 ## 11. Comandos
 

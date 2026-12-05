@@ -1,108 +1,108 @@
-# Especificação dos Formatos de Arquivos Legados e Configurações
+# Specification of Legacy File Formats and Settings
 
-**Status:** Evidência parcial de interoperabilidade (G06 e C13)
+**Status:** Partial evidence of interoperability (G06 and C13)
 
-**Alvos Engenheirados:** `Hantek1008C/Scope.exe` v1.0.14, `Hantek1008C/MeasDll.dll`, arquivos de dados originais (`Default.set`, `Auto/wfm/*.amr`, `*.squ`)  
-**Módulos de Paridade:** `hantek::storage::SquFormat`, `hantek::storage::RfcFormat`, `hantek::core::AmrParser`, `hantek::core::AmrWriter`, `hantek::storage::LegacyTsvExporter`.
-
----
-
-## 1. Visão Geral dos Formatos Proprietários
-
-O ecossistema original do Hantek 1008C utiliza cinco extensões binárias proprietárias e um conjunto de exportações textuais disfarçadas:
-
-| Extensão | Função Principal | Tamanho Típico | Assinatura Mágica | Módulo LibreScope |
-| :--- | :--- | :--- | :--- | :--- |
-| `.amr` | Formas de onda de referência automotiva (87 presets em `Auto/wfm/`) | Variável ($26 + 16C + 4CP$) | `HTK-DSO-AM` / `HTK-NEW-AM` | `hantek::core::AmrParser` |
-| `.squ` | Padrões do gerador programável de sinais lógicos (8 trilhas D0..D7) | Exatos 2.926 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::SquFormat` |
-| `.rfc` | Formas de onda de referência para sobreposição no osciloscópio | $8 + 2P$ bytes | Sem string mágica (cabeçalho 8B) | `hantek::storage::RfcFormat` |
-| `.set` | Configurações da aplicação original (`Default.set`) | 3.074 bytes na amostra descrita | `HTK-DSO\0` (16B UTF-16LE) | Importação parcial de ajustes verticais para sessão JSON via CLI e no modo Sintético da GUI. |
-| `.dfr`/`.drc` | Nome-base e segmentos do Data Recorder | Variável por segmento | Gravação e replay DRC verificados em Demo, incluindo o nome-base DFR | Exportação headless para CSV e inspeção de segmentos no Qt Quick. |
-| `.csv`/`.txt`| Exportação de dados tabulares e metadados de amostragem | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
-| `.xls`/`.doc`| Exportação direta para Excel/Word (texto tabulado puro TSV) | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
+**Engineered Targets:** `Hantek1008C/Scope.exe` v1.0.14, `Hantek1008C/MeasDll.dll`, original data files (`Default.set`, `Auto/wfm/*.amr`, `*.squ`)\
+**Parity modules:**`hantek::storage::SquFormat`, `hantek::storage::RfcFormat`, `hantek::core::AmrParser`, `hantek::core::AmrWriter`, `hantek::storage::LegacyTsvExporter`.
 
 ---
 
-## 2. Formato SQU (Sequenciador do Gerador de Sinais)
+## 1. Owner Format Overview
 
-Identificado nas rotinas `FUN_004589d0` e `FUN_00458bf0` de `Scope.exe`. O arquivo possui **sempre exatamente 2.926 bytes**, divididos em 46 bytes de cabeçalho e 2.880 bytes de tabela de pontos.
+The original Hantek 1008C ecosystem uses five proprietary binary extensions and a set of disguised textual exports:
 
-### 2.1 Layout do Cabeçalho (46 bytes)
-
-| Offset (Hex) | Offset (Dec) | Tamanho | Tipo (Little-Endian) | Campo / Descrição |
+| Extension | Main Function | Typical Size | Magic Signature | Module LibreScope |
 | :--- | :--- | :--- | :--- | :--- |
-| `0x0000` | 0 | 16 bytes | `wchar_t[8]` (UTF-16LE) | Mágica: `48 00 54 00 4B 00 2D 00 44 00 53 00 4F 00 00 00` (`L"HTK-DSO\0"`) |
-| `0x0010` | 16 | 8 bytes | `double` (IEEE-754 float64)| `speed_us`: Período/duração de cada passo em microssegundos (ex: 50.0, 100.0) |
-| `0x0018` | 24 | 2 bytes | `uint16_t` | `num_tracks`: Número de trilhas digitais ativas (sempre 8 para D0..D7) |
-| `0x001A` | 26 | 4 bytes | `uint32_t` | `num_points`: Número de pontos ativos na sequência ($1 \le N \le 1440$) |
-| `0x001E` | 30 | 16 bytes | `uint8_t[16]` | `reserved`: Bytes zerados reservados para alinhamento |
+| `.amr` | Automotive reference waveforms (87 presets in `Auto/wfm/`) | Variable ($26 + 16C + 4CP$) | `HTK-DSO-AM` / `HTK-NEW-AM` | `hantek::core::AmrParser` |
+| `.squ` | Programmable logic signal generator (8 tracks D0..D7) | Exatos 2,926 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::SquFormat` |
+| `.rfc` | Reference waveforms for oscilloscope overlap | $8 + 2P$ bytes | No magic string (header 8B) | `hantek::storage::RfcFormat` |
+| `.set` | Original application settings (`Default.set`) | 3,074 bytes in the sample described | `HTK-DSO\0` (16B UTF-16LE) | Partial import of vertical adjustments for JSON session via CLI and in GUI Synthetic mode. |
+| `.dfr`/`.drc` | Basename and Recorder Date segments | Segment variable | Record and replay DRC checked in Demo, including the DFR base name | Headless export to CSV and segment inspection in Qt Quick. |
+| `.csv`/`.txt`| Export of tabular data and sampling metadata | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
+| `.xls`/`.doc`| Direct export to Excel/Word (pure tabulated text TSV) | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 
-### 2.2 Layout do Bloco de Amostras (2.880 bytes)
+---
 
-Iniciando no offset `0x002E` (46 bytes), existem exatamente 1.440 palavras de 16 bits (`uint16_t` little-endian), totalizando $1440 \times 2 = 2880$ bytes:
-- Cada palavra corresponde a um passo no tempo.
+## 2. SQU Format (Signal Generator Sequencer)
+
+Identified in Routines `FUN_004589d0` e `FUN_00458bf0` de `Scope.exe`. The file has **always exactly 2,926 bytes**, divided into 46 bytes of header and 2,880 bytes of point table.
+
+### Header 2.1 Layout (46 bytes)
+
+| Offset (Hex) | Offset (Dec) | Tamanho | Tipo (Little-Endian) | Field / Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x0000` | 0 | 16 bytes | `wchar_t[8]` (UTF-16LE) | Magic: `48 00 54 00 4B 00 2D 00 44 00 53 00 4F 00 00 00` (`L"HTK-DSO\0"`) |
+| `0x0010` | 16 | 8 bytes | `double` (IEEE-754 float64)| `speed_us`: Período/duração of each step in microseconds (e.g. 50.0, 100.0) |
+| `0x0018` | 24 | 2 bytes | `uint16_t` | `num_tracks`: Number of active digital tracks (always 8 for D0..D7) |
+| `0x001A` | 26 | 4 bytes | `uint32_t` | `num_points`: Number of subsequent active points ($1 \le N \le 1440$) |
+| `0x001E` | 30 | 16 bytes | `uint8_t[16]` | `reserved`: Zero Bytes reserved for alignment |
+
+### Sample Block 2.2 Layout (2.880 bytes)
+
+Starting at the `0x002E` offset (46 bytes), there are exactly 1.440 16 bit words (`uint16_t` little-endian), totaling $1440 \times 2 = 2880$ bytes:
+- Each word corresponds to a step in time.
 - O bit $k$ ($0 \le k \le 7$) no byte menos significativo representa o nível lógico da trilha $D_k$ ($0 = \text{Baixo/0V}$, $1 = \text{Alto/5V}$):
   $$\text{Bit } 0 = D_0, \quad \text{Bit } 1 = D_1, \quad \dots, \quad \text{Bit } 7 = D_7$$
-- O byte mais significativo da palavra permanece zero.
+- The most significant byte of the word remains zero.
 
 ---
 
-## 3. Formato RFC (Curvas de Referência do Osciloscópio)
+## 3. RFC format (Oscilloscope Reference Curves)
 
-Descompilado em `Scope.exe` em `0x004619c0` (abertura), `0x004626d0` (leitura dos dados) e `0x00442e80` (gravação dos dados).
+Decompiled in `Scope.exe` in `0x004619c0` (opening), `0x004626d0` (data reading) and `0x00442e80` (data recording).
 
-### 3.1 Layout do Cabeçalho (8 bytes)
+### Header 3.1 Layout (8 bytes)
 
-| Offset | Tamanho | Tipo (Little-Endian) | Campo / Descrição |
+| Offset | Tamanho | Tipo (Little-Endian) | Field / Description |
 | :--- | :--- | :--- | :--- |
-| `0x00` | 4 bytes | `uint32_t` | `num_points`: Quantidade de amostras gravadas (típico: 512, 4000) |
-| `0x04` | 2 bytes | `uint16_t` | `volt_div`: Código da base de tensão ($V/\text{div}$) no instante da captura |
-| `0x06` | 2 bytes | `uint16_t` | `zero_pos`: Posição do zero da linha de base ADC (offset de zero) |
+| `0x00` | 4 bytes | `uint32_t` | `num_points`: Quantity of recorded samples (typical: 512, 4000) |
+| `0x04` | 2 bytes | `uint16_t` | `volt_div`: Voltage base code ($V/\text{div}$) at capture time |
+| `0x06` | 2 bytes | `uint16_t` | `zero_pos`: Baseline zero position ADC (zero offset) |
 
-### 3.2 Layout dos Dados ($N \times 2$ bytes)
+### 3.2 Data Layout ($N \times 2$ bytes)
 
-Imediatamente após o offset `0x08`:
-- Array de `num_points` inteiros sinalizados de 16 bits (`int16_t` little-endian).
-- Cada valor representa a contagem ADC da amostra capturada.
-- No caso de canal invertido, os valores são armazenados negados (`-sample`), conforme rotina `0x00442f58`.
-- Fórmula do tamanho total do arquivo:
+Immediately after the `0x08` offset:
+- `num_points` integer array signaled 16 bits (`int16_t` little-endian).
+- Each value represents the ADC count of the captured sample.
+- In the case of inverted channel, the values are stored denied (`-sample`), as routine `0x00442f58`.
+- Total file size formula:
   $$\text{Tamanho}_{\text{RFC}} = 8 + (2 \times \text{num\_points}) \text{ bytes}$$
 
 ---
 
-## 4. Formato AMR (Formas de Onda Automotivas)
+## 4. AMR format (Automotive Waveforms)
 
-Documentado em `docs/reverse-engineering/waveform-formats.md` e verificado contra os 87 arquivos de `Auto/wfm/*.amr`:
-1. **Cabeçalho (26 bytes):**
-   - Mágica: 20 bytes UTF-16LE `L"HTK-DSO-AM"` (formato de precisão simples) ou `L"HTK-NEW-AM"` (formato de contagens cruas).
+Documented in `docs/reverse-engineering/waveform-formats.md` and verified against 87 files from `Auto/wfm/*.amr`:
+1. **Header (26 bytes):**
+   - Magic: 20 bytes UTF-16LE `L"HTK-DSO-AM"` (simple precision format) or `L"HTK-NEW-AM"` (raw count format).
    - `num_channels`: 2 bytes (`uint16_t`).
    - `num_points`: 4 bytes (`uint32_t`).
 2. **Escalas ($16 \times C$ bytes):**
-   - Par `double` ($V_{\max}, V_{\min}$) para cada canal.
-3. **Amostras:**
-   - Float32 em Volts (`HTK-DSO-AM`) ou int16 ADC (`HTK-NEW-AM`) por canal contíguo.
+   - Par `double` ($V_{\max}, V_{\min}$) for each channel.
+3. **Samples:**
+   - Float32 in Volts (`HTK-DSO-AM`) or int16 ADC (`HTK-NEW-AM`) per contiguous channel.
 
 ---
 
 ## 5. Formato SET (`Default.set`)
 
-As cópias local e instalada de `Default.set` têm **3.074 bytes** e os 36 primeiros bytes coincidem. Os hashes são distintos e estão registrados no [inventário](binary-inventory.md). A primeira diferença no conteúdo está em `0x66`. Ao todo, 1.437 bytes diferem.
-- **0x00..0x0F (16 bytes):** Assinatura mágica UTF-16LE `L"HTK-DSO\0"`.
-- **0x10..0x23 (20 bytes):** A sequência contém `00 00 02 00`, seguida por três palavras de 32 bits em little endian compatíveis com `192.168.1.20`, `255.255.255.0` e `192.168.1.1`, e `50 C3 03 00`. A palavra de 16 bits `0xC350` é compatível com a porta 50.000. A função dos demais bytes depende da rotina de leitura.
-- **0x24..0xC01 (3.038 bytes):** O conteúdo varia entre as duas amostras. No trecho a partir de `0xB4`, vários bytes alternados mudam juntos.
+The local and installed copies of `Default.set` have **3,074 bytes** and the first 36 bytes coincide. Hashes are distinct and are registered in [inventory](binary-inventory.md). The first difference in content is in `0x66`. In all, 1,437 bytes differ.
+- **0x00..0x0F (16 bytes):**Magic signature UTF-16LE `L"HTK-DSO\0"`.
+- **0x10..0x23 (20 bytes):**The sequence contains `00 00 02 00`, followed by three words of 32 bits in little endian compatible with `192.168.1.20`, `255.255.255.0` and `192.168.1.1`, and `50 C3 03 00`. The word 16 bits `0xC350` is compatible with the 50.000 port. The function of the other bytes depends on the reading routine.
+- **0x24..0xC01 (3,038 bytes):** The content varies between the two samples. In the stretch from `0xB4`, several alternate bytes change together.
 
-O Ghidra mostrou dois caminhos para o mesmo nome no PE32 `Scope.exe` do inventário, com base `0x00400000`. O literal UTF-16 de caminho está em VA `0x0048BF90` e a assinatura em `0x00491E84`.
+The Ghidra showed two paths to the same name in the PE32 `Scope.exe` inventory based on `0x00400000`. The literal UTF-16 path is in VA `0x0048BF90` and the signature in `0x00491E84`.
 
-- O leitor curto em `0x004597D0` (RVA `0x597D0`) confere sete unidades UTF-16 e lê apenas até `0x21`, inclusive. O escritor em `0x0045A0C0` usa a mesma sequência de larguras. Os campos de `0x12`, `0x14`, `0x18`, `0x1C` e `0x20` correspondem, nessa ordem, aos deslocamentos `+0x264`, `+0x268`, `+0x270`, `+0x274` e `+0x26C` no objeto desse leitor.
-- O caminho de abertura em `0x0046C200` chama `0x00461BB0`, que confere a assinatura e chama `0x00462790` e, por essa função, `0x0043F5E0`. O leitor completo consome as mesmas larguras até `0x21`, lê uma palavra em `0x22` para o campo `+0x115F8`, e começa a ler registros condicionais a partir de `0x24`. A palavra de `0x22` vale 3 nas duas amostras e aparece como índice de canal de fallback no leitor. O caminho de escrita chama `0x004641A0` → `0x00464520` → `0x00442FC0`.
+- The short reader in `0x004597D0` (RVA `0x597D0`) gives seven UTF-16 units and reads only until `0x21`, including. The writer in `0x0045A0C0` uses the same width sequence. The `0x12`, `0x14`, `0x18`, `0x1C` and `0x20` fields correspond in this order to the `+0x264`, `+0x268`, `+0x270`, `+0x274` and `+0x26C` offsets in the object of that reader.
+- The opening path in `0x0046C200` calls `0x00461BB0`, which confers the signature and calls `0x00462790` and, by this function, `0x0043F5E0`. The complete reader consumes the same widths up to `0x21`, reads a word in `0x22` to the `+0x115F8` field, and starts reading conditional records from `0x24`. The word of `0x22` is worth 3 in both samples and appears as a fallback channel index in the reader. The writing path calls `0x004641A0` → `0x00464520` → `0x00442FC0`.
 
-O encadeamento e as larguras acima foram verificados estaticamente. A correspondência dos campos de aquisição e do restante do arquivo ainda requer gravações com uma alteração por vez no original.
+The chaining and the above widths have been checked statically. Matching the acquisition fields and the rest of the file still requires recordings with one change at a time in the original.
 
-### Registros dos oito canais
+### Eight channel logs
 
-Em `0x00442FC0`, o escritor percorre oito índices. Para cada um, grava um DWORD a partir de `this + 0x17EEC + índice * 0xA0`. Quando o DWORD vale zero, o registro termina após quatro bytes. Quando é diferente de zero, seguem 26 bytes, com a sequência de larguras abaixo. O leitor `0x0043F5E0` chama `0x004417E0` com o DWORD e o índice e só lê o restante quando o DWORD é não nulo.
+In `0x00442FC0`, the writer goes through eight indexes. For each, he writes a DWORD from `this + 0x17EEC + índice * 0xA0`. When the DWORD is zero, the record ends after four bytes. When it is different from zero, follow 26 bytes, with the sequence of widths below. The `0x0043F5E0` player calls `0x004417E0` with DWORD and the index and only reads the rest when the DWORD is non-zero.
 
-| Offset no registro | Largura em bytes | Campo de origem no escritor, sem stride |
+| Offset no registro | Width in bytes | Field of origin in the writer, without stride |
 |---:|---:|---:|
 | `0x00` | 4 | `+0x17EEC` |
 | `0x04` | 2 | `+0x17EF0` |
@@ -115,19 +115,19 @@ Em `0x00442FC0`, o escritor percorre oito índices. Para cada um, grava um DWORD
 | `0x16` | 4 | `+0x17F04` |
 | `0x1A` | 4 | `+0x17F08` |
 
-As duas cópias de `Default.set` contêm o mesmo primeiro registro de 30 bytes em `0x24`, seguido de sete registros de quatro bytes com DWORD zero. Essa sequência termina em `0x5E`, onde o escritor emite uma palavra de `+0x183E0` e um DWORD de `+0x117F4`. A tabela identifica a serialização observada. Os valores apresentados na interface ainda precisam de validação diferencial.
+The two copies of `Default.set` contain the same first record of 30 bytes in `0x24`, followed by seven records of four bytes with DWORD zero. This sequence ends in `0x5E`, where the writer issues a word of `+0x183E0` and a DWORD of `+0x117F4`. The table identifies the observed serialization. The values shown in the interface still need differential validation.
 
-O campo `+0x17EF0` passa pelo setter `0x00441A90`, que aceita índices 0–8 e consulta a tabela de escala vertical em `this + 0x11600 + índice * 8`. O campo `+0x17EF4` alimenta `0x00438920`, que mapeia, por exemplo, 0 para ponta 1× e 1 para ponta 10×. Esses usos sustentam a interpretação dos índices. A inspeção ainda mostra os campos brutos.
+The `+0x17EF0` field passes the `0x00441A90` setter, which accepts 0–8 indexes and consults the vertical scale table in `this + 0x11600 + índice * 8`. The `+0x17EF4` field feeds `0x00438920`, which maps, for example, 0 to 1× and 1 to 10× tip. These uses support the interpretation of the indices. The inspection still shows the raw fields.
 
-Execute `python tools/reverse_engineering/inspect_scope_set.py arquivo.set` para inspecionar essa seção em JSON. As duas cópias produziram o mesmo resultado, com referência 3, primeiro registro com flag 1, campos `[8, 0, 0, 0, 1, 2923, 2923, 65535, 65535]` e fim da seção em 94. O inspetor rejeitou todos os 94 cortes antes do fim da seção. O conteúdo posterior permanece fora da inspeção.
+Execute `python tools/reverse_engineering/inspect_scope_set.py arquivo.set` to inspect this section in JSON. The two copies produced the same result, with reference 3, first record with flag 1, `[8, 0, 0, 0, 1, 2923, 2923, 65535, 65535]` fields and end of section in 94. The inspector rejected all 94 cuts before the end of the section. The later content remains out of inspection.
 
-No Scope.exe com título de versão 1.0.30, o menu File expõe Load Setup (ID `0x8056`) e Save Setup (`0x8057`). Foram preparadas cópias que alteram isoladamente o índice de escala do primeiro canal em `0x28` (8 para 6) e o de ponta em `0x2C` (0 para 1). Em modo Demo, no desktop privado, as tentativas de inicialização e seleção pelo diálogo não atingiram os breakpoints de leitura `Scope+0x61BB0`, `Scope+0x3F5E0`, `Scope+0x3F72D` e `Scope+0x3F7DA`. Os logs locais `set-run-*.log` e `set-explicit-*.log` ficam em `.work/generator-evidence/scope-csv-index-probe`. Essa execução identifica o ponto de entrada do menu, sem confirmar que o arquivo selecionado chegou ao leitor. A validação diferencial ainda está em aberto.
+In Scope.exe with version title 1.0.30, the File menu displays Load Setup (ID `0x8056`) and Save Setup (`0x8057`). Copies that alone change the scale index of the first channel in `0x28` (8 to 6) and the tip index in `0x2C` (0 to 1) have been prepared. In Demo mode, on the private desktop, the attempts to boot and select by dialog did not reach the reading breakpoints `Scope+0x61BB0`, `Scope+0x3F5E0`, `Scope+0x3F72D` and `Scope+0x3F7DA`. The local `set-run-*.log` and `set-explicit-*.log` logs are in `.work/generator-evidence/scope-csv-index-probe`. This execution identifies the entry point of the menu, without confirming that the selected file has reached the reader. The differential validation is still open.
 
-O mapa de mensagens MFC começa a registrar esses dois comandos em VA `0x0048AA78` (offset PE `0x89E78`). A primeira entrada associa `WM_COMMAND (0x111)` e ID `0x8056` a VA `0x0040A600`. A entrada seguinte, 24 bytes adiante, associa `0x8057` a `0x0040A720`. A leitura só chama `0x00461BB0` se o diálogo “Load Setup File...” retornar `IDOK (1)`, testado em `0x0040A683`. A gravação obtém o caminho do diálogo e chama `0x004641A0`. Na tentativa adicional em Demo, CDB listou os pontos do manipulador e do teste de retorno como habilitados após a resolução do endereço pelo módulo carregado, mas nenhum deles registrou execução. Log local `set-menu-hw-baseline.log`.
+The MFC message map starts to record these two commands in VA `0x0048AA78` (offset PE `0x89E78`). The first entry associates `WM_COMMAND (0x111)` and ID `0x8056` to VA `0x0040A600`. The next entry, 24 bytes below, associates `0x8057` to `0x0040A720`. Reading only calls `0x00461BB0` if the “Load Setup File...” dialog returns `IDOK (1)`, tested on `0x0040A683`. The recording takes the dialogue path and calls `0x004641A0`. In the additional Demo attempt, CDB listed the manipulator and return test points as enabled after the address resolution by the loaded module, but none of them registered execution. Log local `set-menu-hw-baseline.log`.
 
-A repetição corrigiu dois problemas da automação. Os handles passaram a ser comparados explicitamente com `IntPtr.Zero`, e os arquivos foram colocados no diretório corrente do diálogo. A inspeção em `Scope+0x61CF1` mostrou que o diálogo resolvia o nome nesse diretório. Na primeira tentativa com o arquivo em outro local, `CFile::Open` retornou zero.
+The repetition fixed two automation problems. Handles were explicitly compared with `IntPtr.Zero`, and files were placed in the current directory of the dialog. The inspection on `Scope+0x61CF1` showed that the dialogue solved the name in that directory. In the first attempt with the file in another location, `CFile::Open` returned zero.
 
-Com as três fixtures no diretório correto, o diálogo retornou 1, `CFile::Open` retornou 1 e o depurador confirmou a assinatura UTF-16. Em `Scope+0x3F72D`, antes da chamada ao setter, a primeira palavra na pilha foi 8, 6 e 8. Em `Scope+0x3F7DA`, antes da escrita de CX no campo de ponta, as palavras foram 0, 0 e 1, com EBX=0 para CH1. Cada variante alterou somente um byte da fixture original.
+With the three fixtures in the correct directory, the dialog returned 1, `CFile::Open` returned 1, and the debugger confirmed the UTF-16 signature. In `Scope+0x3F72D`, before the call to setter, the first word in the stack was 8, 6 and 8. In `Scope+0x3F7DA`, before writing CX in the cutting field, the words were 0, 0 and 1, with EBX=0 for CH1. Each variant changed only one byte of the original fixture.
 
 | Fixture | Byte alterado | SHA-256 |
 |---|---:|---|
@@ -135,21 +135,21 @@ Com as três fixtures no diretório correto, o diálogo retornou 1, `CFile::Open
 | Escala | `0x28` | `a0f37638e0559bd0e03edbf31e11a44146cf564a9f3006ec7b122ed07b715555` |
 | Ponta | `0x2C` | `31176afc025687ef7bfc767d01ad4821d10c003cea8e151f8359b9754ad4e4c9` |
 
-Os logs `set-differential-{baseline,scale,probe}.log` confirmam a transferência dos índices pelo leitor em Demo. A escala renderizada e a aplicação ao hardware ainda precisam de verificação.
+The `set-differential-{baseline,scale,probe}.log` logs confirm the transfer of the indexes by the Demo reader. The rendered scale and hardware application still need verification.
 
-Em nova execução no mesmo ponto, CDB leu os nove doubles de `ECX+0x11600`, usados por `0x00441A90`: 10, 20, 50, 100, 200, 500, 1.000, 2.000 e 5.000. Log `set-tables-baseline.log`. O inspetor identifica `vertical_scale_index` e `probe_index` em cada registro com flag não nula, além de manter os valores brutos. Ele não aplica a escala de exibição nem altera a configuração do aparelho.
+In new execution at the same point, CDB read the nine doubles of `ECX+0x11600`, used by `0x00441A90`: 10, 20, 50, 100, 200, 500, 1.000, 2.000, and 5.000. Log `set-tables-baseline.log`. The inspector identifies `vertical_scale_index` and `probe_index` in each record with a non-zero flag, and keeps the raw values. He does not apply the display scale nor changes the configuration of the device.
 
-No round-trip em Demo, cada uma das três fixtures foi aberta por Load Setup e salva em um nome novo por Save Setup. Os três arquivos de saída tinham 3.074 bytes e foram idênticos às respectivas entradas em todos os bytes, incluindo os pares de índices `(8,0)`, `(6,0)` e `(8,1)`. A tabela de SHA-256 acima também vale para essas saídas. O diálogo moderno “Save Setups As...” expôs o campo de nome com ID 1001 e confirmou a gravação pelo botão 1. Logs locais `set-save-{baseline,scale,probe}.log`, executados pelo script local `run-set-roundtrip.ps1` no diretório do probe. O ensaio cobre os três arquivos em Demo.
+In the round-trip in Demo, each of the three fixtures was opened by Load Setup and saved in a new name by Save Setup. The three output files had 3,074 bytes and were identical to the respective entries in all bytes, including the index pairs `(8,0)`, `(6,0)` and `(8,1)`. The table of SHA-256 above also applies to these outputs. The modern “Save Setups As...” dialog exposed the name field with ID 1001 and confirmed the recording by the 1 button. Local Logs `set-save-{baseline,scale,probe}.log`, run by the local script `run-set-roundtrip.ps1` in the probe directory. The test covers the three files in Demo.
 
-Para editar uma cópia de um SET existente, execute `python tools/reverse_engineering/inspect_scope_set.py entrada.set --channel 1 --vertical-scale-index 6 --output saida.set`. É possível informar `--probe-index` junto ou separadamente. A ferramenta requer um canal que já tenha os campos no arquivo, grava em destino exclusivo e copia os demais bytes. A validação cobre a seção de canais e a presença do início da seção seguinte. Os arquivos gerados com as alterações de CH1 coincidiram byte a byte com as duas variantes verificadas no Scope.exe. Também foi verificada a rejeição de destino existente, canal sem campos, índice de ponta fora da faixa e ausência da seção seguinte. O fluxo opera sobre um SET de referência e não aplica configurações no LibreScope.
+To edit a copy of an existing SET, run `python tools/reverse_engineering/inspect_scope_set.py entrada.set --channel 1 --vertical-scale-index 6 --output saida.set`. It is possible to inform `--probe-index` together or separately. The tool requires a channel that already has the fields in the file, saves them exclusively and copies the other bytes. Validation covers the channel section and the presence of the beginning of the next section. Files generated with CH1 changes coincided byte to byte with the two variants verified in Scope.exe. Existing destination rejection, channel without fields, tip index outside the track and absence of the next section was also verified. The flow operates over a SET reference and does not apply settings in LibreScope.
 
-Uma fixture de dois canais foi construída substituindo os quatro bytes de CH2 em `0x42` pelos 30 bytes do registro de CH1 e preservando os bytes posteriores. O Scope.exe em Demo atingiu o setter de escala e a escrita de ponta para os dois registros. Em `Scope+0x3F7DA`, EBX foi 0 e 1, respectivamente. Load Setup seguido de Save Setup preservou os 3.100 bytes, SHA-256 `c559d6b207cde6b0f96633e1591f9e6a4973339d2b902ab4c58adf895719b6a5`. O inspetor encontrou CH3 em `0x60` e fim da seção em `0x78`. Alterar a ponta de CH2 nessa fixture pela ferramenta trocou somente o byte em `0x4A`. Log local `set-save-two-channel.log` e arquivos `set-{roundtrip,saved}-two-channel-*.set`. A duplicação serviu para validar o layout e não determina quais parâmetros de CH1 são adequados para CH2 em bancada.
+A two-channel fixture was built by replacing the four bytes of CH2 in `0x42` with the 30 bytes of the CH1 record and preserving the later bytes. The Scope.exe in Demo reached the setter of scale and the cutting edge writing for both records. In `Scope+0x3F7DA`, EBX was 0 and 1, respectively. Load Setup followed by Save Setup preserved 3,100 bytes, SHA-256 `c559d6b207cde6b0f96633e1591f9e6a4973339d2b902ab4c58adf895719b6a5`. The inspector found CH3 in `0x60` and end of section in `0x78`. Change the tip of CH2 in this fixture for the tool has only changed the byte in `0x4A`. Local log `set-save-two-channel.log` and `set-{roundtrip,saved}-two-channel-*.set` files. The duplication served to validate the layout and does not determine which parameters of CH1 are suitable for CH2 on a bench.
 
-No diálogo Vertical Setup do Scope.exe 1.0.30 em Demo, o seletor de canal (controle 1008) abriu em CH1 após ajustar a referência em `0x22` para zero em todas as três fixtures. Os pares de índices `(8,0)`, `(6,0)` e `(8,1)` produziram `5.00V / x1`, `1.00V / x1` e `50.0V / x10` nos controles 1076 e 1154. O inspetor divide a tabela de `+0x11600` por 1.000 para expressar a escala nominal de entrada em V/div, e multiplica pelo fator decodificado pela tabela de `0x00438920` para informar a escala exibida. O cálculo coincidiu com as três leituras da interface. Esse resultado descreve a exibição da escala, sem aferição elétrica. Probe local `run-set-vertical.ps1`.
+In the Scope.exe 1.0.30 Vertical Setup dialog in Demo, the channel selector (1008 control) opened in CH1 after adjusting the reference in `0x22` to zero in all three fixtures. Pairs of `(8,0)`, `(6,0)` and `(8,1)` indexes produced `5.00V / x1`, `1.00V / x1` and `50.0V / x10` in the 1076 and 1154 controls. The inspector divides the `+0x11600` table by 1.000 to express the nominal entry scale in V/div, and multiplies by the decoded factor by the `0x00438920` table to inform the scale displayed. The calculation coincided with the three interface readings. This result describes the display of the scale, without electrical measurement. Probe local `run-set-vertical.ps1`.
 
-Com o índice de escala 8 (5 V/div na entrada), o mesmo teste em Demo verificou todos os índices de ponta no SET. Os controles 1076 e 1154 retornaram:
+With the 8 scale index (5 V/div in the input), the same Demo test checked all the cutting-edge indices in SET. The 1076 and 1154 controls returned:
 
-| Índice | Ponta | Escala exibida |
+| Contents | Ponta | Escala exibida |
 | --- | --- | --- |
 | 0 | x1 | 5.00V |
 | 1 | x10 | 50.0V |
@@ -164,28 +164,28 @@ Com o índice de escala 8 (5 V/div na entrada), o mesmo teste em Demo verificou 
 | 10 | CC1100(100A) | 500A |
 | 11 | CC1100(1100A) | 5.00kA |
 
-O JSON do inspetor mantém `input_volts_per_division` para a entrada e informa `display_amps_per_division` para os índices 6–11. Para os índices 0–5, informa `display_volts_per_division`. Os valores representam as escalas nominais observadas na interface.
+The inspector's JSON keeps `input_volts_per_division` for entry and informs `display_amps_per_division` for 6–11 indexes. For 0–5 indices, it reports `display_volts_per_division`. The values represent the nominal scales observed in the interface.
 
-O leitor headless `read_scope_set_channels()` em `hantek_core` consome o prefixo e os oito registros de canal. Ele preserva os índices brutos, retorna a escala nominal de entrada e os metadados da ponta quando o índice é conhecido e deixa o restante do arquivo no stream.
+The `read_scope_set_channels()` headless reader in `hantek_core` consumes prefix and eight channel records. It preserves raw indexes, returns nominal input scale and tip metadata when the index is known and leaves the rest of the file in the stream.
 
-O WORD de acoplamento fica em `+0x06` no registro do canal (`+0x17EF2` no objeto Scope, `0x2A` no primeiro registro). Em Demo, mantendo os demais bytes iguais e a referência de canal em CH1, os valores 0, 1 e 2 exibiram DC, AC e GND no ComboBox 1078 do diálogo Vertical Setup. Os logs locais são `set-save-field-control.log`, `set-save-field-2a.log` e `set-save-field-2a-2.log`. O inspetor Python e o leitor C++ preservam o índice e decodificam esses três valores. A importação de escala e ponta ainda deixa o acoplamento fora da aplicação à sessão. O ensaio em Demo verifica a exibição, sem confirmar o comportamento elétrico do Hantek.
+The WORD coupling is in `+0x06` in the channel record (`+0x17EF2` in the Scope object, `0x2A` in the first record). In Demo, keeping the other bytes equal and the channel reference in CH1, the 0, 1 and 2 displayed DC, AC and GND in ComboBox 1078 in the Vertical Setup dialogue. Local logs are `set-save-field-control.log`, `set-save-field-2a.log` and `set-save-field-2a-2.log`. The Python inspector and the C++ reader preserve the index and decode these three values. The scale and tip import still leaves the coupling out of the application to the session. The Demo trial checks the display, without confirming the electric behavior of the Hantek.
 
-O DWORD em `+0x0A` (`+0x17EFC`, CH1 em `0x2E`) controla **BW Limit**. Em Demo, a mudança 0 → 1 marcou o botão 1030. O DWORD em `+0x0E` (`+0x17F00`, CH1 em `0x32`) controla **Invert**. A mudança 1 → 0 desmarcou o botão 1150. Nos dois casos, `BM_GETCHECK` confirmou o estado e o botão ON/OFF 1075 permaneceu marcado. Logs de carregamento `set-save-check-{control,2e,32}.log` e script local `run-set-checks.ps1`. O limite de banda fica disponível como metadado. A inversão é aplicada à configuração do canal e ao perfil de calibração da sessão.
+DWORD in `+0x0A` (`+0x17EFC`, CH1 in `0x2E`) controls **BW Limit**. In Demo, the 0 change → 1 marked the 1030 button. DWORD in `+0x0E` (`+0x17F00`, CH1 in `0x32`) controls **Invert**. The 1 → 0 unscrew the 1150 button. In both cases, `BM_GETCHECK` confirmed the status and the ON/OFF 1075 button remained marked. `set-save-check-{control,2e,32}.log` loading logs and local script `run-set-checks.ps1`. Band limit is available as metadata. The inversion is applied to the channel configuration and session calibration profile.
 
-O DWORD inicial do registro também corresponde ao estado ON/OFF do canal no diálogo Vertical Setup do Scope. Com CH1 selecionado, os marcadores 1 e 2 exibiram ON e preservaram a escala de 5 V/div. Substituir o registro completo de CH1 por um DWORD zero, como nos sete registros vazios do arquivo original, exibiu OFF e 1 V/div. O ensaio usou `BM_GETCHECK` no botão 1075 em Demo, com o restante do arquivo preservado. O inspetor informa `enabled` para esse estado e a leitura C++ o representa pela presença do registro. A importação em modo Sintético restaura a seleção de canais pelos oito marcadores e conserva os demais ajustes dos canais sem registro ativo. Logs locais `set-save-marker-{control,zero,two}.log`.
+The initial DWORD of the record also corresponds to the ON/OFF state of the channel in the Vertical Scope Setup dialog. With selected CH1, 1 and 2 markers displayed ON and preserved the 5 scale V/div. Replace the full CH1 registry with a DWORD zero, as in the seven empty records of the original file, displayed OFF and 1 V/div. The test used `BM_GETCHECK` on the 1075 button in Demo, with the rest of the preserved file. The inspector informs `enabled` for this state and the C++ reading represents it by the presence of the record. Synth mode import restores channel selection by eight markers and keeps the remaining channel settings without active logging. Logs locais `set-save-marker-{control,zero,two}.log`.
 
-Em `ac15c446`, o probe local `.work/set-import-activation-audit.cpp` foi ligado ao `hantek_core` Release no WSL2. O JSON da sessão importada coincidiu com o inspetor Python na seleção dos oito canais e na escala e inversão dos canais ativos em 17 arquivos Scope Demo (16 hashes distintos). O conjunto inclui as 12 opções de ponta e um arquivo de dois canais ativos, SHA-256 `c559d6b207cde6b0f96633e1591f9e6a4973339d2b902ab4c58adf895719b6a5`. O diálogo informa quando o SET contém acoplamento diferente de DC ou limite de banda que ficam sem aplicação.
+In `ac15c446`, the local probe `.work/set-import-activation-audit.cpp` was connected to `hantek_core` Release in WSL2. The JSON of the imported session coincided with the Python inspector in the selection of the eight channels and in the scale and inversion of the active channels in 17 Scope Demo (16 hashes distinct). The set includes the 12 cutting-edge options and a two-channel active file, SHA-256 `c559d6b207cde6b0f96633e1591f9e6a4973339d2b902ab4c58adf895719b6a5`. The dialog tells when SET contains a different coupling from DC or bandwidth limit that are left unapplied.
 
-Para importar os ajustes verticais verificados em uma sessão existente, execute `hantek_cli --import-set-vertical entrada.set sessao.json > nova-sessao.json` em um shell com redirecionamento UTF-8, usando um destino diferente da sessão de origem. A CLI escreve a sessão em stdout e os diagnósticos em stderr. A importação aplica a escala de exibição e o perfil da ponta nos canais presentes. As pontas sem perfil de catálogo são representadas como personalizadas, com unidade e fator observados. A troca de ponta limpa a tara, o deslocamento vertical e o nível de disparo se o canal for a fonte de trigger. Os coeficientes ADC da sessão são preservados. Índices desconhecidos interrompem a importação inteira. A operação cobre somente os campos verticais verificados.
+To import the vertical settings verified in an existing session, run `hantek_cli --import-set-vertical entrada.set sessao.json > nova-sessao.json` into a shell with redirection UTF-8, using a different destination from the source session. CLI writes the session in stdout and the diagnoses in stderr. Import applies the display scale and the tip profile to the channels present. The non-catalogue profiling tips are represented as custom, with observed unit and factor. The tip switch clears the tara, vertical displacement and shooting level if the channel is the trigger source. The session's ADC coefficients are preserved. Unknown indices interrupt the entire import. The operation only covers the verified vertical fields.
 
 
 ---
 
-## 6. Formatos de Exportação (TXT, CSV, XLS, DOC)
+## 6. Export Formats (TXT, CSV, XLS, DOC)
 
-A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são arquivos texto ASCII/UTF-8 com separação por tabulação (TSV)**, sem qualquer estrutura binária OLE ou XML:
+The decompiled routine in `0x004630f0` and `0x00462b90` proves that **XLS and DOC are text files ASCII/UTF-8 with tab separation (TSV)**, without any binary structure OLE or XML:
 
-### 6.1 Formato de Metadados e Amostras por Canal
+### 6.1 Metadata and Sample Format by Channel
 
 ```text
 #CHANNEL:CH1
@@ -203,106 +203,106 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 
 ### 6.2 Formato Multicanal Tabular (CSV / TSV)
 
-- Para **CSV**: separador vírgula `,`.
-- Para **TXT / XLS / DOC**: separador tabulação `\t\t`.
-- Linha de cabeçalho: `CH1\tCH2\tCH3\tCH4\tCH5\tCH6\tCH7\tCH8`.
-- Amostras formatadas com 4 casas decimais: `%.4f`.
+- For **CSV**: Comma separator `,`.
+- For **TXT / XLS / DOC**: tab tab separator `\t\t`.
+- Header line: `CH1\tCH2\tCH3\tCH4\tCH5\tCH6\tCH7\tCH8`.
+- Samples formatted with 4 decimal places: `%.4f`.
 
 ---
 
 ## 7. Gravador DRC e DFR
 
-O executável x86 `Scope.exe` 1.0.30 (SHA-256 `aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9`) tem dois seletores de arquivos. A rotina `0x00420B90` usa o filtro `*.dfr` e a rotina `0x0045D9C0` usa `*.drc`. O botão Record, comando `0x80EA`, aponta para `0x0040B400` na tabela MFC (offset PE `0x8AD48`). O manipulador alterna a visibilidade dos controles do gravador por `0x0045F9B0`. O comando `0x803C` (offset PE `0x89F34`) chama `0x0040D850`, que constrói o diálogo Data Recorder em `0x00420970` (recurso 214).
+The x86 `Scope.exe` 1.0.30 (SHA-256 `aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9`) executable has two file selectors. The `0x00420B90` routine uses the `*.dfr` filter and the `0x0045D9C0` routine uses `*.drc`. The Record button, `0x80EA` command, points to `0x0040B400` in the MFC table (offset PE `0x8AD48`). The handler alternates the display of the recorder controls by `0x0045F9B0`. The `0x803C` command (offset PE `0x89F34`) calls `0x0040D850`, which builds the `0x00420970` Recorder dialog (resource 214).
 
-No diálogo Data Recorder, a entrada manual `legacy-record.dfr` no campo 1355 e o botão Start 1137 atingiram `0x00420D60`, `0x00418520`, `0x00442FC0` e `0x00442E80`. O Scope produziu apenas `legacy-record.0.drc` (1.732.956 bytes, 27 quadros, SHA-256 `5c8b5f309d15f2a033a6582ff50d25e00ca04bb4d82d3990ba0c17d93098ad69`). Ao selecionar Play Back (1359), o mesmo nome-base `legacy-record.dfr`, sem arquivo físico com essa extensão, atingiu o leitor de metadados `0x0043F5E0` e o de dados `0x0043DC00`. Logs `set-save-dfr-write.log` e `set-save-dfr-replay.log`. Essa execução demonstra o uso de DFR como nome-base dos segmentos DRC no fluxo verificado em Demo.
+In the Data Recorder dialog, the manual entry `legacy-record.dfr` in the 1355 field and the Start 1137 button reached `0x00420D60`, `0x00418520`, `0x00442FC0` and `0x00442E80`. Scope produced only `legacy-record.0.drc` (1,732,956 bytes, 27 frames, SHA-256 `5c8b5f309d15f2a033a6582ff50d25e00ca04bb4d82d3990ba0c17d93098ad69`). When selecting Play Back (1359), the same `legacy-record.dfr` base name, without physical file with this extension, reached the `0x0043F5E0` metadata reader and the `0x0043DC00` data reader. Logs `set-save-dfr-write.log` e `set-save-dfr-replay.log`. This execution demonstrates the use of DFR as the base name of the DRC segments in the flow verified in Demo.
 
-No modo Demo em desktop privado, o caminho foi preenchido no controle 1407 e a gravação iniciada pelo botão 1399. Após a confirmação do modo de gravação e cerca de três segundos, o Scope produziu `demo-record.0.drc`, com 2.309.532 bytes e SHA-256 `270eba7df4dcd3f847a80e5ddd630f592538ba0cfe9b7dda9b461471b4a45452`. CDB atingiu a rotina de criação de segmento em `0x00418520`, chamada em `0x0043BE7B` no despacho da operação `0x4C`. A rotina de composição do nome `0x00418880` usa a extensão `.drc`.
+In the private desktop Demo mode, the path was filled in the 1407 control and the recording started by the 1399 button. After confirmation of the recording mode and about three seconds, the Scope produced `demo-record.0.drc`, with 2,309,532 bytes and SHA-256 `270eba7df4dcd3f847a80e5ddd630f592538ba0cfe9b7dda9b461471b4a45452`. CDB reached the segment creation routine in `0x00418520`, called `0x0043BE7B` in the order of the operation `0x4C`. The composition routine of the name `0x00418880` uses the `.drc` extension.
 
-Ao selecionar Play Back (1401) e abrir o segmento gerado, CDB confirmou chamadas a `0x004407B0` e ao leitor `0x0043F5E0`. O Scope chegou à mensagem “Play back stop!”. Em `0x00440979`, após a primeira busca, a posição era zero. Em `0x00440992`, após ler os metadados, era `0xC9C` (3.228 bytes). Na segunda gravação, a busca para o fim imediatamente antes da primeira escrita de metadados (`0x00440E07`) também retornou zero.
+When selecting Play Back (1401) and opening the generated segment, CDB confirmed calls to `0x004407B0` and the `0x0043F5E0` reader. Scope reached the message “Play back stop!”. In `0x00440979`, after the first search, the position was zero. In `0x00440992`, after reading the metadata, it was `0xC9C` (3,228 bytes). In the second recording, the search for the end immediately before the first metadata writing (`0x00440E07`) also returned zero.
 
-O escritor de metadados `0x00442FC0` emite campos de aquisição com larguras de 2, 2, 4, 4, 4, 2 e 2 bytes. Os registros de canal vêm a partir de `0x14`, com os mesmos offsets de objeto usados por SET. As duas amostras têm os oito marcadores ativos. O limite `0xC9C` foi confirmado neste perfil e depende da configuração serializada.
+The `0x00442FC0` metadata writer emits acquisition fields with widths of 2, 2, 4, 4, 4, 2 and 2 bytes. Channel logs come from `0x14`, with the same object offsets used by SET. The two samples have the eight active markers. The `0xC9C` limit has been confirmed in this profile and depends on the serialized configuration.
 
-A rotina `0x00440A70` chama `0x00442E80` para cada canal ativo, em ordem crescente. A segunda rotina grava `uint32_t` com a contagem, dois `uint16_t` dos campos de canal `+0x17F1A` e `+0x17F18`, e a quantidade indicada de amostras `int16_t`, em little-endian. Com a inversão ativa, o escritor nega as amostras antes de gravar. Na segunda execução, CDB registrou chamadas para os índices 0, 1 e 2, contagem 4.000 e palavras auxiliares 6 e 17. As oito amostras de CH1 lidas do buffer no ponto de entrada, `20, 32, 45, 60, 72, 85, 100, 112`, eram idênticas às do arquivo após o prefixo de oito bytes.
+The `0x00440A70` routine calls `0x00442E80` for each active channel, in ascending order. The second routine records `uint32_t` with counting, two `uint16_t` from the `+0x17F1A` and `+0x17F18` channel fields, and the indicated amount of samples `int16_t` in little-endian. With active inversion, the writer denies the samples before recording. In the second execution, CDB recorded calls to the 0, 1 and 2 indexes, 4.000 count, and auxiliary words 6 and 17. The eight samples of CH1 read from the buffer at the entry point, `20, 32, 45, 60, 72, 85, 100, 112`, were identical to those of the file after the prefix of eight bytes.
 
-| Amostra DRC | Bytes | Registros por canal de 4.000 amostras (somados) | Quadros de oito canais |
+| Sample DRC | Bytes | Records per channel of 4,000 samples (sounds) | Eight-channel frames |
 | --- | ---: | ---: | ---: |
 | `demo-record.0.drc` | 2.309.532 | 288 | 36 |
-| Segunda gravação | 1.476.700 | 184 | 23 |
+| Second recording | 1.476.700 | 184 | 23 |
 
-Uma varredura de ambos os arquivos percorreu todos os registros de 8.008 bytes e terminou exatamente no EOF. A segunda gravação tem SHA-256 `3d5c854f75784e8721b8404677fa2e24e5f81518eb8b159e59ad938e7370c15e`. Logs `set-save-recorder-offsets.log` e `set-save-recorder-write.log`.
+A scan of both files ran through all 8,008 bytes logs and ended exactly on EOF. The second recording has SHA-256 `3d5c854f75784e8721b8404677fa2e24e5f81518eb8b159e59ad938e7370c15e`. Logs `set-save-recorder-offsets.log` and `set-save-recorder-write.log`.
 
-As palavras após a contagem são os índices de escala vertical e base de tempo do registro. O caminho de aquisição copia o índice de escala do canal de `+0x17EF0` para `+0x17F1A` em `0x00442012`. Em `0x00441FCC`, copia o índice horizontal de `+0x17F54` para `+0x17F18`. O leitor confere os limites de 9 e 41 índices em `0x0043DC84` e `0x0043DCAC`. Ao selecionar 1,000 ms/div no ComboBox 1002 antes de gravar, CDB registrou que a segunda palavra passou de 17 para 18 e a primeira permaneceu 6. O par `(6, 18)` também aparece no arquivo da terceira gravação. Log local `set-save-recorder-time.log`. A base de tempo é um ajuste de exibição, e a cadência de aquisição ainda requer validação para converter os registros em uma linha temporal.
+The words after counting are the vertical scale indices and record time base. The acquisition path copies the scale index of the `+0x17EF0` channel to `+0x17F1A` in `0x00442012`. In `0x00441FCC`, copy the horizontal index from `+0x17F54` to `+0x17F18`. The reader checks the limits of 9 and 41 indices in `0x0043DC84` and `0x0043DCAC`. When selecting 1,000 ms/div in ComboBox 1002 before recording, CDB recorded that the second word went from 17 to 18 and the first remained 6. The `(6, 18)` pair also appears in the file of the third recording. Log local `set-save-recorder-time.log`. The time base is a display adjustment, and the acquisition cadence still requires validation to convert the records into a timeline.
 
-Uma gravação Demo após abrir um SET com CH1 ativo e escala de índice 4 confirmou o par `(4, 21)`. O cursor de reprodução retornou `0xBE6` (3.046 bytes) depois dos metadados. A diferença de 182 bytes frente às gravações de oito canais equivale aos sete registros reduzidos de 30 para 4 bytes. A varredura encontrou 125 quadros de CH1 e encerrou no fim do arquivo de 1.004.046 bytes, SHA-256 `acd9e8575775a95c7ce05809d111930780a94ec309bfc84a489712aa679c3acc`. Artefato `scale-record.0.drc` e logs `set-save-recorder-scale.log` e `set-save-recorder-scale-offsets.log`. A concordância nesses perfis ainda não determina o tamanho geral dos metadados.
+A Demo recording after opening a SET with active CH1 and index scale 4 confirmed the `(4, 21)` pair. The playback cursor returned `0xBE6` (3,046 bytes) after the metadata. The difference of 182 bytes compared to eight channel recordings is equal to the seven reduced records from 30 to 4 bytes. The scan found 125 CH1 frames and closed at the end of the 1,004,046 bytes file, SHA-256 `acd9e8575775a95c7ce05809d111930780a94ec309bfc84a489712aa679c3acc`. Artefato `scale-record.0.drc` e logs `set-save-recorder-scale.log` e `set-save-recorder-scale-offsets.log`. The agreement in these profiles does not yet determine the general size of the metadata.
 
-Artefatos locais em `.work/generator-evidence/scope-csv-index-probe`. A amostra inicial fica em `demo-record.0.drc`, com logs `set-save-recorder.log` e `set-save-recorder-replay.log`. A comparação cobre o sinal bruto em Demo. A conversão física e a validação de continuidade seguem abertas.
+Local artifacts in `.work/generator-evidence/scope-csv-index-probe`. The initial sample is in `demo-record.0.drc`, with `set-save-recorder.log` and `set-save-recorder-replay.log` logs. The comparison covers the raw signal in Demo. Physical conversion and continuity validation are still open.
 
-Execute `python tools/reverse_engineering/inspect_scope_drc.py demo-record.0.drc` para inspecionar o segmento. Depois dos canais, o escritor `0x00442FC0` emite o modo de disparo de 2 bytes e um campo de 4 bytes. O modo é armazenado em `+0x183E0` pelo setter `0x004424E0`, e `0x0043C6E0` usa o valor ao preparar a configuração de trigger. Nos modos globais 0–2, seguem as opções (2 bytes para modo 0, 6 para 1 ou 2) e 22 bytes comuns. No modo 3, seguem 2 bytes de seleção e oito registros de disparo por canal, cada um com modo de 2 bytes, opções de 2 ou 6 bytes e 14 bytes comuns. O leitor original `0x0043F5E0` percorre as mesmas ramificações. Em seguida vêm o marcador FFT de 4 bytes, 28 bytes adicionais se FFT estiver ativa e 2.934 bytes finais.
+Run `python tools/reverse_engineering/inspect_scope_drc.py demo-record.0.drc` to inspect the segment. After the channels, the writer `0x00442FC0` issues the 2 bytes firing mode and a 4 bytes field. The mode is stored in `+0x183E0` by the `0x004424E0` setter, and `0x0043C6E0` uses the value when preparing the trigger configuration. In global 0–2 modes, follow the options (2 bytes for 0 mode, 6 for 1 or 2) and 22 bytes common. In 3 mode, follow 2 bytes selection and eight bytes of channel shooting, each with 2 bytes mode, 2 or 6 bytes options and 14 bytes common. The original `0x0043F5E0` reader runs through the same branches. Then come FFT 4 bytes, 28 bytes additional if FFT is active and 2,934 bytes finals.
 
-Os offsets calculados coincidiram com CDB nos arquivos de oito canais e de CH1. Os modos 1 e 2, os registros do modo 3 e a seção FFT foram testados com dados sintéticos baseados no leitor e no escritor. O modo 3 ainda não foi observado em uma gravação do Scope. Para diagnósticos de variantes desconhecidas, informe um endereço confirmado com `--waveform-offset`.
+The calculated offsets coincided with CDB in the eight-channel and CH1 files. The 1 and 2 modes, the records of the 3 mode and the FFT section were tested with synthetic data based on the reader and writer. The 3 mode has not yet been observed in a Scope recording. For unknown variant diagnostics, please enter an address confirmed with `--waveform-offset`.
 
-O inspetor percorre os quadros em ordem de canal ativo, recusa registros incompletos e informa em JSON a contagem e as primeiras amostras brutas por canal, os índices de escala e base de tempo e o SHA-256 dos bytes de cada canal. A leitura usa lotes de até 64 KiB e mantém os valores no domínio `int16`. As duas primeiras gravações Demo produziram 36 e 23 quadros. Foram conferidas também a rejeição de três cortes em cada gravação e a leitura de uma fixture com CH1 e CH8 ativos e um registro maior que 64 KiB.
+The inspector runs the tables in active channel order, refuses incomplete records and informs in JSON the count and the first raw samples per channel, the scale and time base indexes and the SHA-256 of the bytes of each channel. The reading uses lots of up to 64 KiB and keeps the values in the `int16` domain. The first two Demo recordings produced 36 and 23 frames. Three cuts were also rejected in each recording and a fixture was read with CH1 and CH8 active and a record larger than 64 KiB.
 
-Para extrair os valores gravados de CH8, use `python tools/reverse_engineering/inspect_scope_drc.py demo-record.0.drc --raw-channel 8 --raw-output ch8.s16le`. A saída concatena o payload `int16` little-endian dos registros do canal, sem timestamps ou marcadores de quadro. Ela é publicada após validar os registros de todos os canais, em um destino novo num sistema de arquivos com suporte a links físicos. No arquivo Demo, os 288.000 bytes de CH8 coincidiram com uma extração independente. Foram verificadas a preservação de destino existente e a ausência de saída em caso de truncamento ou canal desativado.
+To extract the saved values of CH8, use `python tools/reverse_engineering/inspect_scope_drc.py demo-record.0.drc --raw-channel 8 --raw-output ch8.s16le`. The output concatenates the payload `int16` little-endian from the channel logs, without timestamps or frame markers. It is published after validating the records of all channels, in a new destination on a file system with physical link support. In the Demo file, the 288,000 bytes of CH8 coincided with an independent extraction. Existing destination preservation and absence of output in case of truncation or deactivated channel were verified.
 
-Na exportação de sinal, o Scope chama `0x00442E00` com amostra assinada, índice vertical e fator de ponta. A rotina avalia `(((raw + 2048) * 3.3 / 4095 - 1.65) * 10 / fator_vertical) * fator_ponta` e arredonda o resultado para Float32. CDB capturou oito entradas e oito resultados Float32 na exportação TXT de CH1 em Demo, escala 6 e ponta 1×. As oito entradas coincidiram com o início da segunda gravação DRC. Os oito resultados passaram em comparação bit a bit com `scope_export_raw_to_physical()` em `scope_csv.hpp`. Log `set-save-voltage-probe.log`. Essa é a conversão nominal do exportador do Scope. O leitor e o exportador DRC usam essa conversão nominal. A validação elétrica segue pendente.
+In signal export, the Scope calls `0x00442E00` with signed sample, vertical index and tip factor. The routine evaluates `(((raw + 2048) * 3.3 / 4095 - 1.65) * 10 / fator_vertical) * fator_ponta` and rounds the result to Float32. CDB captured eight entries and eight Float32 results in TXT export of CH1 in Demo, 6 scale and 1 tip. The eight entries coincided with the beginning of the second recording DRC. The eight results passed in bit-to-bit comparison with `scope_export_raw_to_physical()` in `scope_csv.hpp`. Log `set-save-voltage-probe.log`. This is the nominal conversion of the Scope exporter. The reader and exporter DRC use this nominal conversion. The electrical validation is still pending.
 
-O leitor C++ `read_scope_drc()` em `hantek_core` entrega as amostras brutas em lotes de até 8.192 valores, com índice do quadro, canal, ponta, escala vertical e base de tempo. O visitante pode cancelar a leitura. O leitor rejeita registros incompletos e índices de escala ou base de tempo fora da tabela conhecida. Um probe independente no Windows confirmou 36 quadros e 144.000 amostras por canal no arquivo de oito canais, e 125 quadros e 500.000 amostras no arquivo de CH1.
+The C++ `read_scope_drc()` reader in `hantek_core` delivers raw samples in batches of up to 8.192 values, with table index, channel, tip, vertical scale and time base. The visitor can cancel the reading. The reader rejects incomplete records and scale or time base indexes outside the known table. An independent probe in Windows confirmed 36 frames and 144,000 samples per channel in the eight-channel file, and 125 frames and 500,000 samples in the CH1 file.
 
-`librescope_export --drc-csv entrada.drc -o saida.csv` exporta um segmento com quadro, canal, índice da amostra no quadro, índices de configuração, amostra bruta e valor nominal com unidade. O CSV preserva a ordem original e não atribui timestamps. O destino precisa ser novo. Em caso de cancelamento, truncamento ou unidade de ponta desconhecida, o exportador descarta o temporário. A saída Windows da gravação Demo de oito canais teve 1.152.000 linhas de amostras, todas comparadas com uma decodificação independente do DRC. SHA-256 `7d6fc4b507378ea49e8b899fc7b4bada131d056ea6ddcdd0ba5b90215262069f`.
+`librescope_export --drc-csv entrada.drc -o saida.csv` exports a segment with frame, channel, sample index in the table, configuration indices, gross sample and nominal value with unit. CSV preserves the original order and does not assign timestamps. Fate needs to be new. In the event of cancellation, truncation or unit of unknown tip, the exporter discards the temporary. The Windows output of the eight-channel Demo recording had 1.152.000 sample lines, all compared with a DRC independent decoding. SHA-256 `7d6fc4b507378ea49e8b899fc7b4bada131d056ea6ddcdd0ba5b90215262069f`.
 
-O seletor Interval(S) (1402) entrega `CBN_SELCHANGE` ao manipulador `0x0045F1A0`, que guarda o índice em `+0x1168C`. Na repetição em Demo, o controle exibiu `0.5` antes da gravação. O segmento de 2.565.788 bytes e 40 quadros teve os mesmos 3.228 bytes de metadados do segmento com seleção Fastest. SHA-256 `94257bc4d3504cf9ac462fbd78bb184ee58db1856937df209307df8e1ab37552`. Essa comparação verifica que a mudança do seletor não apareceu nos metadados desses arquivos. O ensaio, feito com depurador e tempos de gravação diferentes, não mede se o intervalo selecionado foi respeitado.
+The Interval(S) (1402) selector delivers `CBN_SELCHANGE` to the `0x0045F1A0` handler, which stores the index in `+0x1168C`. In the Demo repetition, the control displayed `0.5` before recording. The 2,565,788 bytes segment and 40 frames had the same 3,228 bytes of metadata in the Fastest selected segment. SHA-256 `94257bc4d3504cf9ac462fbd78bb184ee58db1856937df209307df8e1ab37552`. This comparison verifies that the change of the selector did not appear in the metadata of these files. The test, made with different debugger and recording times, does not measure whether the selected interval was respected.
 
-No replay, `0x004404A0` busca a posição do quadro, chama `0x0043DC00` para cada canal habilitado e memoriza a posição de arquivo seguinte em `+0x115B0`. Ao atingir o EOF, procura o próximo segmento. O caminho verificado avança por quadros e segmentos, sem ler um carimbo temporal por quadro. O formato observado sustenta um eixo por quadro e índice de amostra. A duração das lacunas e a continuidade temporal entre quadros não podem ser estabelecidas por esses campos.
+In the replay, `0x004404A0` looks for the position of the frame, calls `0x0043DC00` for each channel enabled and memorizes the next file position in `+0x115B0`. When reaching the EOF, it looks for the next segment. The verified path advances by frames and segments, without reading a time stamp per frame. The observed format supports an axis per frame and sample index. The duration of gaps and temporal continuity between frames cannot be established by these fields.
 
-`IndexedScopeDrc` em `hantek_core` indexa os offsets de um segmento imutável. A abertura verifica os limites de cada registro e pula seus payloads, sem decodificá-los. A busca decodifica somente o quadro solicitado por meio do mesmo leitor em lotes usado na exportação. Um probe no Windows leu todos os quadros em ordem inversa e comparou as amostras com a leitura sequencial. Os 36 quadros de oito canais e os 125 de CH1 coincidiram.
+`IndexedScopeDrc` in `hantek_core` indexes the offsets of an immutable segment. The opening checks the boundaries of each record and skips its payloads without decoding them. The search only decodes the frame requested by the same reader in batches used in export. A probe in Windows read all the frames in reverse order and compared the samples with sequential reading. 36 eight-channel frames and 125 of CH1 matched.
 
-`IndexedScopeDrc::read_display_frame()` entrega um `SampleBatch` com valores nominais e unidades de ponta dos canais disponíveis, sequência baseada no quadro e qualidade temporal desconhecida. O chamador passa um limite total de amostras do quadro. O teste de formatos legados verifica os valores convertidos, a leitura em mais de um lote, a ausência de taxa válida e a rejeição de um quadro que excede esse limite.
+`IndexedScopeDrc::read_display_frame()` delivers a `SampleBatch` with nominal values and cutting edge units of available channels, frame-based sequence and unknown time quality. The caller passes a total sample limit of the frame. The legacy format test checks the converted values, reading in more than one batch, the absence of a valid rate and the rejection of a frame that exceeds that limit.
 
-No Qt Quick, **Abrir captura** aceita segmentos DRC. Ao selecionar um arquivo `nome.N.drc`, o aplicativo reúne os segmentos com o mesmo prefixo na pasta, ordena pelo número e abre o primeiro quadro disponível. A indexação ocorre em segundo plano. O seletor usa um índice global de quadro e sinaliza uma lacuna na retomada após um segmento ausente ou danificado. A duração da lacuna permanece desconhecida. A visualização aceita até 1.048.576 amostras por quadro, somadas as dos canais.
+In Qt Quick, **Open capture** accepts DRC segments. When selecting a `nome.N.drc` file, the application brings together the segments with the same prefix in the folder, orders by the number and opens the first table available. Indexation occurs in the background. The selector uses a global frame index and signals a gap in the resume after a missing or damaged segment. The duration of the gap remains unknown. The view accepts up to 1,048,576 samples per frame, added to the channels.
 
-O botão **Exportar captura** grava a sessão DRC completa em segundo plano, com o mesmo formato de `--drc-session-csv`. O CSV contém índices de quadro e de amostra, valores brutos e nominais e marcas de lacuna antes e depois do quadro. A operação pode ser cancelada e exige um destino novo.
+The **Export capture** button saves the DRC session completes in the background, with the same `--drc-session-csv` format. CSV contains frame and sample indexes, gross and nominal values and gap marks before and after the frame. The operation can be cancelled and requires a new destination.
 
-A abertura para inspeção mantém o prefixo de quadros estruturalmente completos quando a leitura de um segmento falha e retoma no próximo segmento numerado. A interface informa quantos segmentos tiveram erro e indica uma lacuna terminal quando a falha ocorreu depois do último quadro legível. A exportação por segmento continua exigindo um arquivo integral. Os arquivos originais são abertos somente para leitura.
+Opening for inspection keeps the prefix of structurally complete frames when reading a segment fails and resumes in the next numbered segment. The interface tells how many segments have been wrong and indicates a terminal gap when the failure occurred after the last readable frame. Segment export continues to require an integral file. Original files are open only for reading.
 
-`librescope_export --drc-session-csv nome.N.drc -o saida.csv` exporta os quadros legíveis da sequência usando a mesma política de recuperação da GUI. As colunas `GapBeforeFrame` e `TerminalGapAfterFrame` indicam limites de lacuna em todas as linhas do quadro correspondente. `Frame` é o índice global de quadro, começando em zero. A opção `--drc-csv` mantém a validação estrita por arquivo e o layout anterior.
+`librescope_export --drc-session-csv nome.N.drc -o saida.csv` exports the readable frames of the sequence using the same recovery policy as GUI. The `GapBeforeFrame` and `TerminalGapAfterFrame` columns indicate gap limits on all rows of the corresponding frame. `Frame` is the global frame index, starting at zero. The `--drc-csv` option maintains strict file validation and the previous layout.
 
-O comando de sessão também aceita `nome.dfr` como nome-base para procurar os arquivos `nome.N.drc`. Se houver um arquivo DFR selecionável, o diálogo **Abrir captura** também usa seu nome-base. Quando o Scope gera apenas os segmentos, selecione qualquer arquivo DRC existente na GUI.
+The session command also accepts `nome.dfr` as the base name to search for `nome.N.drc` files. If there is a selectable DFR file, the **Open capture** dialog also uses its base name. When Scope generates only the segments, select any DRC file that exists in GUI.
 
-Em `75bdaa63`, os três conjuntos gravados pelo Scope em Demo foram exportados por nome-base DFR no Windows x64 e no WSL2. Cada par de CSVs coincidiu byte a byte, inclusive configuração, amostras e valores nominais. Os CSVs estão em `.work/drc-cross-platform-audit-2620d36e54224414a6b145a74a8086e2`.
+In `75bdaa63`, the three sets recorded by Scope in Demo were exported by DFR base name on Windows x64 and WSL2. Each pair of CSVs coincided byte a byte, including configuration, samples and nominal values. CSVs are in `.work/drc-cross-platform-audit-2620d36e54224414a6b145a74a8086e2`.
 
-| Sessão | Quadros | SHA-256 do CSV de sessão |
+| Session | Quadros | SHA-256 of CSV of session |
 |---|---:|---|
 | `demo-record` | 36 | `c31bcdc4a03284072fb59cec3ec3da5d68daf2ab532d5f802bc1039b8abb38f2` |
 | `legacy-record` | 27 | `ffa8308fd31188d86fc6f46aadaf58d1f94b14d218e531de9ab293c45463e78f` |
 | `scale-record` | 125 | `54d56c0499fb940d928263b90b8389474d4c57a581ca5c480b6a1b4563aece50` |
 
-O ensaio confirma a equivalência entre plataformas para os arquivos Demo disponíveis. A validação de outros layouts produzidos com o Hantek conectado segue pendente.
+The trial confirms the equivalence between platforms for the available Demo files. Validation of other layouts produced with the connected Hantek remains pending.
 
-Na exportação da sessão `demo-record`, um buffer de saída de 64 KiB reduziu a mediana de 1,027 s para 0,987 s com entrada em DrvFs e saída em ext4. Com entrada e saída em ext4, as medianas foram 0,595 s e 0,568 s. Cada comparação usou oito pares alternados após um par de aquecimento no WSL2, GCC 13.3 Release, com `a2511280` como base. Os tempos incluem a indexação, a formatação e a escrita, sem flush durável ou limpeza do cache do sistema. Todas as saídas mantiveram o SHA-256 da tabela. A redução de 3,8–4,6% se refere a esse arquivo e ambiente. O teste funcional de formatos legados também passou no Windows.
+When exporting the `demo-record` session, an output buffer of 64 KiB reduced the median of 1,027 s to 0.987 s with input into DrvFs and output into ext4. With input and output in ext4, the medians were 0.595 s and 0.568 s. Each comparison used eight alternate pairs after a warm-up pair in WSL2, GCC 13.3 Release, with `a2511280` as base. Times include indexing, formatting and writing, without durable flush or system cache cleaning. All outputs maintained the SHA-256 of the table. The reduction of 3,8–4.6% refers to this file and environment. The functional test of legacy formats has also passed on Windows.
 
-Com o buffer de 64 KiB em ambas as variantes, a substituição da formatação de cada campo pelo `std::to_chars` reduziu a mediana para a sessão `demo-record` de 0,547 s para 0,131 s. Foram oito pares alternados, após um de aquecimento, com entrada e saída em ext4, WSL2 GCC 13.3 Release e `86616fbc` como base. A comparação de SHA-256 entre as duas variantes cobriu os três arquivos Demo, em exportação de segmento e de sessão. Os seis pares coincidiram.
+With the 64 KiB buffer in both variants, the replacement of formatting of each field by the `std::to_chars` reduced the median for the `demo-record` session of 0.547 s for 0.131 s. Eight alternate pairs were after one heating, with input and output in ext4, WSL2 GCC 13.3 Release and `86616fbc` as base. The comparison of SHA-256 between the two variants covered the three Demo files in segment and session export. The six pairs coincided.
 
-O teste diferencial em `353d320c` também usou 12 DRCs sintéticos de um canal, um por perfil de ponta. Cada arquivo tinha nove quadros, um por escala, com os 4.096 códigos ADC assinados e os dois extremos de Int16. As 442.584 linhas de dados produziram o mesmo SHA-256 por arquivo nas duas variantes. `TestLegacyFormats` passou com ASan e UBSan no WSL2.
+The differential test in `353d320c` also used synthetic 12 DRCs of a channel, one per cutting edge profile. Each file had nine frames, one by scale, with the 4.096 ADC codes signed and the two ends of Int16. The 442.584 data lines produced the same SHA-256 per file in both variants. `TestLegacyFormats` passed with ASan and UBSan in WSL2.
 
-O índice DRC passa a calcular os deslocamentos a partir dos cabeçalhos e do tamanho validado de cada payload. A mediana de abertura de 100.000 quadros sintéticos com oito canais e 32 amostras por canal (57.603.228 bytes) caiu de 1,080 s para 0,829 s em ext4 no WSL2 GCC 13.3 Release. Foram oito pares alternados após um de aquecimento, com `fb09eee2` como base e sem limpar o cache do sistema. A medição cobre a indexação, sem decodificar amostras para exibição. Os três CSVs Demo mantiveram os hashes acima e `TestLegacyFormats` passou no Windows e no WSL2.
+The DRC index starts to calculate the displacements from the headers and the validated size of each payload. The median opening of 100.000 synthetic frames with eight channels and 32 samples per channel (57,603,228 bytes) dropped from 1,080 s to 0.829 s in ext4 on WSL2 GCC 13.3 Release. Eight pairs were alternated after one heating, with `fb09eee2` as base and without clearing the system cache. Measurement covers indexing, without decoding samples for display. The three CSVs Demo maintained the hashes above and `TestLegacyFormats` passed on Windows and WSL2.
 
-## 8. Implementação e Testes no LibreScope1008C
+## 8. Implementation and Testing in LibreScope1008C
 
-A importação SET cobre ativação, escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. O diálogo e a CLI avisam quando um pedido de acoplamento diferente de DC ou de limite de banda fica sem aplicação. A CLI escreve os avisos em stderr e a sessão JSON em stdout. A integração DRC cobre a inspeção por quadro, a exportação de sessões na interface e a exportação headless de sessões ou segmentos. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
+The SET import covers activation, vertical scale, tip and channel inversion. In Synthetic mode, the session dialogue also accepts SET and applies these settings to the open session, which can then be saved in JSON. The dialog and CLI warn when a request for coupling other than DC or band limit is left unapplied. CLI writes the warnings in stderr and the JSON session in stdout. The DRC integration covers the inspection by frame, the export of sessions on the interface, and the export of sessions or segments headless. For settings and references, use [JSON session document](../architecture/session-persistence-and-migration.md). For continuous recording and replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
 
-Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
+The modules were implemented in C++23 with strict semantics of types, `std::expected` for safe error propagation and zero tolerance to memory corruption:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)
 - `include/hantek/storage/rfc_format.hpp` (`RfcFormat::read`, `RfcFormat::write`)
 - `include/hantek/storage/legacy_tsv_export.hpp` (`LegacyTsvExporter`)
-- Testes automatizados integrados em `tests/test_legacy_formats.cpp`.
+- Integrated automated tests in `tests/test_legacy_formats.cpp`.
 
-Em Scope.exe 1.0.30 (SHA-256 aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9), a desmontagem x86 confirma a escrita de BW Limit em +0x17EFC na instrução 0x004414A4 e a escrita de acoplamento em +0x17EF2 na instrução 0x004415C0. Ambos os setters passam o código 2 ao despachante 0x0043DA60 (chamadas 0x004414D1 e 0x004415E4). O caminho de leitura do arquivo também escreve os campos diretamente em 0x0043F818 e 0x0043F776, respectivamente. As importações dsoSetGND e dsoExitGND ficam em 0x00486280 e 0x0048627C. A chamada observada em 0x0043B0CD é parte da rotina de calibração e não demonstra acoplamento GND por canal. Ainda é preciso seguir o evento 2 até o consumidor e observar o tráfego USB para distinguir metadados, processamento no host e configuração do frontend.
+In Scope.exe 1.0.30 (SHA-256 aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9), the x86 disassembly confirms the writing of BW Limit in +0x17EFC in the 0x004414A4 instruction and the writing of the coupling in +0x17EF2 in the 0x004415C0 instruction. Both sets pass the code 2 to the dispatcher 0x0043DA60 (called 0x004414D1 and 0x004415E4). The file read path also writes the fields directly to 0x0043F818 and 0x0043F776, respectively. Imports dsoSetGND and dsoExitGND are in 0x00486280 and 0x0048627C. The call observed in 0x0043B0CD is part of the calibration routine and does not demonstrate GND coupling per channel. You still need to follow the 2 event to the consumer and observe USB traffic to distinguish metadata, host processing, and frontend configuration.
 
-O consumidor em 0x004409A1 chama 0x00438850 para obter o evento e, com código diferente de zero, chama 0x0043B2A0 em 0x004409CF. O despacho do código 2 é 0x0043B349–0x0043B365 e chama 0x0043C2B0. No laço de oito canais em 0x0043C2E2–0x0043C357, a palavra de acoplamento do registro (+0x06, leitura em 0x0043C2EF) é copiada para +0x117C0 + 2 × canal. O DWORD BW Limit não é lido nesse laço. No ramo USB, o wrapper 0x00439850 chama dsoSetCHNum, dsoSetCHOpen e dsoSetCHVolt respectivamente em 0x004398A3, 0x004398B8 e 0x004398CF. A chamada de dsoSetCHVolt usa o vetor de +0x170D0 e não recebe o vetor de acoplamento como argumento. O despacho comum pode, portanto, provocar tráfego normal de reconfiguração de canais mesmo se o ajuste não mudar o frontend. Para concluir a distinção é necessário comparar os payloads e o efeito elétrico ao variar um controle por vez.
+The consumer in 0x004409A1 calls 0x00438850 to get the event and, with code different from zero, calls 0x0043B2A0 in 0x004409CF. The code dispatch 2 is 0x0043B349–0x0043B365 and calls 0x0043C2B0. In the eight-channel loop in 0x0043C2E2–0x0043C357, the record coupling word (+0x06, 0x0043C2EF reading) is copied to +0x117C0 + 2 × channel. DWORD BW Limit is not read in this loop. In the branch USB, the wrapper 0x00439850 calls dsoSetCHNum, dsoSetCHOpen and dsoSetCHVolt respectively in 0x004398A3, 0x004398B8 and 0x004398CF. The dsoSetCHVolt call uses the +0x170D0 vector and does not receive the coupling vector as an argument. The common dispatch can therefore cause normal channel reconfiguration traffic even if the adjustment does not change the frontend. To complete the distinction it is necessary to compare payloads and the electric effect by varying one control at a time.
 
-Na mesma cadeia, 0x0043C3D6–0x0043C3E7 copia 108 bytes de +0x11790 para o argumento de 0x00439850, incluindo as palavras de acoplamento à distância +0x30. O wrapper copia esse argumento para a pilha em 0x00439877. No ramo USB observado, os três calls usam os campos do objeto em +0x170E0/+0x170F8, +0x170B0 e +0x170D0, e não o argumento de acoplamento. Em HTNTLVDll.dll (SHA-256 c4e15d775b9b8286473fa63cf0650321066825f3b4d1c18c28dda89809ac9117), dsoSetCHVolt em 0x10006160 lê exclusivamente o vetor de palavras informado e converte os elementos em códigos 0–3 no laço 0x100061B0–0x100061EB. A escrita de nove bytes ocorre em 0x100061F4 e a validação do ACK em 0x10006210. Não há bits explícitos de acoplamento ou largura de banda no A2 desse ramo. A conclusão é limitada ao caminho analisado e não estabelece o comportamento elétrico nem cobre outros ramos do executável.
+In the same jail, 0x0043C3D6–0x0043C3E7 copia 108 bytes de +0x11790 for the argument of 0x00439850, including distance coupling words +0x30. Wrapper copies this argument to the stack in 0x00439877- In the business. USB observed, the three calls use the object fields in +0x170E0/+0x170F8, +0x170B0 e +0x170D0, and not the coupling argument. HTNTLVDll.dll (SHA-256 c4e15d775b9b8286473fa63cf0650321066825f3b4d1c18c28dda89809ac9117), dsoSetCHVolt em 0x10006160 reads exclusively the vector of informed words and converts the elements into codes 0–3 in the loop 0x100061B0–0x100061EB. Writing nine bytes occurs in 0x100061F4 and the validation of the ACK em 0x10006210. There are no explicit coupling bits or bandwidth in the A2 the conclusion is limited to the path analyzed and does not establish the electrical behavior nor covers other branches of the executable.
 
-A condição de transporte em Scope.exe 0x0043987F–0x00439901 seleciona o ramo USB quando a palavra em +0x115F4 vale zero. Quando vale 1, a chamada em 0x00439901 passa uma cópia da estrutura de 108 bytes à importação 0x00486188, dsoLANSetCHAndTrigger de HTLANDll.dll (SHA-256 06c0deb36544f7e95f1446afd925cdd0995ee20aa0e6d9b9bc706797440f18ba, RVA 0x46E0). Assim, existe um consumidor explícito dessa estrutura no ramo LAN, enquanto o ramo USB usa os vetores separados. Essa distinção é evidência de ABI e não demonstra que o firmware de um modelo ligado por LAN aplique cada campo. Para o Hantek 1008C, a comparação física continua restrita ao ramo USB.
+The transport condition in Scope.exe 0x0043987F–0x00439901 selects branch USB when the word in +0x115F4 It's worth zero. 1, the call in 0x00439901 pass a copy of the structure of 108 bytes on import 0x00486188, dsoLANSetCHAndTrigger de HTLANDll.dll (SHA-256 06c0deb36544f7e95f1446afd925cdd0995ee20aa0e6d9b9bc706797440f18ba, RVA 0x46E0). Thus, there is an explicit consumer of this structure in the field of LAN, while the branch USB This distinction is evidence of ABI and does not demonstrate that the firmware of a model connected by LAN apply each field. For Hantek 1008C, the physical comparison remains restricted to the branch USB.
 
-Rechecagem pela bridge GhidrAssistMCP 3.1.0 no Scope.exe instalado, com o mesmo SHA-256 registrado acima: em 0x0043F5E0, o ramo DRC de modo 3 lê a seleção em +0x11802 e percorre oito registros. Cada submodo passa por 0x004424E0. O ramo 0 lê uma palavra usada como borda; o ramo 1 lê uma palavra e um DWORD; o ramo 2 lê três palavras. Os campos comuns incluem a palavra de nível em +0x17F4A e a base horizontal em +0x17F54, ambos relativos ao registro do canal com passo 0xA0 no objeto. A regressão C++ 2b097821 usa submodos mistos e verifica a posição do primeiro quadro com FFT ligada e desligada. O pseudocódigo confirma a estrutura do leitor original; ainda falta um arquivo real gravado nesse modo.
+Check by bridge GhidrAssistMCP 3.1.0 on the Scope.exe installed, with the same SHA-256 registered above: in 0x0043F5E0, the branch DRC in 3 reads the selection in +0x11802 and runs eight records. Each submode passes through 0x004424E0. The branch 0 reads a word used as an edge; the branch 1 reads a word and a DWORD; the branch 2 reads three words. Common fields include the level word in +0x17F4A and the horizontal base in +0x17F54, both related to the channel record with 0xA0 step in the object. The C++ 2b097821 regression uses mixed sub-modes and checks the position of the first frame with FFT turned on and off. The pseudocode confirms the structure of the original reader; there is still a real file saved in this mode.

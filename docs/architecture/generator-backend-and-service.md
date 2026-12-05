@@ -1,18 +1,18 @@
-# Arquitetura do Backend e Serviço do Gerador de Sinais (G30)
+# Signal Generator Backend and Service Architecture (G30)
 
-## 1. Visão Geral e Objetivos de Paridade
+## 1. Overview and Parity Goals
 
-A tarefa **G30** implementa a cadeia de controle completa do gerador digital de sinais ($D_0 \dots D_7$) e editor de padrões do Hantek 1008C através de todas as camadas do sistema:
-1. **Camada de Hardware/Protocolo USB (`UsbDevice`):** Codificação e transmissão estrita dos comandos USB auditados na DLL original (`HTNTLVDll.dll`) e nas capturas USB (`captura1.pcapng` e `captura2.pcapng`), cobrindo seleção de slot (`0xB7`), comprimento (`0xBF`), blocos de dados (`0xB8`), temporização (`0xB9`), habilitação de saída (`0xBB`) e consulta de leitura reversa (`0xBA`).
-2. **Camada de Simulação (`SimulatedDevice`):** Suporte completo à configuração, execução, interrupção e leitura reversa de padrões em memória para testes offline sem dependência de hardware físico.
-3. **Camada de Serviço Daemon (`librescope_acqd` / `Session`):** Operações IPC sobre soquetes locais UNIX / Named Pipes Windows para controle remoto do gerador (`generator_configure`, `generator_start`, `generator_stop`, `generator_readback`), com rastreamento estrito da origem do estado (`device_reported`, `inferred_confirmed`, `unknown`), preservação de estado e invalidação imediata em caso de erro, timeout ou reconexão.
-4. **Camada de Apresentação (`OscilloscopeController`):** Propriedades reativas Qt/QML (`generatorRunning`, `generatorConfigured`, `generatorStateOrigin`, `generatorLastError`, `generatorHardwareReadbackSupported`) e métodos `Q_INVOKABLE` integrados aos modos de simulação e serviço.
+The task **G30** implements the complete control chain of the digital signal generator ($D_0 \dots D_7$) and standard editor of the Hantek 1008C through all layers of the system:
+1. **Hardware/Protocolo USB (`UsbDevice`):**Coding and strict transmission of the USB commands audited in the original DLL (`HTNTLVDll.dll`) and USB (`captura1.pcapng` and `captura2.pcapng`), covering slot selection (`0xB7`), length (`0xBF`), data blocks (`0xB8`), timing (`0xB9`), output enable (`0xBB`) and reverse read query (`0xBA`).
+2. **Simulation Layer (`SimulatedDevice`):**Full support for configuration, execution, interruption and reverse reading of memory patterns for offline tests without physical hardware dependency.
+3. **Daemon Service Command (`librescope_acqd` / `Session`):**IPC operations on local sockets UNIX / Named Pipes Windows for remote generator control (`generator_configure`, `generator_start`, `generator_stop`, `generator_readback`), with strict state source tracking (`device_reported`, `inferred_confirmed`, `unknown`), state preservation and immediate invalidation in case of error, timeout or reconnection.
+4. **Presentation Field (`OscilloscopeController`):**Reactive properties Qt/QML (`generatorRunning`, `generatorConfigured`, `generatorStateOrigin`, `generatorLastError`, `generatorHardwareReadbackSupported`) and methods `Q_INVOKABLE` integrated into simulation and service modes.
 
 ---
 
-## 2. Protocolo de Hardware Auditado e Sequenciamento USB
+## 2. Audited Hardware Protocol and Sequencing USB
 
-O fluxo de comunicação com o microcontrolador do Hantek 1008C para o gerador de sinais segue uma máquina de estados síncrona com confirmação obrigatória de 1 byte (eco do opcode) para cada transação:
+The communication flow with the Hantek 1008C microcontroller to the signal generator follows a synchronous state machine with mandatory confirmation of 1 byte (opcode echo) for each transaction:
 
 ```mermaid
 sequenceDiagram
@@ -50,56 +50,56 @@ sequenceDiagram
     end
 ```
 
-### Detalhes de Temporização (`0xB9`):
+### Timeout Details (`0xB9`):
 - Se $t_{step} \ge 20\,\mu\text{s}$: Modo 1, cálculo de ticks: $\lfloor 24 \times t_{step} \rfloor$.
-- Se $t_{step} < 20\,\mu\text{s}$: Modo 2, cálculo de ticks: $\max(0, \lfloor 12 \times t_{step} - \text{correção} \rfloor)$, onde $\text{correção} = 32.98$ para 8 trilhas.
+- Se $t_{step} < 20\,\mu\text{s}$: Modo 2, cálculo de ticks: $\max(0, \lfloor 12 \times t_{step} - \text{correction} \rfloor)$, onde $\text{correct} = 32.98$ for 8 trilhas.
 
 ---
 
-## 3. Modelo de Estados e Rastreabilidade de Origem
+## 3. Status Model and Origin Traceability
 
-Conforme exigido pelo critério de aceite G30, a interface e o serviço distinguem rigorosamente a origem de cada estado:
+As required by the G30 acceptance criterion, the interface and service strictly distinguish the origin of each state:
 
-| Origem (`state_origin`) | Significado | Condição de Transição |
+| Origem (`state_origin`) | Significado | Transition Condition |
 | :--- | :--- | :--- |
-| `device_reported` | Confirmado diretamente por leitura de hardware (`0xBA`) | Operação `generator_readback` executada com sucesso contra o firmware. |
-| `inferred_confirmed` | Inferido a partir do recebimento com sucesso de todos os ACKs de comando (`0xBF`, `0xB8`, `0xB9`, `0xBB`) | Sucesso nas operações de upload (`configure`) ou início/parada (`start`/`stop`). |
-| `unknown` | Estado incerto ou não garantido | Início a frio, desconexão de soquete, timeout de transporte, erro de transmissão, ou reinicialização (`reconnect`). |
+| `device_reported` | Confirmed directly by hardware reading (`0xBA`) | Operation `generator_readback` executed successfully against firmware. |
+| `inferred_confirmed` | Inferred from the successful receipt of all command ACKs (`0xBF`, `0xB8`, `0xB9`, `0xBB`) | Success in upload operations (`configure`) or início/parada (`start`/`stop`). |
+| `unknown` | Uncertain or unsecured state | Cold start, socket disconnection, transport timeout, transmission error, or reboot (`reconnect`). |
 
 ---
 
-## 4. Estrutura do IPC no Daemon (`librescope_acqd`)
+## 4. Structure of the IPC in Daemon (`librescope_acqd`)
 
-O daemon local expõe quatro novas operações JSON compatíveis com o protocolo v1:
+The local daemon exposes four new JSON operations compatible with protocol v1:
 
 1. **`generator_configure`:**
-   - Requisição: `{"v": 1, "op": "generator_configure", "period_us": 40, "pattern": [255, 0, 255, 0, ...]}`
-   - Resposta: Status atualizado contendo `"generator_configured": true`, `"generator_points": 40`, `"generator_period_us": 40`, `"generator_state_origin": "inferred_confirmed"`.
+   - Request: `{"v": 1, "op": "generator_configure", "period_us": 40, "pattern": [255, 0, 255, 0, ...]}`
+   - Answer: Status updated containing `"generator_configured": true`, `"generator_points": 40`, `"generator_period_us": 40`, `"generator_state_origin": "inferred_confirmed"`.
 2. **`generator_start`:**
-   - Requisição: `{"v": 1, "op": "generator_start"}`
-   - Resposta: Status atualizado contendo `"generator_running": true`.
+   - Request: `{"v": 1, "op": "generator_start"}`
+   - Answer: Status updated containing `"generator_running": true`.
 3. **`generator_stop`:**
-   - Requisição: `{"v": 1, "op": "generator_stop"}`
-   - Resposta: Status atualizado contendo `"generator_running": false`.
+   - Request: `{"v": 1, "op": "generator_stop"}`
+   - Answer: Status updated containing `"generator_running": false`.
 4. **`generator_readback`:**
-   - Requisição: `{"v": 1, "op": "generator_readback"}`
-   - Resposta: `{"v": 1, "ok": true, "readback_supported": true, "readback_points": 40, "readback_pattern": [...], "generator_state_origin": "device_reported"}`.
+   - Request: `{"v": 1, "op": "generator_readback"}`
+   - Answer: `{"v": 1, "ok": true, "readback_supported": true, "readback_points": 40, "readback_pattern": [...], "generator_state_origin": "device_reported"}`.
 
-Em todas as respostas de `status`, os campos do gerador são consolidados no payload principal, permitindo sincronização atômica na interface gráfica.
+In all `status` responses, the generator fields are consolidated in the main payload, allowing atomic synchronization in the graphical interface.
 
-O daemon usa um dispositivo ocioso para os comandos do gerador. Ao iniciar a aquisição, reconectar ou mudar de fonte, ele libera esse dispositivo e invalida a configuração da tabela. Uma nova ativação exige configuração no dispositivo reaberto. Enquanto a aquisição está ativa, o daemon recusa comandos do gerador. Enquanto o gerador consta como ativo, o daemon recusa iniciar a aquisição, reconectar e trocar de fonte. A coexistência física permanece como ensaio separado.
+The daemon uses a idle device for the generator commands. When starting the acquisition, reconnecting or changing the source, it releases this device and invalidates the table configuration. A new activation requires configuration on the reopened device. While the acquisition is active, the daemon refuses the generator commands. While the generator is active, the daemon refuses to start the acquisition, reconnect, and change the source. Physical coexistence remains as separate test.
 
-Uma falha de transporte ao iniciar ou parar mantém a saída como incerta. Enquanto esse estado estiver presente, o serviço aceita uma nova tentativa de parada e bloqueia a aquisição e as demais operações do gerador. Uma tentativa explícita de parada pode reabrir uma conexão com erro e enviar o comando de desabilitação. A confirmação depende do ACK de desabilitação e a comprovação elétrica continua sendo uma medição de bancada.
+A transport failure when starting or stopping keeps the output as uncertain. As long as this state is present, the service accepts a new stop attempt and blocks the acquisition and other operations of the generator. An explicit stop attempt can reopen an error connection and send the disable command. Confirmation depends on the ACK of disabling and the electrical proof remains a bench measurement.
 
 ---
 
-## 5. Cobertura de Testes Automatizados (`test_generator_backend.cpp`)
+## 5. Auto Test Coverage (`test_generator_backend.cpp`)
 
-A suíte de testes `test_generator_backend` valida 7 cenários independentes:
-1. `test_usb_generator_protocol_exchange`: Valida a sequência exata de pacotes USB `0xB7`, `0xBF`, `0xB8` (com preenchimento zero correto) e `0xB9` usando `MockTransport`.
-2. `test_usb_generator_start_stop`: Valida envio de `0xB7` e `0xBB` com habilitação (1) e desabilitação (0), confirmando a alternância de `is_generator_running()`.
-3. `test_usb_generator_readback`: Valida consulta `0xBA` e decodificação do padrão de retorno.
-4. `test_usb_generator_error_handling`: Valida rejeição de parâmetros inválidos (período 0, padrão vazio, > 1440 pts), tratamento de timeout/perda de ACK e invalidação de estado no fechamento do dispositivo.
-5. `test_simulated_device_generator`: Valida suporte completo no backend de simulação.
-6. `test_controller_generator_simulation`: Valida propriedades reativas e invokables no `OscilloscopeController`.
-7. `test_local_service_ipc_generator`: Valida troca de mensagens JSON de ponta a ponta com o executável real `librescope_acqd --serve`.
+The test suite `test_generator_backend` validates 7 independent scenarios:
+1. `test_usb_generator_protocol_exchange`: Validates the exact sequence of USB `0xB7`, `0xBF`, `0xB8` (with correct zero fill) and `0xB9` using `MockTransport`.
+2. `test_usb_generator_start_stop`: Validated `0xB7` and `0xBB` with enable (1) and disabling (0), confirming the alternation of `is_generator_running()`.
+3. `test_usb_generator_readback`: Valid `0xBA` query and return pattern decoding.
+4. `test_usb_generator_error_handling`: Validate invalid rejection of parameters (0, empty pattern, > 1440 pts), timeout/perda treatment of ACK and state invalidation at device closure.
+5. `test_simulated_device_generator`: Validate full support in the simulation backend.
+6. `test_controller_generator_simulation`: Validates reactive and invokable properties in `OscilloscopeController`.
+7. `test_local_service_ipc_generator`: Valid JSON message exchange from end to end with the actual `librescope_acqd --serve` executable.

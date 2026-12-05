@@ -1,76 +1,76 @@
-# Pipeline de Análises Automotivas Especializadas (G28)
+# Specialized Automotive Analysis Pipeline (G28)
 
-## 1. Visão Geral
-A tarefa **G28** completa o **Marco M5 (Fluxo automotivo)** entregando um pipeline desacoplado e unificado de análises especializadas para os principais subsistemas veiculares:
-1. **Ignição (Secundária e Primária):** DIS, COP, Distribuidor, bobina individual.
-2. **Sensor de Rotação (CKP):** Rodas fônicas 60-2 e 36-1, sensores indutivos e Hall.
-3. **Sincronismo de Fase (CKP x CMP):** Defasagem angular em graus de virabrequim (0..720°) e dentes de tolerância.
-4. **Eletroinjetores de Combustível:** Tempo de injeção $T_i$, pico de corte indutivo (flyback), tensão de alimentação e corrente de pico.
+## 1. Overview
+The task **G28** completes the **Marco M5 (Automotive Flow)**delivering a uncoupled and unified pipeline of specialized analysis for the main vehicle subsystems:
+1. **Ignition (secondary and primary):**DIS, COP, Distributor, individual coil.
+2. **Rotation sensor (CKP):**Fonical wheels 60-2 and 36-1, inductive sensors and Hall.
+3. **Phase synchronism (CKP x CMP):** Angular lag in degrees of crankshaft (0..720°) and tolerating teeth.
+4. **Fuel Electroinjectors:** Injection time $T_i$, inductive cutting peak (flyback), power voltage and peak current.
 
-Todos os algoritmos processam **amostras em unidades físicas absolutas** ($\text{V}$, $\text{kV}$, $\text{A}$, $\text{s}$), sem qualquer dependência da escala visual de exibição ($V/\text{div}$, deslocamento vertical ou pixels em tela).
+All algorithms process **samples in absolute physical units** ($\text{V}$, $\text{kV}$, $\text{A}$, $\text{s}$), without any dependence on the visual display scale ($V/\text{div}$, vertical displacement or pixels on screen).
 
 ---
 
-## 2. Modelos de Diagnóstico
+## 2. Diagnostic Models
 
-### 2.1 Ignição (`IgnitionDiagnostic`)
-Capta e decompõe as etapas fundamentais da queima da mistura ar-combustível:
-- **Tensão de Disparo (`fire_peak_voltage`):** Pico elétrico necessário para vencer o gap da vela e ionizar a mistura (típico: 8 a 22 kV na secundária, 200 a 400 V no primário).
-- **Tensão da Linha de Queima (`burn_voltage`):** Tensão média durante a sustentação do arco voltaico (típico: 1.0 a 2.5 kV).
-- **Tempo de Queima (`burn_time_ms`):** Duração do arco elétrico (típico: 1.0 a 2.2 ms).
-- **Tempo de Dwell (`dwell_time_ms`):** Tempo de saturação magnética e carga da bobina.
-- **Oscilações Residuais (`coil_oscillations`):** Quantidade de oscilações LC amortecidas após a queima, indicando integridade do enrolamento da bobina (mínimo esperado: 2 a 3 ciclos).
-- **Polaridade (`IgnitionPolarity`):** Detecção automática ou forçada (Positiva para cilindros diretos, Negativa para cilindros companheiros em sistemas DIS).
-- **Avaliação Qualitativa:** Emissão de diagnósticos claros (ex.: "Tempo de queima curto - Mistura pobre ou folga excessiva de vela", "Tempo de queima longo - Vela em curto ou mistura rica", "Fuga no enrolamento da bobina").
+### 2.1 Ignition (`IgnitionDiagnostic`)
+Captures and decomposes the fundamental steps of burning the air-fuel mixture:
+- **Fire Tension (`fire_peak_voltage`):**Electric Peak needed to beat the sail gap and ionize the mixture (typical: 8 to 22 kV in secondary, 200 to 400 V in primary).
+- ** Burn Line Tension (`burn_voltage`):** Medium tension during the support of the voltaic arch (typical: 1.0 to 2.5 kV).
+- ** Burn time (`burn_time_ms`):** Electric arc duration (typical: 1.0 to 2.2 ms).
+- ** Dwell time (`dwell_time_ms`):** Magnetic saturation time and coil load.
+- **Residue Oscillations (`coil_oscillations`):** Quantity of oscillations LC cushioned after burning, indicating coil winding integrity (expected minimum: 2 to 3 cycles).
+- **Polarity (`IgnitionPolarity`):**Automated or forced detection (Positive for direct cylinders, Negative for companion cylinders in DIS systems).
+- **Qualitative assessment:** Emission of clear diagnoses (e.g. "short-burning time - poor mix or excessive sailing clearance", "long-burning time - short-wind or rich-mixed", "Flee in coil winding").
 
-### 2.2 Sensor de Rotação (`CrankshaftDiagnostic`)
-Processa o sinal da roda dentada do virabrequim:
-- **Classificação do Sensor (`sensor_type`):** Diferenciação entre "Indutivo (CA)" (tensão alternada simétrica) e "Hall (Digital)" (níveis lógicos 0V e 5V).
-- **Detecção de Falha de Dentes (`missing_tooth_detected`):** Localização do vão de sincronismo de referência do cilindro 1 em PMS.
-- **Reconhecimento de Padrão (`detected_pattern`):** Identificação matemática entre padrões comuns:
-  - `60-2`: Relação entre o intervalo da falha e o período mediano dos dentes $\ge 2{,}5$.
-  - `36-1`: Relação entre o intervalo da falha e o período mediano dos dentes $\ge 1{,}75$ e $< 2{,}5$.
-  - `Regular`: Roda sem falha identificada.
-- **Cálculo de Rotação (`engine_rpm`):** Estimativa exata da rotação instantânea em RPM a partir da frequência de dentes e número de dentes por volta.
+### 2.2 Rotation Sensor (`CrankshaftDiagnostic`)
+Process the crankshaft sprocket signal:
+- ** Sensor Classification (`sensor_type`):** Difference between "Inductive (CA)" (symmetric alternating voltage) and "Hall (Digital)" (soft levels 0V and 5V).
+- **Tooth Failure Detection (`missing_tooth_detected`):**Location of the 1 cylinder reference synchronism span in PMS.
+- ** Standard Recognition (`detected_pattern`):** Mathematical identification between common patterns:
+  - `60-2`: Relationship between failure interval and median period of teeth $\ge 2{,}5$.
+  - `36-1`: Relationship between failure interval and median period of teeth $\ge 1{,}75$ and $< 2{,}5$.
+  - `Regular`: Unidentified wheel.
+- **Rotation Calculation (`engine_rpm`):** Exact estimate of instantaneous rotation in RPM from the frequency of teeth and number of teeth around.
 
-### 2.3 Correlação CKP x CMP (`CkpCmpCorrelation`)
-Avalia a sincronização mecânica entre a árvore de manivelas (CKP) e a árvore de comando de válvulas (CMP):
-- **Defasagem Angular (`phase_offset_deg`):** Posição angular da borda de fase em relação à falha da roda fônica, expressa em graus de virabrequim no ciclo completo de 4 tempos ($0^\circ$ a $720^\circ$).
-- **Defasagem em Dentes (`tooth_offset`):** Defasagem arredondada em unidades de 6°, usando 60 posições por volta como referência inclusive quando o CKP identifica uma roda 36-1.
-- **Tolerância Mecânica (`in_tolerance`):** Validação para verificação de corrente/correia dentada fora de ponto ou folgas em variadores de fase (VVT).
+### 2.3 Correlation CKP x CMP (`CkpCmpCorrelation`)
+Evaluates mechanical synchronization between the crank tree (CKP) and the valve control tree (CMP):
+- ** Angular lag (`phase_offset_deg`):** Angular lag of the phase edge in relation to the failure of the phonic wheel, expressed in degrees of crankshaft in the complete cycle of 4 times ($0^\circ$ to $720^\circ$).
+- **Date lag (`tooth_offset`):** Round lag in 6° units, using 60 positions around as a reference even when the CKP identifies a 36-1 wheel.
+- **Mechanic Tolerance (`in_tolerance`):** Validation for corrente/correia out-of-point checking or phase-variable clearances (VVT).
 
 ### 2.4 Eletroinjetor (`InjectorDiagnostic`)
-Analisa o comando eletrônico dos injetores de combustível:
-- **Tempo de Injeção Efetivo ($T_i$):** Período em que o transistor da ECU comuta o circuito ao terra ($\text{V} < 3.0\text{V}$).
-- **Pico Indutivo de Corte (`flyback_voltage_v`):** Tensão de colapso do campo magnético induzida no corte do transistor (típico: 60V a 80V em sistemas indiretos com supressor zener).
-- **Tensão de Alimentação (`supply_voltage_v`):** Linha de base da bateria no início do ciclo.
-- **Corrente de Pico (`peak_current_a`):** Amostragem simultânea em canal com garra de corrente CC-65.
+Analyze the electronic control of the fuel injectors:
+- ** Effective Injection Time ($T_i$):** Período em que o transistor da ECU comuta o circuito ao terra ($\text{V} < 3.0\text{V}$).
+- **Inductive Cut-off Peak (`flyback_voltage_v`):**Indirect suppressor-suppressor systems with zener-induced magnetic field collapse voltage (typical: 60V to 80V).
+- ** Power supply voltage (`supply_voltage_v`):** Base battery line at the start of the cycle.
+- **Pico Corrente (`peak_current_a`):** Simultaneous channel sampling with CC-65 current claw.
 
 ---
 
-## 3. Robustez e Tratamento de Exceções
+## 3. Robustez and Exceptions Treatment
 
-O pipeline segue estritamente a diretriz de **separar grandezas, interpretação e condições insuficientes para diagnóstico**:
-- **Buffers Insuficientes:** Amostras com contagem inferior à janela mínima do evento ($\le 50$ pontos) resultam em `valid = false` com motivo explícito.
-- **Detecção de Saturação (Clipping):** Sinalização preventiva quando o sinal satura os limites do conversor A/D ($\pm 20\text{V}$), instruindo o operador a utilizar atenuação ou alterar o ganho.
-- **Ruído / Ausência de Sinal:** Sinais com amplitude pico a pico inferior ao limiar de corte ($V_{pp} < 0.2\text{V}$) são categorizados como ausentes/inválidos, sem falsos positivos.
-
----
-
-## 4. Equivalência e Paridade: Ao Vivo vs Replay
-
-Em conformidade com o critério de aceite de **G28**:
-> *Captura e replay da mesma amostra produzem resultados equivalentes.*
-
-1. **Ao Vivo (Simulador / Hardware):** Os algoritmos de `AutomotiveAnalyzer` processam diretamente o lote `latest_batch_` mantido sob proteção de mutex (`data_mutex_`).
-2. **Replay (Capturas AMR / LSREC):** No avanço de blocos do `CaptureReader` ou no carregamento de formas de onda `.amr`, o mesmo lote de grandezas é alimentado, garantindo diagnósticos matematicamente idênticos.
-3. **Escala Visual:** A alteração de $V/\text{div}$, posição vertical ou base de tempo da interface não recalcula nem distorce os parâmetros físicos extraídos.
+The pipeline distinguishes measured quantities, interpretation, and conditions that prevent a diagnosis.
+- **Insufficient Buffers:** Samples with a count below the minimum event window ($\le 50$ points) result in `valid = false` with explicit motive.
+- **Saturation Detection (Clipping):**Preventive signaling when the signal saturates the A/D ($\pm 20\text{V}$) converter limits, instructing the operator to use attenuation or change gain.
+- **Noise / Absence of Signal:**Signs with peak to peak amplitude below the cutting threshold ($V_{pp} < 0.2\text{V}$) are categorized as ausentes/inválidos, without false positives.
 
 ---
 
-## 5. Integração com a Apresentação (`OscilloscopeController`)
+## 4. Equivalence and Parity: Live vs Replay
 
-O controlador expõe métodos `Q_INVOKABLE` que retornam estruturas estruturadas `QVariantMap` para a interface gráfica e atualizam reativamente a propriedade `diagnosticText`:
+In accordance with the acceptance criterion of **G28**:
+> *Capturing and replaying the same sample produce equivalent results.*
+
+1. **Ao Vivo (Simulator / Hardware):** `AutomotiveAnalyzer` algorithms directly process the batch `latest_batch_` maintained under mutex protection (`data_mutex_`).
+2. **Replay (AMR / LSREC profiles):**In the advance of `CaptureReader` blocks or in the loading of `.amr` waveforms, the same batch of quantities is powered, ensuring mathematically identical diagnostics.
+3. **Visual Scale:** The change of $V/\text{div}$, vertical position or time base of the interface does not recalculate or distort the physical parameters extracted.
+
+---
+
+## 5. Integration with Presentation (`OscilloscopeController`)
+
+The controller exposes `Q_INVOKABLE` methods that return structured structures `QVariantMap` to the graphical interface and re-update the `diagnosticText` property:
 
 ```cpp
 Q_INVOKABLE QVariantMap runIgnitionAnalysis(int channel = 0, int polarity = 0);
@@ -79,24 +79,24 @@ Q_INVOKABLE QVariantMap runCkpCmpCorrelation(int ckp_channel = 0, int cmp_channe
 Q_INVOKABLE QVariantMap runInjectorAnalysis(int channel = 0, int current_channel = -1);
 ```
 
-Quando um procedimento com diagnóstico automatizado é selecionado via `applyProcedure()`, a análise pertinente é disparada automaticamente na chegada de novos dados ou no avanço do replay, atualizando a leitura do diagnóstico veicular em tempo real.
+When an automated diagnostic procedure is selected via `applyProcedure()`, the pertinent analysis is triggered automatically upon the arrival of new data or on the advancement of the replay, updating the reading of the vehicular diagnosis in real time.
 
 ---
 
-## 6. Cobertura de Testes Automatizados
+## 6. Automated Test Coverage
 
-A suíte `test_automotive_analyzer` valida:
-- Sintético de ignição secundária com polaridades positiva e negativa (DIS).
-- Forma de onda real `.amr` de ignição secundária (`AM_IGNITION_S_SDPL.amr`).
-- Sintético de CKP 60-2 indutivo e 36-1 Hall com aferição exata de RPM.
-- Correlação de fase angular CKP x CMP em graus e contagem de dentes.
-- Sintético e sinal real de eletroinjetor (`AM_ACTUATORS_IP_IVC.amr`).
-- Rejeição e relatório explícito de falhas por clipping, dados insuficientes e roda regular sem falha.
-- Integração ponta a ponta com `OscilloscopeController`.
+The valid `test_automotive_analyzer` suite:
+- Secondary ignition synth with positive and negative polarities (DIS).
+- `.amr` real waveform secondary ignition (`AM_IGNITION_S_SDPL.amr`).
+- Synthetic CKP 60-2 inductive and 36-1 Hall with exact measurement of RPM.
+- Angular phase correlation CKP x CMP in degrees and teeth count.
+- Synth and actual electroinjector signal (`AM_ACTUATORS_IP_IVC.amr`).
+- Explicit rejection and report of looping failures, insufficient data and regular wheel without fail.
+- End-to-end integration with `OscilloscopeController`.
 
 
-## Análise automática por janela
+## Automatic window analysis
 
-O controlador Qt executa o diagnóstico automático ao receber a janela uniforme do daemon, ao publicar um bloco local e ao navegar entre vizinhos de uma lacuna no replay. O identificador do procedimento define o analisador e o canal. O procedimento combinado de ignição primária e secundária usa CH2 para a análise secundária. Procedimentos DIS podem fixar a polaridade. A seleção de um procedimento com preset só ativa seu diagnóstico após a aplicação do preset retornar sucesso.
+The Qt controller performs the automatic diagnostic when receiving the uniform daemon window, when publishing a local block and when browsing between neighbors of a gap in the replay. The procedure identifier defines the analyzer and channel. The combined primary and secondary ignition procedure uses CH2 for secondary analysis. Procedures DIS can fix polarity. The selection of a procedure with preset only activates its diagnosis after the application of the preset returns successful.
 
-Cada chamada analisa o bloco atual. A integração ainda precisa de validação com sinais automotivos reais, correlação entre primário e secundário e confirmação transacional dos presets no daemon.
+Each call analyzes the current block. Integration still needs validation with real automotive signals, correlation between primary and secondary and transactional confirmation of presets in daemon.

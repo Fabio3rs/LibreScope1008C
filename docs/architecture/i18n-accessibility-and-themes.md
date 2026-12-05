@@ -1,50 +1,55 @@
-# Arquitetura de Internacionalização, Acessibilidade e Temas (G35)
+# Internationalization, Accessibility, and Theme Architecture (G35)
 
-## 1. Visão Geral
-A etapa **G35** conclui os requisitos de internacionalização (i18n), temas visuais adaptativos, estilos e intensidade da grade/retículo, acessibilidade e formatação numérica adaptativa em conformidade com o plano mestre do **LibreScope1008C**.
+## 1. Overview
 
-## 2. Internacionalização e Localização (I18n)
-- **Singleton `I18n.qml`**: Centraliza os catálogos de tradução e funções auxiliares de formatação de grandezas físicas e números.
-- **Idiomas Suportados**:
-  - `pt-BR` (Português do Brasil - Padrão)
-  - `en-US` (Inglês Internacional)
-  - `es-ES` (Espanhol)
-- **Preservação Técnica Estrita**:
-  - Unidades físicas (`V`, `mV`, `s`, `ms`, `us`, `ns`, `Hz`, `kHz`, `MHz`, `%`, `Sa/s`, `RPM`) e identificadores de canal (`CH1`..`CH8`, `MATH`, `REF`) são universais e estritamente preservados em todos os idiomas.
-  - Formatação numérica adaptativa:
-    - Na tela e leitura em tempo real: `QLocale` formata valores decimais com vírgula (`,`) para `pt-BR` e `es-ES` (ex: `5,00 V`), e ponto (`.`) para `en-US` (ex: `5.00 V`).
-    - Na exportação de dados científicos (CSV / TXT): segue estritamente a norma RFC 4180 com ponto decimal (`.`), garantindo compatibilidade direta com NumPy, pandas, MATLAB e scripts de automação.
+G35 covers internationalization (i18n), adaptive visual themes, graticule styles and intensity, accessibility, and locale-aware number formatting in the LibreScope1008C project plan.
 
-## 3. Temas Dinâmicos e Acessibilidade Visual
-- **Singleton `ScopeTheme.qml`**:
-  - `automotive_dark`: Tema escuro de alto contraste otimizado para oficina e bancada automotiva (fundo `#121214`, superfície `#1A1A1E`).
-  - `light`: Tema claro projetado para ambientes ensolarados ou telas de bancada com alta luminosidade ambiente (fundo `#F8FAFC`, superfície `#FFFFFF`).
-  - `high_contrast`: Tema de contraste extremo atendendo a requisitos de acessibilidade (WCAG AAA), utilizando saturação máxima de cores primárias sobre preto puro (`#000000`).
-- **Paletas Adaptativas de Canais**:
-  - No tema `light`, as cores dos canais se ajustam para manter legibilidade sobre fundo branco sem perder a correspondência cromática original (ex: CH1 amarelo migra para âmbar escuro `#B45309`, CH2 ciano migra para azul celeste `#0284C7`).
-  - No tema `high_contrast`, os 8 canais recebem cores primárias e secundárias com brilho 100%.
+## 2. Internationalization and localization
 
-## 4. Retículo e Grade Configurável
-- **Estilos de Grade**:
-  - `crosshairs` (retículo tradicional com eixos centrais contínuos e marcas de escala a cada divisão, idêntico a tubos de raios catódicos de osciloscópios analógicos).
-  - `solid` (grade ortogonal sólida).
-  - `dashed` (grade tracejada).
-  - `dotted` (grade pontilhada).
-- **Intensidade Configurável**:
-  - Faixa contínua de 10% a 100% (armazenada em `session_document` e controlada por slider touch-friendly no diálogo de preferências).
+- The `I18n.qml` singleton holds translation catalogs and helpers for formatting numbers and physical quantities.
+- Supported locales
+  - `pt-BR` (Brazilian Portuguese, default)
+  - `en-US` (English)
+  - `es-ES` (Spanish)
+- Technical conventions
+  - All locales preserve physical units (`V`, `mV`, `s`, `ms`, `us`, `ns`, `Hz`, `kHz`, `MHz`, `%`, `Sa/s`, `RPM`) and channel identifiers (`CH1` through `CH8`, `MATH`, `REF`).
+  - Locale-aware number formatting
+    - For on-screen readings, `QLocale` uses a decimal comma (`,`) in `pt-BR` and `es-ES` (for example, `5,00 V`) and a decimal point (`.`) in `en-US` (for example, `5.00 V`).
+    - Scientific CSV and TXT exports use a decimal point (`.`) for compatibility with NumPy, pandas, MATLAB, and automation scripts. CSV follows RFC 4180 conventions.
 
-## 5. Modal de Preferências (`PreferencesDialog.qml`)
-- Abas e seções touch-friendly (alvos de toque mínimos de 44x44 px):
-  - Seleção de Idioma (`pt-BR`, `en-US`, `es-ES`).
-  - Tema Visual com visualização imediata da paleta.
-  - Estilo da Grade e Slider de Intensidade.
-  - Visibilidade de Painéis (Barra de Ferramentas, Barra Lateral, Painel de Medidas).
-  - Atalho de teclado `Ctrl+P` e botão dedicado na barra de ferramentas.
+## 3. Adaptive themes and visual accessibility
 
-## 6. Validação e Evidências
-- `tests/test_quick_smoke.cpp`: Passos 15, 16, 17 e 18 validam:
-  - Exibição e captura do diálogo de preferências (`docs/screenshots/QtQuick-Preferences.png`).
-  - Troca dinâmica de temas (`docs/screenshots/QtQuick-Theme-Light.png` e `docs/screenshots/QtQuick-Theme-HighContrast.png`).
-  - Renderização do retículo em cruz (`docs/screenshots/QtQuick-Grid-Crosshairs.png`).
-  - Formatação decimal de grandezas em `pt-BR` e `en-US` (`docs/screenshots/QtQuick-Language-English.png`).
-- Suite CTest: 45/45 testes passando (100% de sucesso).
+- The `ScopeTheme.qml` singleton provides these themes.
+  - `automotive_dark` is a high-contrast dark theme for automotive workshops and benches (background `#121214`, surface `#1A1A1E`).
+  - `light` is a light theme for bright environments and bench displays (background `#F8FAFC`, surface `#FFFFFF`).
+  - `high_contrast` is designed for the WCAG AAA contrast target. It uses fully saturated primary colors against pure black (`#000000`).
+- Adaptive channel palettes
+  - In the `light` theme, channel colors remain recognizable against a white background. For example, CH1 changes from yellow to dark amber (`#B45309`), and CH2 changes from cyan to sky blue (`#0284C7`).
+  - In the `high_contrast` theme, all eight channels use primary and secondary colors at 100% brightness.
+
+## 4. Graticule styles and intensity
+
+- Graticule styles
+  - `crosshairs` draws continuous central axes with a tick at each division, as on analog CRT oscilloscopes.
+  - `solid` draws a solid orthogonal grid.
+  - `dashed` draws a dashed grid.
+  - `dotted` draws a dotted grid.
+- Intensity is adjustable from 10% to 100%. The application stores the value in `session_document`. The preferences dialog provides a touch-friendly slider.
+
+## 5. Preferences dialog (`PreferencesDialog.qml`)
+
+- Tabs and sections use touch targets at least 44×44 px.
+  - Language selection (`pt-BR`, `en-US`, `es-ES`).
+  - Visual theme with immediate palette preview.
+  - Grid style and intensity slider.
+  - Visibility controls for the toolbar, sidebar, and measurement panel.
+  - Keyboard shortcut `Ctrl+P` and a dedicated toolbar button.
+
+## 6. Validation and evidence
+
+- Steps 15–18 in `tests/test_quick_smoke.cpp` cover the following.
+  - Display and capture of the preferences dialog (`docs/screenshots/QtQuick-Preferences.png`).
+  - Live theme switching (`docs/screenshots/QtQuick-Theme-Light.png` and `docs/screenshots/QtQuick-Theme-HighContrast.png`).
+  - Crosshair rendering (`docs/screenshots/QtQuick-Grid-Crosshairs.png`).
+  - Locale-aware number formatting in `pt-BR` and `en-US` (`docs/screenshots/QtQuick-Language-English.png`).
+- The CTest suite passed 45 out of 45 tests (100%).

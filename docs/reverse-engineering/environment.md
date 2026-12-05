@@ -1,26 +1,26 @@
-# Ambiente de Desenvolvimento e Ferramentas
+# Development Environment and Tools
 
-## 1. Visão Geral do Sistema Operacional e Host
-- **Sistema Operacional:** Windows 10/11 (Host de análise e engenharia reversa)
-- **Alvo da Reconstrução:** Linux x86_64 / C++23 nativo
-- **Repositório do Projeto:** `c:\Users\Hantek1008c`
+## 1. Overview of the Operating System and Host
+- **Operating System:** Windows 10/11 (Reverse Engineering and Analysis Host)
+- **Reconstruction target:** Linux x86_64 / C++23 native
+- **Project Repository:** `c:\Users\Hantek1008c`
 
-## 2. Compiladores e Ferramentas de Construção
+## 2. Build compilers and tools
 - **GCC (g++):** `16.2.0` (MinGW-W64 i686-ucrt-posix-dwarf / WinLibs)
-  - Caminho: `C:\winlibsmingw32\bin\g++.exe`
-  - Suporte a C++23: Completo (`-std=c++23 -static -lstdc++exp`)
+  - Path: `C:\winlibsmingw32\bin\g++.exe`
+  - C++23 Support: Complete (`-std=c++23 -static -lstdc++exp`)
 - **LLVM / Clang (clang++):** `23.1.6` (Target: `x86_64-pc-windows-msvc`)
-  - Caminho: `C:\Users\Fulano de Tal\.llvm\toolchains\llvmorg-23.1.6\bin\clang++.exe`
+  - Path: `C:\Users\Fulano de Tal\.llvm\toolchains\llvmorg-23.1.6\bin\clang++.exe`
   - Ferramentas LLVM auxiliares: `llvm-readobj.exe`, `llvm-objdump.exe`
 - **CMake:** `3.22.0-rc1`
-  - Caminho: `C:\Program Files\CMake\bin\cmake.exe`
+  - Path: `C:\Program Files\CMake\bin\cmake.exe`
 
-## 3. Ambiente de Engenharia Reversa
-- **Ghidra MCP Server:** Plugin de LaurieWired conectado ao CodeBrowser do Ghidra.
-  - Programa ativo no Ghidra: `Scope.exe` (`C:/Program Files (x86)/Hantek1008C/Scope.exe`)
+## 3. Reverse Engineering Environment
+- **Ghidra MCP Server:**LaurieWired Plugin connected to Ghidra CodeBrowser.
+  - Active program in Ghidra: `Scope.exe` (`C:/Program Files (x86)/Hantek1008C/Scope.exe`)
   - Formato: PE32 (x86:LE:32:default)
-  - Funções identificadas: 4.601 funções (1.057 importadas)
-  - Endereço Base (Image Base): `0x00400000`
-- **Ferramentas Complementares de Análise:**
-  - `llvm-objdump` / `llvm-readobj` para inspeção estática rápida de tabelas de importação, exportação e desmontagem precisa das DLLs satélites sem corromper a sessão ativa do Ghidra.
-  - Scripts Python para verificação estrutural e decodificação binária direta.
+  - Functions identified: 4.601 functions (1.057 imported)
+  - Base Address: `0x00400000`
+- **Additional Analysis Tools:**
+  - `llvm-objdump` / `llvm-readobj` for quick static inspection of accurate import, export and disassembly tables of DLLs satellites without corrupting the active Ghidra session.
+  - Python Scripts for structural verification and direct binary decoding.

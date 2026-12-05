@@ -1,12 +1,12 @@
-# Driver do Hantek 1008C no Windows
+# Hantek 1008C driver on Windows
 
-O script `inspect-hantek-driver.ps1` consulta a instância USB presente de VID/PID 0783:5725. Se houver dois instrumentos, passe o caminho exato com `-InstanceId`. Rode a inspeção antes e depois de cada troca.
+The `inspect-hantek-driver.ps1` script queries the connected USB device with VID/PID 0783:5725. If two instruments are connected, pass the exact device instance path with `-InstanceId`. Run the inspection before and after each driver change.
 
-Para investigar uma queda do passthrough, execute `.\scripts\windows\inspect-hantek-driver.ps1 -History`. A consulta inclui instâncias ausentes e informa a presença atual, o hub pai e os horários locais da última chegada e remoção conhecidos pelo Windows. Use `-InstanceId` para selecionar uma delas. O modo de histórico é somente leitura.
+To investigate a passthrough interruption, run `.\scripts\windows\inspect-hantek-driver.ps1 -History`. The query includes disconnected instances and reports current presence, the parent hub, and the last arrival and removal times recorded by Windows in local time. Use `-InstanceId` to select one instance. History mode is read-only.
 
-## Preparar o backup
+## Prepare the backup
 
-Feche Scope, LibreScope e os programas de captura USB. Com o driver Hantek associado ao aparelho, use uma nova pasta local para cada exportação. O parâmetro `-WhatIf` apresenta a operação prevista.
+Close Scope, LibreScope, and any USB capture tools. With the manufacturer's driver assigned to the device, use a new local directory for each export. Use `-WhatIf` to preview the operation.
 
 ```powershell
 .\scripts\windows\inspect-hantek-driver.ps1
@@ -14,16 +14,16 @@ Feche Scope, LibreScope e os programas de captura USB. Com o driver Hantek assoc
 .\scripts\windows\inspect-hantek-driver.ps1 -ExportVendorDriver .work\backup-original
 ```
 
-Confira os arquivos do pacote e o catálogo assinado. Guarde o manifesto backup.json com a instância, o INF, a versão e as somas SHA-256. O nome do INF publicado varia por instalação.
+Check the package files and the signed catalog. Keep the backup.json manifest with the device instance, INF, version, and SHA-256 hashes. Windows assigns the published INF name locally.
 
-## Associar o WinUSB
+## Assign WinUSB
 
-No Zadig oficial, em uma sessão administrativa, habilite Options → List All Devices. Confira o USB ID 0783:5725, o driver anterior e o dispositivo de destino. Nesta VM o dispositivo também apareceu como YDJ-2088. Escolha WinUSB e use Replace Driver. Na inspeção subsequente, confira a mesma instância, serviço WinUSB e código de problema zero. Com o instrumento livre, faça uma captura Triggered curta usando o daemon e a opção --verify.
+Run the official Zadig utility as administrator and enable **Options → List All Devices**. Check the USB ID 0783:5725, existing driver, and target device. On the test VM, the device also appeared as YDJ-2088. Select WinUSB and click **Replace Driver**. Run the inspection again and confirm the same device instance, the WinUSB service, and a problem code of zero. With the instrument available, use the daemon to make a short Triggered capture with --verify.
 
-## Restaurar a referência do fabricante
+## Restore the manufacturer's driver
 
-Feche a aquisição. No Gerenciador de Dispositivos, localize o Hantek pelo caminho da instância em Detalhes. Use Reverter Driver, se disponível, ou Atualizar driver → Procurar no computador → Permitir que eu escolha → Com disco. Selecione o arquivo hantek1008.inf do pacote exportado. Após a instalação, execute a inspeção, confira serviço DSO6CDE, provedor e versão do manifesto e teste uma captura de CH1 no Scope. A importação de um INF com PnPUtil só comprova sua presença no Driver Store.
+Stop acquisition. In Device Manager, find the Hantek using its instance path on the **Details** tab. Use **Roll Back Driver** if available, or select **Update driver → Browse my computer for drivers → Let me pick from a list of available drivers on my computer → Have Disk**. Select hantek1008.inf from the exported package. After installation, run the inspection, check the DSO6CDE service and the provider and version in the manifest, and test a CH1 capture in Scope. Importing an INF with PnPUtil confirms that the package is present in the Driver Store.
 
-A associação com WinUSB foi validada na VM com Windows, libusb e captura física. O pacote de retorno foi exportado e comparado com o original. O retorno ao Scope após essa troca ainda aguarda um ensaio de bancada.
+The WinUSB association was validated in the Windows VM using libusb and a hardware capture. The restore package was exported and compared with the original. A bench test of returning to Scope after the switch is pending.
 
-Na última verificação da VM, o Driver Store já continha `oem30.inf` (Hantek, `hantek1008.inf`) e `oem31.inf` (libwdi, `ydj-2088.inf`). O dispositivo estava associado ao segundo, com serviço WinUSB. Esses nomes publicados são locais à VM. A sessão de terminal estava sem elevação, portanto o teste de reassociação segue pendente em uma sessão administrativa. Os três arquivos do backup coincidiram por SHA-256 com a distribuição Win10 e a assinatura do catálogo foi validada. O relatório está em `.work/driver-backup/vendor-package-verification.json`.
+At the last inspection of the VM, the Driver Store contained `oem30.inf` (Hantek, `hantek1008.inf`) and `oem31.inf` (libwdi, `ydj-2088.inf`). The device was assigned to the latter and used the WinUSB service. These published INF names are specific to the VM. The terminal was running without administrator privileges, so reassignment still needs testing in an administrator session. The three backup files matched the Win10 distribution by SHA-256, and the catalog signature was validated. The report is at `.work/driver-backup/vendor-package-verification.json`.

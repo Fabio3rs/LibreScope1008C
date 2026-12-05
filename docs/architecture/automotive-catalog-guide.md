@@ -1,51 +1,51 @@
-# Catálogo de Diagnósticos Automotivos e Guia por Procedimento (G27)
+# Automotive Diagnostic Catalog and Procedure Guide (G27)
 
-## 1. Visão Geral
-A tarefa **G27** entrega o mapeamento completo e fidedigno do catálogo de procedimentos automotivos do software original Hantek 1008C (`Scope.exe` v1.0.14), reconciliando as categorias de menu de `Lan_English.lug` com as capturas reais `.amr` da pasta `Auto/wfm/`.
+## 1. Overview
+The task **G27** delivers the complete and reliable mapping of the original software catalog of automotive procedures Handek 1008C (`Scope.exe` v1.0.14), reconciling the `Lan_English.lug` menu categories with the actual `.amr` captures of the `Auto/wfm/` folder.
 
-O subsistema separa formalmente:
-1. **Configuração de Hardware:** Presets que configuram parâmetros elétricos e físicos nos canais (G26).
-2. **Dados de Exemplo / Referência:** Gravações de bancada `.amr` e curvas estáticas `.rfc` (G25).
-3. **Guias e Instruções:** Guias técnicos passo a passo com esquemas de ligação, condições de ensaio, grandezas nominais e precauções.
-4. **Análises Especializadas:** Algoritmos dedicados (como a análise de Ignição Secundária em G28).
+The subsystem shall formally separate:
+1. **Hardware Configuration:** Presets that configure electrical and physical parameters in the channels (G26).
+2. **Example / Reference data:** Bench recordings `.amr` and static curves `.rfc` (G25).
+3. **Guides and Instructions:** Step-by-step technical guides with connecting schemes, test conditions, nominal quantities and precautions.
+4. **Specialized analyses:** Dedicated algorithms (such as secondary ignition analysis in G28).
 
-## 2. Estrutura do Procedimento (`DiagnosticProcedure`)
-Cada procedimento possui uma ficha técnica estruturada contendo:
-- `id`: Identificador estável (ex.: `PROC_IGN_PRI_VI`, `PROC_BUS_CAN_LHLC`).
+## 2. Procedure Structure (`DiagnosticProcedure`)
+Each procedure has a structured technical form containing:
+- `id`: Stable identifier (e.g. `PROC_IGN_PRI_VI`, `PROC_BUS_CAN_LHLC`).
 - `category`: Categoria principal (`Ignition`, `Actuators`, `Sensors`, `CommunicationBus`, `ChargingStarting`).
-- `subcategory`: Agrupamento funcional (ex.: "Primário", "DIS", "Injetor", "CAN Bus", "Partida").
-- `name_pt`: Nome em português técnico.
-- `name_en`: Título correspondente no inventário original em inglês.
-- `objective`: Descrição da falha investigada ou objetivo técnico da medição.
-- `channels_required`: Quantidade de canais físicos necessários (1 a 4).
-- `recommended_probe`: Ponta de prova ou transdutor recomendado (1X, Atenuador 20:1, Garra CC-65, Garra CC-650, Sonda HT-25).
-- `test_conditions`: Condições necessárias do veículo (ex.: motor desligado/ignição ligada, marcha-lenta, carga plena).
-- `physical_quantities`: Níveis de tensão, corrente e temporização típicos esperados.
-- `reference_amr_file`: Arquivo de forma de onda de referência fornecido pela Hantek.
-- `help_guide_text`: Procedimento de ensaio com orientações de aterramento, segurança e conexão.
-- `has_automated_analysis`: Sinalizador se há algoritmo analítico automatizado.
-- `associated_preset_id`: Vínculo direto ao preset que configura o hardware com um clique.
+- `subcategory`: Functional grouping (e.g. "Primary", "DIS", "Injector", "CAN Bus", "Party").
+- `name_pt`: Name in technical Portuguese.
+- `name_en`: Corresponding title in the original English inventory.
+- `objective`: Description of the error investigated or technical objective of the measurement.
+- `channels_required`: Number of physical channels required (1 to 4).
+- `recommended_probe`: Recommended probe or transducer (1X, 20 Attenuator:1, CC-65, CC-650, HT-25 Probe).
+- `test_conditions`: Required vehicle conditions (e.g. desligado/ignição engine on, slow gear, full load).
+- `physical_quantities`: Typical voltage, current and timing levels expected.
+- `reference_amr_file`: Reference Waveform File provided by Hantek.
+- `help_guide_text`: Test procedure with ground, safety and connection guidelines.
+- `has_automated_analysis`: Signaler for automated analytical algorithm.
+- `associated_preset_id`: Direct link to the preset that configures the hardware with one click.
 
-## 3. Resumo Quantitativo do Catálogo (47 Procedimentos)
+## 3. Catalog Quantitative Summary (47 Procedures)
 | Categoria | Quantidade | Exemplos Principais |
 |---|---|---|
-| **Ignição (Ignition)** | 10 | Primário Tensão/Corrente, Secundário Cabo de Vela, DIS (+/-), Saída da Bobina, Sincronismo CKP |
-| **Atuadores & Injeção (Actuators)** | 12 | Injetores Gasolina/Etanol (V/I), Common Rail Diesel (4 CH), Cânister, EGR, Bomba Elétrica, Marcha-lenta, VVT, Ventoinha |
-| **Sensores (Sensors)** | 15 | CKP Indutivo/Hall, CMP Indutivo/Hall, Sondas Lambda (Zircônio/Titânio/Pré-Pós Cat), TPS, Detonação, MAP (Analógico/Digital), MAF/VAF, ABS |
-| **Redes Automotivas (Bus)** | 4 | CAN Bus LH Long Capture, CAN Diferencial, Integridade de Sinal CAN, LIN Bus |
-| **Carga e Partida (Charging & Starting)** | 6 | Partida V/I, Ripple e Diodos do Alternador, Compressão Relativa (Gasolina/Diesel), Queda de Tensão, Sistemas 24V |
+| **Ignition** | 10 | Primary Tensão/Corrente, Secondary Candle Cable, DIS (+/-), Out of Coil, CKP Synchronism |
+| **Actuators & Injection (Actuators)** | 12 | Gasolina/Etanol (V/I), Common Rail Diesel (4 CH), Canister, EGR, Electric Pump, Slow March, VVT, Fan |
+| **Sensores (Sensors)** | 15 | CKP Indutivo/Hall, CMP Indutivo/Hall, Lambda Probes (Zircônio/Titânio/Pré-Pós Cat), TPS, Detonation, MAP (Analógico/Digital), MAF/VAF, ABS |
+| **Redes Automotivas (Bus)** | 4 | CAN Bus LH Long Capture, CAN Differential, Signal Integrity CAN, LIN Bus |
+| **Carga e Partida (Charging & Starting)** | 6 | Start V/I, Ripple and Alternator Diodes, Relative Compression (Gasolina/Diesel), Voltage Fall, 24V Systems |
 
-## 4. Integração com a Apresentação e QML
-O `OscilloscopeController` expõe:
-- `getDiagnosticCatalog(categoryFilter, searchQuery)`: Listagem reativa e filtrada em tempo real para a UI desktop e touch.
-- `getProcedureDetails(procedureId)`: Ficha técnica completa incluindo verificação se o arquivo `.amr` está disponível no disco local (`reference_available`).
-- `applyProcedure(procedureId)`: Aplicação atômica do preset de hardware e carregamento transparente da referência de sobreposição sem interromper a aquisição.
-- `getCatalogSummary()`: Sumário quantitativo para o painel de boas-vindas e status.
+## 4. Integration with Presentation and QML
+The `OscilloscopeController` exposes:
+- `getDiagnosticCatalog(categoryFilter, searchQuery)`: Reactive and filtered real-time listing for UI desktop and touch.
+- `getProcedureDetails(procedureId)`: Complete technical details including checking whether the `.amr` file is available on the local disk (`reference_available`).
+- `applyProcedure(procedureId)`: Atomic application of hardware preset and transparent loading of the overlay reference without interrupting acquisition.
+- `getCatalogSummary()`: Quantitative summary for the welcome panel and status.
 
-## 5. Testes Automatizados
-A suíte `test_automotive_catalog` (40/40 testes no CTest) valida:
-- Completude dos 47 procedimentos com todos os campos técnicos obrigatórios.
-- Filtro exato por categoria de diagnóstico.
-- Mecanismo de busca textual sensível e insensível a maiúsculas/minúsculas.
-- Busca e resolução de detalhes de procedimento.
-- Integração ponta a ponta com o controlador Qt Quick.
+## 5. Automatic Tests
+The `test_automotive_catalog` suite (40/40 tests on CTest) validates:
+- Complete 47 procedures with all required technical fields.
+- Exact filter by diagnostic category.
+- Textual search engine sensitive and insensitive to maiúsculas/minúsculas.
+- Search and resolution of procedure details.
+- Point-to-point integration with the Qt Quick controller.

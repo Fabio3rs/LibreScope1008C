@@ -1,30 +1,30 @@
-# Contrato Unificado de Amostras, Unidades, Tempo e Validade (G09)
-## LibreScope1008C — Arquitetura de Dados em C++23
+# Unified Contract for Samples, Units, Time, and Validity (G09)
+## LibreScope1008C — C++23 Data Architecture
 
-Este documento define formalmente o contrato comum de dados que governa todas as camadas do LibreScope1008C: ingestão USB física, backend simulado, importadores e exportadores de arquivos legados (AMR, RFC, CSV), gravador e leitor de sessões de alta integridade (LSREC v1/v2), canais de referência e canais matemáticos (FFT, operações algébricas).
-
----
-
-## 1. Princípios Fundamentais
-
-1. **Separação Estrita entre Dado Físico e Apresentação Visual:**
-   - O dado analógico medido em cada canal representa uma grandeza física real no ponto de medição (ex: Tensão em Volts, Corrente em Amperes, Temperatura em °C).
-   - Ajustes de zoom na grade (segundos/divisão, volts/divisão), translação horizontal (pan) e deslocamento vertical na interface gráfica são propriedades estritamente de renderização e **nunca** alteram os vetores de amostras, as estatísticas automáticas, os cálculos de FFT ou os diagnósticos automotivos.
-2. **Preservação de Dados Brutos e Rastreabilidade:**
-   - O lote de amostras (`SampleBatch`) preserva tanto as palavras cruas do conversor A/D de 12 bits (`RawSample`, 0..4095) quanto as amostras convertidas em grandezas físicas (`VoltageSample`, float).
-   - A conversão é regida pela estrutura `ChannelTransform`, que documenta ponto zero (`cal_zero`), ganho da calibração EEPROM (`cal_gain`), resolução nominal de hardware (`v_per_lsb`) e atenuação da ponta de prova ou transdutor (`probe_attenuation`).
-3. **Qualidade Temporal e Invalidação de Medidas:**
-   - Todo lote de dados carrega sua proveniência temporal (`TimeQuality`).
-   - Quando a taxa de amostragem é desconhecida (`TimeQuality::Unknown`), ausente ou não finita, qualquer cálculo que dependa de base de tempo exata (como estimativa de frequência, período, duty cycle e tempo de subida) é invalidado (`freq_valid = false`, `estimated_freq_hz = 0.0f`).
-4. **Tratamento Honesto de Descontinuidades (Gaps):**
-   - Perdas de pacotes USB, sobrecargas de fila do gravador ou interrupções temporais são sinalizadas explicitamente por meio de `has_discontinuity = true` e `gap_duration_ns`.
-   - **Proibição de Amostras Inventadas:** É estritamente proibido preencher lacunas de amostragem com zeros falsos ou interpolações lineares artificiais em nível de aquisição e gravação.
+This document formally defines the common data contract that governs all layers of LibreScope1008C: physical USB intake, simulated backend, importers and exporters of legacy files (AMR, RFC, CSV), high integrity session recorder and reader (LSREC v1/v2), reference channels and mathematical channels (FFT, algebraic operations).
 
 ---
 
-## 2. Estrutura do Lote de Amostras (`core::SampleBatch`)
+## 1. Fundamental Principles
 
-A definição em `include/hantek/core/samples.hpp` unifica os seguintes campos:
+1. **Strict Separation between Physical Data and Visual Presentation:**
+   - The analog data measured on each channel represents a real physical magnitude at the measurement point (e.g. Volts Voltage, Amperes Current, °C Temperature).
+   - Zoom adjustments in the grid (segundos/divisão, volts/divisão), horizontal translation (pan) and vertical displacement in the graphical interface are strictly rendering properties and **never** alter the sample vectors, automatic statistics, calculations of FFT or automotive diagnostics.
+2. **Preservation of Gross Data and Traceability:**
+   - The batch of samples (`SampleBatch`) preserves both the raw words of the A/D converter of 12 bits (`RawSample`, 0..4095) and the samples converted into physical quantities (`VoltageSample`, float).
+   - The conversion is governed by the `ChannelTransform` structure, which documents zero point (`cal_zero`), EEPROM calibration gain (`cal_gain`), nominal hardware resolution (`v_per_lsb`) and attenuation of the test tip or transducer (`probe_attenuation`).
+3. **Temporal Quality and Measurement Invalidity:**
+   - Every batch of data carries its temporal provenance (`TimeQuality`).
+   - When the sampling rate is unknown (`TimeQuality::Unknown`), absent or not finite, any calculation that depends on exact time base (such as frequency estimate, period, duty cycle and climbing time) is invalidated (`freq_valid = false`, `estimated_freq_hz = 0.0f`).
+4. **Honest Discontinuity Treatment (Gaps):**
+   - USB package losses, queue overloads of the recorder or temporal interruptions are explicitly signaled through `has_discontinuity = true` and `gap_duration_ns`.
+   - **Invented Sample Prohibition:** It is strictly prohibited to fill sampling gaps with false zeros or artificial linear interpolations at acquisition and recording level.
+
+---
+
+## 2. Sample Lot Structure (`core::SampleBatch`)
+
+The `include/hantek/core/samples.hpp` definition unifies the following fields:
 
 ```cpp
 struct SampleBatch {
@@ -63,42 +63,42 @@ struct SampleBatch {
 
 ---
 
-## 3. Origem do Sinal (`SignalSource`)
+## 3. Signal Origin (`SignalSource`)
 
-| Enum | Descrição |
+| Enum | Description |
 |---|---|
-| `UsbHardware` | Amostragem física obtida do osciloscópio USB Hantek 1008C em tempo real. |
-| `Simulated` | Gerador sintetizado interno para testes sem hardware e demonstração. |
-| `RecordingReplay` | Reprodução de dados pré-gravados (LSREC v1/v2, AMR, CSV). |
-| `ReferenceTrace` | Traço estático congelado ou importado como curva de referência (RFC). |
-| `MathChannel` | Sinal resultante de processamento matemático (A+B, A-B, FFT, etc.). |
+| `UsbHardware` | Physical sampling obtained from the USB Handek 1008C oscilloscope in real time. |
+| `Simulated` | Internal synthesized generator for hardware-free testing and demonstration. |
+| `RecordingReplay` | Reproduction of pre-recorded data (LSREC v1/v2, AMR, CSV). |
+| `ReferenceTrace` | Frozen or imported static trace as reference curve (RFC). |
+| `MathChannel` | A+B, A-B, FFT, etc. |
 
 ---
 
-## 4. Qualidade Temporal e Relógios (`TimeQuality`)
+## 4. Time Quality and Watches (`TimeQuality`)
 
-No Hantek 1008C, a amostragem analógica é governada pelo timer de hardware do microcontrolador STM32. No entanto, os pacotes trafegam pelo barramento USB através de transferências Bulk, sujeitas a bufferização pelo driver e pelo sistema operacional:
+In the Hantek 1008C, analog sampling is governed by the hardware timer of the STM32 microcontroller. However, the packages move through the USB bus through Bulk transfers, subject to buffering by the driver and operating system:
 
-- **`HardwareClock`:** Taxa nominal exata calculada a partir do código de divisor USB (`0xA3`) e quantidade de canais físicos ativados (`protocol::triggered_channel_rate_hz` ou `protocol::continuous_channel_rate_hz`).
-- **`HostMonotonic`:** Intervalo medido pelo relógio `std::chrono::steady_clock` do host. Útil para auditoria de jitter e latência de entrega.
-- **`InterpolatedOrInferred`:** Taxa deduzida a partir de contadores ou timestamps externos de arquivos sem cabeçalho explícito.
-- **`Unknown`:** Quando a taxa de amostragem não é conhecida ou não pôde ser determinada. Nesse estado, medições de tempo e frequência são estritamente desabilitadas na UI e nas estatísticas.
+- **`HardwareClock`:**Exact nominal rate calculated from the USB (`0xA3`) divider code and the amount of physical channels activated (`protocol::triggered_channel_rate_hz` or `protocol::continuous_channel_rate_hz`).
+- **`HostMonotonic`:** Range measured by the host clock `std::chrono::steady_clock`. Useful for jitter audit and delivery latency.
+- **`InterpolatedOrInferred`:** Rate deducted from external file counters or timestamps without explicit header.
+- **`Unknown`:**When the sampling rate is not known or could not be determined. In this state, time and frequency measurements are strictly disabled in UI and statistics.
 
 ---
 
-## 5. Transformação Rastreável de Canal (`ChannelTransform`)
+## 5. Channel Trackable Transformation (`ChannelTransform`)
 
-A conversão física de uma amostra bruta do ADC $D_{\text{raw}} \in [0, 4095]$ em sua grandeza física $V_{\text{phys}}$ segue:
+The physical conversion of a gross sample of the ADC $D_{\text{raw}} \in [0, 4095]$ em sua grandeza física $V_{\text{phys}}$ segue:
 
 $$V_{\text{phys}} = (D_{\text{raw}} - \text{cal\_zero}) \times (\text{v\_per\_lsb} \times \text{cal\_gain}) \times \text{probe\_attenuation} + \text{cal\_offset}$$
 
-E a operação inversa exata:
+And the exact reverse operation:
 
 $$D_{\text{raw}} = \text{clamp}\left(\text{cal\_zero} + \frac{V_{\text{phys}} - \text{cal\_offset}}{\text{v\_per\_lsb} \times \text{cal\_gain} \times \text{probe\_attenuation}}, 0, 4095\right)$$
 
-### Unidades Físicas Suportadas (`PhysicalUnit`)
-- **`Volts` (V)** e **`Millivolts` (mV)**: Sinais normais de osciloscópio com pontas 1X ou 10X.
-- **`Amperes` (A)** e **`Milliamperes` (mA)**: Medição de corrente com garras amperimétricas Hantek CC-65 (10 mV/A ou 1 mV/A) ou CC-650.
-- **`Celsius` (°C)**: Telemetria de temperatura do microcontrolador ARM (`0xE4`/`0xE6`).
-- **`Hertz` (Hz)** e **`Seconds` (s)**: Espectros FFT e domínios temporais.
-- **`RawCounts` (counts)**: Inspeção direta do conversor A/D (depuração e calibração).
+### Supported Physical Units (`PhysicalUnit`)
+- **`Volts` (V)**and**`Millivolts` (mV)**: Normal oscilloscope signals with 1X or 10X tips.
+- **`Amperes` (A)**and**`Milliamperes` (mA)**: Current measurement with amperimetric claws Hantek CC-65 (10 mV/A or 1 mV/A) or CC-650.
+- **`Celsius` (°C)**: Temperature telemetry of the ARM (`0xE4`/`0xE6`).
+- **`Hertz` (Hz)**and**`Seconds` (s)**: FFT spectrum and temporal domains.
+- **`RawCounts` (counts)**: Direct inspection of A/D converter (debugging and calibration).

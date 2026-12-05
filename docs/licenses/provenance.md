@@ -1,63 +1,63 @@
-# Procedência de materiais do repositório
+# Provenance of Repository Materials
 
-Revisado em 28/11/2026 no checkout `7c7c2805`. Este registro cobre arquivos versionados que não são código-fonte comum: fixtures, capturas, padrões, imagens, dados de benchmark e arquivos de configuração de dispositivo. Bibliotecas de terceiros estão em [`license-inventory.md`](license-inventory.md).
+Revised in 28/11/2026 at `7c7c2805` checkout. This record covers versioned files that are not common source code: fixtures, captures, patterns, images, benchmark data and device configuration files. Third-party libraries are in [`license-inventory.md`](license-inventory.md).
 
-As informações vêm dos commits que adicionaram cada arquivo, dos documentos citados e dos metadados dos próprios arquivos. Quando algo não pôde ser verificado, a linha diz isso.
+The information comes from the commits that added each file, cited documents and metadata from the files themselves. When something could not be checked, the line says so.
 
-## 1. Materiais produzidos pelo projeto
+## 1. Materials produced by the project
 
-| Material | Como foi produzido | Fonte da informação | Licença |
+| Material | How it was produced | Source of information | License |
 |---|---|---|---|
-| `tests/fixtures/triangle.amr` | Onda triangular sintética de 16 amostras gravada no formato AMR para testes de replay e presets | Comentário no `CMakeLists.txt`; commit `b58391f5` | MIT do projeto |
-| `docs/reverse-engineering/evidence/generator/patterns/synthetic-63-positions.squ` e `synthetic-1440-positions.squ` | Padrões sintéticos criados para ensaiar as fronteiras de blocos B8 do gerador | [`evidence/generator/README.md`](../reverse-engineering/evidence/generator/README.md) | MIT do projeto |
-| `docs/screenshots/*.png` (22 arquivos) | Capturas da interface `hantek_quick` do próprio projeto, renderizadas offscreen | Commits `43dbf237`, `dc79ba2c`, `a65938bc`, `0446d96f`, `94e28d91` | MIT do projeto |
-| `docs/benchmarks/baseline_report.json`, `consolidation_benchmark_report.json` | Saídas dos benchmarks do projeto | [`performance-benchmarks.md`](../architecture/performance-benchmarks.md) | MIT do projeto |
-| `udev/99-hantek1008c.rules`, `udev/install_udev.sh` | Regra e script escritos para o projeto | Conteúdo dos arquivos | MIT do projeto |
-| `installer/windows/hantek1008c_winusb.inf`, `install_driver_win.ps1` | INF que inclui o `winusb.inf` do Windows e script de instalação, escritos para o projeto | Conteúdo dos arquivos | MIT do projeto. O INF referencia `hantek1008c.cat`, que não está no repositório; não há catálogo assinado |
-| `tools/reverse_engineering/ghidra/*.java`, `*.ps1` | Scripts de automação do Ghidra escritos para o projeto | [`ghidra/README.md`](../../tools/reverse_engineering/ghidra/README.md) | MIT do projeto |
-| Catálogo automotivo (`src/automotive/catalog.cpp`) | Textos em português escritos para o projeto. Os títulos em inglês (`name_en`) correspondem aos nomes de menu do software original, segundo [`automotive-catalog-guide.md`](../architecture/automotive-catalog-guide.md) | Código e guia | MIT do projeto. Os valores típicos em `physical_quantities` não têm fonte registrada; tratá-los como orientação não verificada |
+| `tests/fixtures/triangle.amr` | Synthetic triangular wave of 16 samples recorded in AMR format for replay tests and presets | Comment on `CMakeLists.txt`; commit `b58391f5` | Project MIT |
+| `docs/reverse-engineering/evidence/generator/patterns/synthetic-63-positions.squ` e `synthetic-1440-positions.squ` | Synthetic standards created to test the B8 block borders of the generator | [`evidence/generator/README.md`](../reverse-engineering/evidence/generator/README.md) | Project MIT |
+| `docs/screenshots/*.png` (22 files) | Captures of the project's own `hantek_quick` interface, rendered offscreen | Commits `43dbf237`, `dc79ba2c`, `a65938bc`, `0446d96f`, `94e28d91` | Project MIT |
+| `docs/benchmarks/baseline_report.json`, `consolidation_benchmark_report.json` | Project benchmark outputs | [`performance-benchmarks.md`](../architecture/performance-benchmarks.md) | Project MIT |
+| `udev/99-hantek1008c.rules`, `udev/install_udev.sh` | Rule and script written for the project | File contents | Project MIT |
+| `installer/windows/hantek1008c_winusb.inf`, `install_driver_win.ps1` | INF that includes Windows `winusb.inf` and installation script, written for the project | File contents | MIT of the project. INF reference `hantek1008c.cat`, which is not in the repository; no catalogue signed |
+| `tools/reverse_engineering/ghidra/*.java`, `*.ps1` | Ghidra automation scripts written for the project | [`ghidra/README.md`](../../tools/reverse_engineering/ghidra/README.md) | Project MIT |
+| Automotive Catalogue (`src/automotive/catalog.cpp`) | Portuguese texts written for the project. The titles in English (`name_en`) correspond to the menu names of the original software, according to [`automotive-catalog-guide.md`](../architecture/automotive-catalog-guide.md) | Code and guide | MIT of the project. Typical values in `physical_quantities` do not have registered source; treat them as unchecked orientation |
 
-## 2. Materiais derivados do software ou do equipamento do fabricante
+## 2. Material derived from the manufacturer's software or equipment
 
-Estes arquivos foram gerados pelo autor ao operar o software original (`Scope.exe`) ou ao chamar suas DLLs com o equipamento do projeto. Eles registram formatos de arquivo, tráfego USB e resultados numéricos usados como evidência de interoperabilidade. Não contêm binários, textos de ajuda ou formas de onda distribuídos pela Hantek.
+These files were generated by the author when operating the original software (`Scope.exe`) or by calling their DLLs with the project equipment. They record file formats, USB traffic and numerical results used as evidence of interoperability. They do not contain binaries, help texts or waveforms distributed by Hantek.
 
-| Material | Procedência | Fonte da informação | Observação |
+| Material | Origin | Source of information | Remarks |
 |---|---|---|---|
-| `docs/reverse-engineering/evidence/generator/captures/*.pcapng.gz` (3 arquivos) | Capturas USB do `Scope.exe` com o Hantek 1008C. Os metadados PCAPNG indicam Dumpcap (Wireshark) 4.6.10, interface `\\.\USBPcap1`, Windows 10 22H2 build 19045 | Metadados dos arquivos; [`evidence/generator/README.md`](../reverse-engineering/evidence/generator/README.md); commit `81be00aa` | Contêm descritores USB do aparelho usado, incluindo firmware e possivelmente número de série |
-| `docs/reverse-engineering/evidence/generator/patterns/scope-default-40-positions.squ`, `scope-edited-100-positions.squ`, `scope-edited-300-positions.squ` | Padrões salvos pelo `Scope.exe` durante os ensaios do gerador | `evidence/generator/README.md` e [`generator.md`](../reverse-engineering/generator.md) | Conteúdo criado pelo usuário no editor do software original. São usados por `TestLegacyFormats` |
-| `hantek_save_generator_screen.squ`, `teste3.squ`, `teste4.squ` (raiz) | Os mesmos três padrões acima, com os nomes originais. Os SHA-256 coincidem com as cópias em `evidence/generator/patterns/` | `sha256sum`; commit `1d5288c5` | Duplicatas. Os testes usam as cópias em `docs/`; ver pendência M1 |
-| `docs/reverse-engineering/fixtures/vendor-meas-20261125.jsonl` | Saída de `tools/vendor_meas_probe.cpp` chamando a `MeasDll.dll` instalada (SHA-256 `b082bf76…1365`) com sete entradas sintéticas | [`behavior-corpus.md`](../reverse-engineering/behavior-corpus.md) | Contém apenas entradas sintéticas e os números retornados pela DLL. Usado por `TestBehaviorCorpus` |
-| Hashes, tamanhos e endereços em `docs/reverse-engineering/` | Medidos sobre a instalação local do software original | [`binary-inventory.md`](../reverse-engineering/binary-inventory.md) | Descrevem os binários sem incluí-los |
+| `docs/reverse-engineering/evidence/generator/captures/*.pcapng.gz` (3 files) | USB captures from `Scope.exe` with Handek 1008C. PCAPNG metadata indicate Dumpcap (Wireshark) 4.6.10, `\\.\USBPcap1` interface, Windows 10 22H2 build 19045 | File metadata; [`evidence/generator/README.md`](../reverse-engineering/evidence/generator/README.md); commit `81be00aa` | Contains USB descriptors from the used device, including firmware and possibly serial number |
+| `docs/reverse-engineering/evidence/generator/patterns/scope-default-40-positions.squ`, `scope-edited-100-positions.squ`, `scope-edited-300-positions.squ` | Standards saved by `Scope.exe` during generator tests | `evidence/generator/README.md` e [`generator.md`](../reverse-engineering/generator.md) | User-created content in the original software editor. They are used by `TestLegacyFormats` |
+| `hantek_save_generator_screen.squ`, `teste3.squ`, `teste4.squ` (raiz) | The same three patterns above, with the original names. SHA-256 match the copies in `evidence/generator/patterns/` | `sha256sum`; commit `1d5288c5` | Doubles. Tests use copies in `docs/`; see M1 to-do |
+| `docs/reverse-engineering/fixtures/vendor-meas-20261125.jsonl` | `tools/vendor_meas_probe.cpp` output calling the installed `MeasDll.dll` (SHA-256 `b082bf76…1365`) with seven synthetic inputs | [`behavior-corpus.md`](../reverse-engineering/behavior-corpus.md) | Contains only synthetic entries and numbers returned by DLL. Used by `TestBehaviorCorpus` |
+| Hashes, sizes and addresses in `docs/reverse-engineering/` | Measured on local installation of the original software | [`binary-inventory.md`](../reverse-engineering/binary-inventory.md) | They describe the binaries without including them |
 
-O projeto não registra uma licença do fabricante que trate da publicação dessas capturas e saídas. Elas foram mantidas porque documentam o protocolo e o comportamento usados na implementação. A decisão sobre publicá-las fora do repositório cabe ao responsável pelo projeto.
+The project does not register a license from the manufacturer to publish these catches and exits. They were maintained because they document the protocol and behavior used in the implementation. The decision to publish them outside the repository is up to the project manager.
 
-## 3. Referências consultadas (não incluídas)
+## 3. References consulted (not included)
 
-| Referência | Uso | Onde está registrado |
+| Reference | Usage | Where it's registered |
 |---|---|---|
-| Software Hantek 1008C (`Scope.exe` v1.0.14, DLLs, INF, manual, `Lan_English.lug`) | Engenharia reversa do protocolo, formatos e algoritmos | [`binary-inventory.md`](../reverse-engineering/binary-inventory.md), [`environment.md`](../reverse-engineering/environment.md) |
-| vk4tmz/hantek-1008c (GPL-3.0) | Validação cruzada do protocolo | [`upstream-sources.md`](../reverse-engineering/upstream-sources.md) |
-| vk4tmz/libsigrok-forked, PR sigrokproject/libsigrok#301 (GPL-3.0-or-later) | Validação cruzada do protocolo e da calibração | `upstream-sources.md` |
-| mfg92/hantek1008py (Apache-2.0) | Validação cruzada da aquisição | `upstream-sources.md` |
-| vk4tmz/pulseview_forked, PR sigrokproject/pulseview#132 (GPL-3.0-or-later) | Referência de interface para modos e faixas | `upstream-sources.md` |
+| Software Hantek 1008C (`Scope.exe` v1.0.14, DLLs, INF, manual, `Lan_English.lug`) | Reverse protocol engineering, formats and algorithms | [`binary-inventory.md`](../reverse-engineering/binary-inventory.md), [`environment.md`](../reverse-engineering/environment.md) |
+| vk4tmz/hantek-1008c (GPL-3.0) | Cross-validation of protocol | [`upstream-sources.md`](../reverse-engineering/upstream-sources.md) |
+| vk4tmz/libsigrok-forked, PR sigrokproject/libsigrok#301 (GPL-3.0-or-later) | Cross-validation of protocol and calibration | `upstream-sources.md` |
+| mfg92/hantek1008py (Apache-2.0) | Cross validation of acquisition | `upstream-sources.md` |
+| vk4tmz/pulseview_forked, PR sigrokproject/pulseview#132 (GPL-3.0-or-later) | Interface reference for modes and tracks | `upstream-sources.md` |
 
-As referências foram mantidas fora do versionamento, em `.work/references/`, segundo `upstream-sources.md`. Este registro não verifica se trechos de código dessas fontes influenciaram a implementação além do que está documentado ali.
+The references were kept out of the versioning, in `.work/references/`, according to `upstream-sources.md`. This record does not verify whether the code snippets of these sources influenced the implementation beyond what is documented there.
 
-## 4. Materiais do fabricante não versionados
+## 4. Manufacturer materials not versioned
 
-`.gitignore` exclui `Hantek1008C/`. Esse diretório é a cópia local da instalação do software original e contém, entre outros, os arquivos `Auto/wfm/*.amr` usados como formas de onda de referência.
+`.gitignore` deletes `Hantek1008C/`. This directory is the local copy of the original software installation and contains, among others, the `Auto/wfm/*.amr` files used as reference waveforms.
 
-O manual do fabricante, `docs/Hantek1008_Manual_EN.pdf` (SHA-256 `66a921dd…a577`, citado em [`generator.md`](../reverse-engineering/generator.md)), também existe só como cópia local: `*.pdf` está no `.gitignore`. O mesmo vale para o instalador e o driver do fabricante em `.work/`.
+The manufacturer's manual, `docs/Hantek1008_Manual_EN.pdf` (SHA-256 `66a921dd…a577`, quoted in [`generator.md`](../reverse-engineering/generator.md)), also exists as a local copy only: `*.pdf` is in the `.gitignore`. The same goes for the installer and the manufacturer's driver in `.work/`.
 
-- `TestSimulatedVendorReplay` só é registrado quando `Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr` existe localmente.
-- O catálogo automotivo e o carregador de presets apontam para esses arquivos por caminho. Sem eles, os procedimentos funcionam sem a forma de onda de referência.
-- `tools/package_linux.sh` e `tools/deploy_windows.ps1` copiam esses `.amr` para o pacote. Não há registro de autorização para redistribuí-los (pendência P4 do [inventário](license-inventory.md#5-lacunas-e-pendências)). As regras de instalação do CMake não os copiam.
+- `TestSimulatedVendorReplay` is only registered when `Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr` exists locally.
+- The automotive catalog and preset loader point to these files by way. Without them, the procedures work without the reference waveform.
+- `tools/package_linux.sh` and `tools/deploy_windows.ps1` copy these `.amr` to the package. There is no authorization record to redistribute them (P4 dependency from [inventory](license-inventory.md#5-lacunas-and-to-dos)). The installation rules of CMake do not copy them.
 
-## 5. Pendências de procedência
+## 5. Original trends
 
-| ID | Pendência |
+| ID | Pendence |
 |---|---|
-| M1 | Remover ou justificar as cópias de `.squ` na raiz, que duplicam `docs/reverse-engineering/evidence/generator/patterns/` |
-| M2 | Registrar a fonte dos valores típicos do catálogo automotivo ou marcá-los como estimativas no próprio texto |
-| M3 | Decidir se as capturas PCAPNG e o JSONL da `MeasDll.dll` podem ser publicados e registrar a decisão |
-| M4 | Confirmar a procedência do PID `0x1008`, aceito pela regra udev, pelo INF e pelo `librescope_doctor`. O inventário do software original registra apenas `0x5725` ([`binary-inventory.md`](../reverse-engineering/binary-inventory.md)) |
+| M1 | Remove or justify copies of `.squ` at the root, which duplicate `docs/reverse-engineering/evidence/generator/patterns/` |
+| M2 | Register the source of the typical values of the automotive catalogue or mark them as estimates in the text itself |
+| M3 | Decide whether PCAPNG and JSONL catches from `MeasDll.dll` can be published and registered |
+| M4 | Confirm the origin of PID `0x1008`, accepted by the udev rule, INF and `librescope_doctor`. The original software inventory only records `0x5725` ([`binary-inventory.md`](../reverse-engineering/binary-inventory.md)) |

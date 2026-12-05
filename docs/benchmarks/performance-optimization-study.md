@@ -1,34 +1,34 @@
-# Estudo de desempenho do LibreScope1008C
+# LibreScope1008C Performance Study
 
-## Revisão de referência e ambiente
+## Reference revision and environment
 
-O estudo parte do checkout `6510aeb7`, cuja árvore Git
-`d99b47d214185b6ba2ccb339831e69916f426b35` é idêntica à do
-`main` assinado `e4f79bac`. O checkout estava limpo.
-A revisão final de código é `eb63f4a7` no `dev`. A rodada completa
-da suíte foi feita em `67ff4265` antes dos ajustes de diagnósticos e das
-mudanças de instrumentação no benchmark.
+The study starts from the `6510aeb7` checkout, whose Git
+`d99b47d214185b6ba2ccb339831e69916f426b35` tree is identical to that of the
+`main` signed `e4f79bac` checkout. The checkout was clean. The final code
+revision is `eb63f4a7` in the `dev`. The full round of the suite was made in
+`67ff4265` before the diagnostic adjustments and instrumentation changes in
+the benchmark.
 
-| Ambiente | Configuração observada |
+| Ambiente | Observed Settings |
 |---|---|
-| Windows nativo da VM | Windows 10 Pro 22H2, build 19045, QEMU Q35/ICH9, 12 processadores lógicos expostos, AMD Ryzen 9 5900X apresentado à VM, 32 GiB, disco virtual QEMU SATA de 380 GiB |
-| Toolchain Windows | MinGW GCC 13.1.0 x86-64, Qt 6.7.0, CMake 4.4.4 e Ninja 1.13.2 usados. GCC 16.2.0 x86-64 disponível. LLVM e clang-tidy 23.1.3 disponíveis em x64, com um Clang i686 também no PATH |
-| WSL2 | Ubuntu 24.04.3 x86-64, kernel 6.18.58.1, 12 processadores lógicos, 15 GiB visíveis, disco virtual Linux com 910 GiB livres na configuração inicial |
+| VM native Windows | Windows 10 Pro 22H2, built 19045, QEMU Q35/ICH9, 12 exposed logic processors, AMD Ryzen 9 5900X presented to VM, 32 GiB, QEMU SATA virtual disk of 380 GiB |
+| Toolchain Windows | MinGW GCC 13.1.0 x86-64, Qt 6.7.0, CMake 4.4.4 and Ninja 1.13.2 used. GCC 16.2.0 x86-64 available. LLVM and clang-tidy 23.1.3 available in x64, with a Clang i686 also in PATH |
+| WSL2 | Ubuntu 24.04.3 x86-64, kernel 6.18.58.1, 12 logical processors, 15 GiB visible, virtual Linux disk with free 910 GiB in the initial configuration |
 | Toolchain WSL2 | GCC 14.2.0, Clang 18.1.3, CMake 3.28.3, Ninja 1.11.1, Qt 6.4.2, libusb 1.0.27, Zstd 1.5.5 e LZ4 1.9.4 |
-| WSL1 | Distribuições `librescope-dev` e `llvmup-test` instaladas. Em `librescope-dev`, o kernel é 4.4.0-19041-Microsoft e `perf` não está no PATH |
-| Hantek | VID:PID `0783:5725` enumerado no Windows, compartilhado pelo USB/IP. O `usbipd` registrou um filtro USBPcap presente |
+| WSL1 | `librescope-dev` and `llvmup-test` distributions installed. In `librescope-dev`, the kernel is 4.4.0-19041-Microsoft and `perf` is not in PATH |
+| Hantek | VID:PID `0783:5725` enumerated in Windows, shared by USB/IP. `usbipd` registered a USBPcap filter present |
 
-O Pi 4 ARM64 é a plataforma prioritária. As latências e vazões da VM e do
-WSL2 caracterizam somente esses ambientes. A
-[segunda rodada física no Pi 4](../goal/raspberry-pi4-production-validation-round2.md)
-registra o teste anterior de uma hora, o dispositivo de armazenamento, a
-tela de 1024×600 e as condições simultâneas de carga.
+The Pi 4 ARM64 is the priority platform. The latencies and flows of VM and
+WSL2 characterize only these environments.
+[second round physics in Pi 4](../goal/raspberry-pi4-production-validation-round2.md)
+records the previous one-hour test, the storage device, the 1024×600 screen
+and simultaneous load conditions.
 
 ## Procedimento
 
-No WSL2, coloque o diretório de build no sistema de arquivos Linux. Use
-`RelWithDebInfo` e frame pointers para o perfil. Compile e rode a suíte
-antes da coleta. Execute os benchmarks com a compilação encerrada.
+In WSL2, place the build directory on the Linux file system. Use
+`RelWithDebInfo` and frame pointers for the profile. Compile and run the
+suite before collection. Run benchmarks with the completed build.
 
 ```bash
 cmake -S . -B ~/ls-perf-6510 -G Ninja \
@@ -40,134 +40,136 @@ cmake --build ~/ls-perf-6510 -j 6
 xvfb-run -a ctest --test-dir ~/ls-perf-6510 -j 4 --output-on-failure
 ```
 
-O wrapper `/usr/bin/perf` do Ubuntu pede uma versão com a identificação
-do kernel WSL. O binário em `/usr/lib/linux-tools/6.8.0-151-generic/perf`
-executou `stat -e cpu-clock -- true`. A cobertura de amostras, pilhas e
-eventos de cada captura deve ser registrada antes de interpretar o perfil.
-O kernel expôs trocas de contexto e page faults no teste `perf stat`.
-Os eventos de PMU `cycles` e `instructions` retornaram `not supported`.
+The `/usr/bin/perf` wrapper of Ubuntu asks for a version with the
+identification of the WSL kernel. The binary in
+`/usr/lib/linux-tools/6.8.0-151-generic/perf` ran `stat -e cpu-clock --
+true`. The coverage of samples, batteries and events of each capture must be
+registered before interpreting the profile. The kernel exposed context
+exchanges and page defaults in the `perf stat` test. The PMU `cycles` and
+`instructions` events returned `not supported`.
 
-Para cada comparação de código, mantenha o volume de trabalho e as opções de
-sincronização fixos. Faça uma execução de aquecimento e cinco ou mais repetições
-quando viável. Alterne a ordem das versões quando houver risco de influência do
-cache ou da temperatura. Registre a população de cada percentil e mantenha as
-capturas, símbolos e logs em diretórios locais ignorados pelo Git.
+For each code comparison, keep the work volume and synchronization options
+fixed. Run a heating run and five or more repetitions when feasible. Change the
+order of versions when there is a risk of influence of the cache or temperature.
+Register the population of each percentile and keep the captures, symbols and
+logs in local directories ignored by Git.
 
-## Evidência USB histórica no Windows
+## Historical evidence USB on Windows
 
-O MCP etl2md abriu os ETLs com os índices verificados. As capturas abaixo
-servem de contexto para o baseline atual. Os ETLs USB observam a espera entre
-despacho e conclusão no UCX, com cobertura de CPU e escalonamento ausente.
+The MCP etl2md opened the ETLs with the verified indexes. The catch below
+serves as a context for the current baseline. The ETLs USB observes the wait
+between dispatch and completion in the UCX, with CPU coverage and missing
+staggering.
 
-| Cenário | Janela ETL | Operações pareadas | P99 | Revisão da captura |
+| Scene | ETL Window | Paired operations | P99 | Catch Review |
 |---|---:|---:|---:|---|
-| Preview físico | 8,046 s | 3.568 | 355,6 µs | `948611c39ff3d1cf` |
-| Preview com gravação física | 8,270 s | 3.543 | 409,1 µs | `d968d614aed37c93` |
+| Physical Preview | 8,046 s | 3.568 | 355.6 µs | `948611c39ff3d1cf` |
+| Preview with physical recording | 8,270 s | 3.543 | 409.1 µs | `d968d614aed37c93` |
 
-Comparação com `compare`, métrica `usb.transfer.ns`, P99 de cada janela.
-Houve zero eventos e buffers perdidos em ambos os ETLs. O primeiro teve
-zero despachos sem par e o segundo teve um. A diferença observada vem de uma
-janela por cenário e não estima o efeito causal da gravação. Evidências
-`E1834/E1835` e `E4488/E4489`, respectivamente. Os 23.834 bytes
-transferidos no primeiro ETL incluem tráfego do protocolo.
+Comparison with `compare`, `usb.transfer.ns` metric, P99 of each window.
+There were zero events and buffers lost in both ETLs. The first had zero
+shipments without pair and the second had one. The difference observed comes
+from one window by scenario and does not estimate the causal effect of the
+recording. Evidence `E1834/E1835` and `E4488/E4489`, respectively. 23.834
+bytes transferred in the first ETL include protocol traffic.
 
-Na captura histórica `375296a092873395`, `usb.io` ordenado por duração
-localizou uma leitura inicial de 213,0695 ms, com 64 bytes solicitados
-e 1 recebido (`E36/E37`). O próximo máximo foi 9,8089 ms. A evidência
-do caso anterior associa a espera à aplicação das faixas por meio de
-marcadores ao redor de `read_bulk`. Preserve a sequência USB e frequências de
-consulta até uma nova medição identificar uma alteração verificável.
-[Estudo do caso no etl2md](https://github.com/Fabio3rs/etl2md-mcp/blob/main/docs/case-studies/hantek-usb-latency.md)
+In the historical capture `375296a092873395`, `usb.io` ordered by duration
+located an initial reading of 213,0695 ms, with 64 bytes requested and 1
+received (`E36/E37`). The next maximum was 9,8089 ms. The evidence of the
+previous case associates the waiting to apply the tracks by means of markers
+around `read_bulk`. Preserve the sequence USB and query frequencies until a
+new measurement identifies a verifiable change.
+[Case study in etl2md](https://github.com/Fabio3rs/etl2md-mcp/blob/main/docs/case-studies/hantek-usb-latency.md)
 
-O diagnóstico passivo desta rodada enumerou a interface WinUSB. O teste
-de protocolo retornou `LIBUSB_ERROR_ACCESS` na abertura. Os ensaios
-atuais usam o simulador, replay e capturas históricas para caracterizar
-os caminhos. A nova coleta WPR falhou com `0xc5585011` ao tentar
-habilitar o perfil de CPU no contexto desta sessão.
+The passive diagnosis of this round enumerated the WinUSB interface. The
+protocol test returned `LIBUSB_ERROR_ACCESS` in the opening. Current trials
+use the simulator, replay and historical captures to characterize the paths.
+The new WPR collection failed with `0xc5585011` while trying to enable the
+CPU profile in the context of this session.
 
-No ETL de sistema histórico `7a55fa85bd1caa61`, o PID 11680 foi
-identificado como `librescope_acqd.exe`. O `diagnose` calculou um P99 de
-281,2 µs entre 3.188 pares de espera por CPU. O ranking por endereço
-selecionou 1.849 amostras, com as pilhas indisponíveis após exceder o
-orçamento de StackWalk. O arquivo de contadores do mesmo ensaio registrou
-0,1875 s de CPU em 25,83 s de parede, com pico residente observado de
-11,63 MiB e pico de memória privada de 5,75 MiB.
+In the ETL historical system `7a55fa85bd1caa61`, the PID 11680 was
+identified as `librescope_acqd.exe`. The `diagnose` calculated a P99 281,2
+μs between 3.188 waiting pairs by CPU. The address ranking selected 1.849
+samples, with the cells indisposable after exceeding the StackWalk budget.
+The counter file of the same trial registered 0,1875 s of CPU in 25,83 wall
+s, with the resident peak observed 11.63 MiB and private memory peak of 5,75
+MiB.
 
-| ETL histórico, PID 11680 | Operações pareadas | Bytes transferidos | P50 | P95 | P99 | Máximo |
+| ETL history, PID 11680 | Paired operations | Bytes transferidos | P50 | P95 | P99 | Maximum |
 |---|---:|---:|---:|---:|---:|---:|
-| Escrita lógica no LSREC | 101 | 63.188 | 36,5 µs | 128,4 µs | 247,1 µs | 726,1 µs |
-| Escrita lógica em stdout | 149 | 144.777 | 658,8 µs | 2.101,3 µs | 3.367,3 µs | 3.589,4 µs |
-| Escrita no disco, todos os caminhos atribuídos ao PID | 112 | 835.584 | 469,3 µs | 699,1 µs | 1.005,4 µs | 1.610,4 µs |
+| Logic Writing in LSREC | 101 | 63.188 | 36.5 µs | 128.4 µs | 247.1 µs | 726.1 µs |
+| Logic Writing in stdout | 149 | 144.777 | 658.8 µs | 2,101.3 µs | 3,367.3 µs | 3,589.4 µs |
+| Writing on disk, all paths assigned to PID | 112 | 835.584 | 469.3 µs | 699.1 µs | 1,005.4 µs | 1,610.4 µs |
 
-A vista `file.io` agrupa por caminho e a `disk.io` por dispositivo.
-O total de escrita de disco inclui operações sem atribuição ao caminho
-do LSREC. A seleção por PID teve 37 identidades não resolvidas em File I/O
-e 285 em Disk I/O. Evidências `E1679945` para LSREC, `E1701701` para stdout
-e `E716886` para disco. O trace não reteve pares de sincronização de
-arquivo para o PID. Os tempos de escrita não provam persistência.
+The `file.io` view groups by path and the `disk.io` by device. Total disk
+writing includes unattributed operations to the LSREC path. The PID
+selection had 37 unresolved identities in I/O and 285 File in Disk I/O.
+Evidence `E1679945` for LSREC, `E1701701` for stdout and `E716886` for disk.
+Trace does not retain pairs of file synchronization for PID. Writing times
+do not prove persistence.
 
-## Linha de base funcional
+## Functional baseline
 
-O build WSL2 com Qt Quick, Widgets, headless e compressão experimental levou
-4 min 24 s em tempo de parede com seis jobs. A suíte registrou 501 testes.
-Passaram 494, foram ignorados três por ausência de locale ou de fixtures AMR
-opcionais e falharam quatro da compressão Arch E v2. Os leitores experimentais
-usavam o tamanho da estrutura em memória para determinar o layout afim de
-LSREC04/05. A estrutura ganhou 608 bytes com os dados multiponto, mas a
-extensão afim em disco continuou com 196 bytes.
+The built WSL2 with Qt Quick, Widgets, headless and experimental compression
+took 4 min 24 s in wall time with six jobs. The suite registered 501 tests.
+494 passed, three were ignored for lack of locale or fixedures AMR optional
+and failed four of Arch E v2 compression. The experimental readers used the
+size of the structure in memory to determine the layout in order to
+LSREC04/05. The structure won 608 bytes with the multipoint data, but the
+affin disk extension continued with 196 bytes.
 
-O commit `abeac828` usa o tamanho serializado e valida tamanho, versão,
-assinatura, CRC da extensão e identidade. Os leitores experimentais de
-janelas conservam a curva multiponto. Após a mudança, os 23 testes de
-compressão passaram. A regressão gera quatro layouts com o escritor do
-produto, LSREC04 afim, LSREC05 afim rotacionado e LSREC06 multiponto com
-e sem identidade. Confere CRCs, amostras, tensão convertida e identidade.
-A reconstrução no Arch E original e no v2 é comparada byte a byte.
-O arquivo de gravação padrão mantém o formato desta revisão.
+The `abeac828` commit uses the size serialized and valid size, version,
+signature, CRC extension and identity. Experimental window readers retain
+the multipoint curve. After the change, the 23 compression tests have
+passed. Regression generates four layouts with the product writer, LSREC04
+affine, LSREC05 affine rotated and LSREC06 multipoint with and without
+identity. Checks CRCs, samples, converted voltage and identity.
+Reconstruction in the original Arch E and v2 is compared byte to byte. The
+standard recording file maintains the format of this review.
 
-O mesmo commit restaura o encaminhamento de `--benchmark-frames` e
-`--benchmark-replay` no executável de testes Qt Quick. Antes da mudança,
-`--benchmark-frames --gtest_filter=Unused` era consumido pelo Google Test e
-executava zero testes.
+The same commit restores the forwarding of `--benchmark-frames` and
+`--benchmark-replay` in the Qt Quick test executable. Before the change,
+`--benchmark-frames --gtest_filter=Unused` was consumed by Google Test and
+ran zero tests.
 
-Dois arquivos adicionais foram produzidos pelo escritor de `a55bc233`,
-anterior à calibração multiponto. O LSREC04 afim e o LSREC05 afim com identidade
-contêm 128 blocos e máscara 0x81, com transformações diferentes no CH1 e CH8.
-O leitor atual aprovou estrutura, sequência e CRCs em `--verify-file`.
-A exportação seletiva para CSV e o ensaio experimental `--suite single
---arch E` terminaram com sucesso para ambos.
+Two additional files were produced by the writer of `a55bc233`, prior to
+multipoint calibration. The LSREC04 affine and the LSREC05 affine with identity
+contain 128 blocks and mask 0x81, with different transformations in the CH1 and
+CH8. The current reader approved structure, sequence and CRCs in
+`--verify-file`. Selective export to CSV and the experimental trial `--suite
+single --arch E` ended successfully for both.
 
-| Build e suíte | Aprovados | Falhas | Pulados | Parede do CTest |
+| Build & Suite | Aprovados | Falhas | Pulados | CTest Wall |
 |---|---:|---:|---:|---:|
-| WSL2, referência com codecs e Qt | 494 | 4 | 3 | 41,57 s |
-| WSL2, Qt Quick, Widgets, headless e codecs, antes do ajuste de replay | 499 | 0 | 3 | 39,73 s |
-| Windows x86-64, MinGW 13.1, Qt 6.7 e codecs, antes do ajuste de replay | 495 | 0 | 2 | 47,50 s |
-| WSL2, compressão e integração Qt Quick após refinamento dos benchmarks | 27 | 0 | 0 | 11,06 s |
-| Windows, compressão e integração Qt Quick após a correção de leitura da extensão | 27 | 0 | 0 | 12,29 s |
-| WSL2 em `67ff4265`, matriz completa | 500 | 0 | 3 | 40,70 s |
-| Windows em `67ff4265`, matriz completa | 496 | 0 | 2 | 50,06 s |
-| WSL2 em `67ff4265`, headless ASan/UBSan, compressão e subconjunto focado | 175 | 0 | 0 | 10,52 s |
-| WSL2 após revisão de diagnósticos, replay, compressão e Qt Quick | 48 | 0 | 0 | 11,54 s |
-| Windows após revisão de diagnósticos, replay, compressão e Qt Quick | 48 | 0 | 0 | 14,32 s |
-| WSL2 em `eb63f4a7`, compressão | 23 | 0 | 0 | 0,84 s |
-| Windows em `eb63f4a7`, compressão | 23 | 0 | 0 | 1,19 s |
+| WSL2, reference with codecs and Qt | 494 | 4 | 3 | 41.57 s |
+| WSL2, Qt Quick, Widgets, Headless and Codecs, before replay adjustment | 499 | 0 | 3 | 39.73 s |
+| Windows x86-64, MinGW 13.1, Qt 6.7 and codecs before replay adjustment | 495 | 0 | 2 | 47.50 s |
+| WSL2, Qt Quick compression and integration after benchmark refinement | 27 | 0 | 0 | 11.06 s |
+| Windows, compression and Qt Quick integration after extension read correction | 27 | 0 | 0 | 12.29 s |
+| WSL2 in `67ff4265`, full matrix | 500 | 0 | 3 | 40.70 s |
+| Windows on `67ff4265`, full matrix | 496 | 0 | 2 | 50.06 s |
+| WSL2 in `67ff4265`, headless ASan/UBSan, compression and focused subset | 175 | 0 | 0 | 10.52 s |
+| WSL2 after diagnostic review, replay, compression and Qt Quick | 48 | 0 | 0 | 11.54 s |
+| Windows after diagnostic review, replay, compression and Qt Quick | 48 | 0 | 0 | 14.32 s |
+| WSL2 in `eb63f4a7`, compression | 23 | 0 | 0 | 0.84 s |
+| Windows on `eb63f4a7`, compression | 23 | 0 | 0 | 1.19 s |
 
-A matriz Linux inclui o teste da instalação headless e os testes das
-ferramentas Python. Os dois pulos em ambos os sistemas são as fixtures
-opcionais de ignição e injetor, ausentes no caminho configurado. O WSL2
-também pulou o locale com vírgula decimal.
-Os sanitizers rodaram em Debug separado, com detecção de leaks e executáveis
-sem PIE na bancada WSL2. O filtro cobriu replay, USB por fixtures, calibração,
-gravação, rotação, integridade, DSP, compressão e exportação.
+The Linux matrix includes the test of the headless installation and tests of
+Python tools. The two jumps on both systems are optional ignition and injector
+fixtures, missing in the configured path. WSL2 also jumped the location with
+decimal comma. Sanitizers ran in separate Debug, with detection of leaks and
+executables without PIE on the WSL2 bench. The filter covered replay, USB by
+fixtures, calibration, recording, rotation, integrity, DSP, compression and
+export.
 
 ## Pipeline e RPC no WSL2
 
-Usamos um aquecimento e cinco execuções por configuração no filesystem Linux.
-A tabela mostra a mediana entre as cinco execuções do percentil interno de
-cada uma. O primeiro passo do replay inicia com o cache interno vazio. A
-segunda passagem repete o padrão de seeks. O cache de páginas continuou ativo.
+We use a warm-up and five runs per configuration in the Linux filesystem. The
+table shows the median between the five runs of the internal percentile of
+each. The first step of the replay starts with the empty internal cache. The
+second pass repeats the pattern of seeks. The page cache remained active.
 
-Execute os comandos abaixo no diretório do build.
+Run the commands below in the build directory.
 
 ```bash
 ./benchmark_pipeline --channels 8 --raw16 --sync-on-close --json pipeline-raw.json
@@ -177,63 +179,63 @@ Execute os comandos abaixo no diretório do build.
 ./librescope_ipc_bench ./librescope_acqd --channels 8 --seconds 4 --push
 ```
 
-| Operação | População por execução | P50 | P95 | P99 | Máximo típico |
+| Operation | Population per implementation | P50 | P95 | P99 | Typical maximum |
 |---|---:|---:|---:|---:|---:|
-| Escrita de bloco Raw16, 8 × 500 amostras | 1.000 | 13,3 µs | 57,8 µs | 104,6 µs | 272,9 µs |
-| Fechamento Raw16 com sync | 1 | 34,10 ms | | | |
-| Abertura e índice Raw16 | 1 | 16,54 ms | | | |
-| Busca Float32 sem cache, passagem repetida | 500 | 50,35 µs | 114,1 µs | 134,9 µs | 225,4 µs |
-| Busca Float32 com 32 MiB de orçamento, passagem repetida | 500 | 23,50 µs | 40,3 µs | 98,6 µs | 212,0 µs |
-| FFT Hann, 16.384 pontos | 50 | 529,3 µs | 686,2 µs | 1.011,8 µs | 1.011,8 µs |
-| MATH A − B, 50 mil amostras | 100 | 69,4 µs | 138,7 µs | 189,9 µs | 200,8 µs |
-| X–Y com deskew, 50 mil pontos | 100 | 450,15 µs | 546,9 µs | 624,3 µs | 673,3 µs |
-| Envelope min/max CPU, 8 × 100 mil em 1.920 colunas | 100 | 263,65 µs | 336,9 µs | 398,0 µs | 413,7 µs |
-| Ingestão e evicção de histórico de 32 MiB | 3.000 | 7,9 µs | 15,5 µs | 55,9 µs | 155,6 µs |
+| Block Writing Raw16, 8 × 500 samples | 1.000 | 13.3 µs | 57.8 µs | 104.6 µs | 272.9 µs |
+| Raw16 closing with sync | 1 | 34.10 ms | | | |
+| Raw16 Open and Index | 1 | 16.54 ms | | | |
+| Search Float32 no cache, repeat pass | 500 | 50.35 µs | 114.1 µs | 134.9 µs | 225.4 µs |
+| Float32 search with 32 MiB budget, repeated passage | 500 | 23.50 µs | 40.3 µs | 98.6 µs | 212.0 µs |
+| FFT Hann, 16,384 points | 50 | 529.3 µs | 686.2 µs | 1,011.8 µs | 1,011.8 µs |
+| MATH A − B, 50 thousand samples | 100 | 69.4 µs | 138.7 µs | 189.9 µs | 200.8 µs |
+| X–Y with sketch, 50 thousand points | 100 | 450.15 µs | 546.9 µs | 624.3 µs | 673.3 µs |
+| Envelope min/max CPU, 8 × 100 mil em 1.920 colunas | 100 | 263.65 µs | 336.9 µs | 398.0 µs | 413.7 µs |
+| 32 MiB History Ingestion and Avoidance | 3.000 | 7.9 µs | 15.5 µs | 55.9 µs | 155.6 µs |
 
-A execução completa Raw16 durou 1,7985 s, usou 1,4663 s de CPU e apresentou
-pico de RSS de 39,06 MiB, medianas entre cinco execuções. As medições de
-escrita por bloco são de escrita lógica. O fechamento sincronizado tem sua
-própria linha. A vazão aparente de 425,1 MiB/s durante as chamadas de escrita
-é influenciada pelo cache. A amostra Float32 com cache contabilizou 2.026
-acertos e 972 misses, com 16,30 MiB retidos. Sem cache, houve 2.998 misses.
+The complete execution Raw16 lasted 1,7985 s, used 1,4663 s of CPU and
+presented RSS peak of 39.06 MiB, medians between five executions. The writing
+measurements per block are logical writing. Synchronized closing has its own
+line. The apparent flow of 425.1 MiB/s during writing calls is influenced by
+cache. The Float32 sample with cache contaminated 2.026 hits and 972 mises,
+with 16.30 MiB retained. No cache, there was 2.998 mises.
 
-| RPC simulado, 8 canais | Quadros novos/s | MiB/s | CPU daemon / cliente | Pico de RSS daemon / cliente | P99 do status |
+| RPC simulated, 8 channels | Quadros novos/s | MiB/s | CPU daemon / cliente | RSS daemon/client Peak | P99 do status |
 |---|---:|---:|---:|---:|---:|
-| Poll a cada 50 ms | 9,0 | 1,396 | 3,8% / 2,0% | 28,3 / 19,2 MiB | 0,979 ms |
-| Subscription, teto 20 Hz | 9,4 | 1,457 | 4,0% / 1,2% | 28,3 / 19,2 MiB | 0,986 ms |
+| Poll every 50 ms | 9,0 | 1,396 | 3.8% / 2.0% | 28,3 / 19.2 MiB | 0.979 ms |
+| Subscription, teto 20 Hz | 9,4 | 1,457 | 4.0% / 1.2% | 28,3 / 19.2 MiB | 0.986 ms |
 
-Cada modo de RPC teve cinco janelas úteis de quatro segundos depois de um
-aquecimento e ordem alternada. CPU é porcentagem de um núcleo em tempo de
-parede. O polling tem P50/P95/P99 de ida e volta de 0,707/0,943/1,127 ms,
-com 80 chamadas por execução. Durante a medição de status há um segundo
-cliente com intervalo de 100 ms. A instrumentação distingue ausência
-de timestamp (`n=0 unavailable`) e mede a cadência de chegada dos pushes
-à parte. O simulador não fornece o timestamp de chegada do dispositivo USB.
+Each RPC mode had five useful windows of four seconds after heating and
+alternating order. CPU is a percentage of a core in wall time. Polling has
+P50/P95/P99 round and round 0,707/0,943/1,127 ms, with 80 called by
+execution. During the status measurement there is a second client with 100
+ms range. The instrumentation distinguishes timestamp absence (`n=0
+unavailable`) and measures the arrival cadence of the pushes apart. The
+simulator does not provide the arrival timetamp of the USB device.
 
-Com o mesmo simulador e cinco execuções de três segundos, a matriz seguinte
-varia a configuração do cliente e do histórico. O pedido de 16.384 pontos é
-o caminho RPC usado para análise e mede a entrega dos dados. Os cálculos da
-FFT são medidos pelo benchmark DSP e pela execução GUI.
+With the same simulator and five three-second runs, the following matrix
+varies the client configuration and history. The 16,384 points request is
+the RPC path used for analysis and measures data delivery. The FFT
+calculations are measured by the DSP benchmark and the GUI execution.
 
-| Perfil de RPC | Quadros novos/s | MiB/s | CPU daemon / cliente | Pico RSS do daemon | P99 entre pushes |
+| RPC Profile | Quadros novos/s | MiB/s | CPU daemon / cliente | Daemon RSS Peak | P99 entre pushes |
 |---|---:|---:|---:|---:|---:|
-| Preview somente, 8 canais | 9,6 | 0,307 | 3,9% / 1,3% | 28,1 MiB | 148,28 ms |
-| Análise, 1 canal | 9,3 | 0,188 | 2,3% / 1,3% | 14,6 MiB | 120,36 ms |
-| Análise, 8 canais, pedido de 16.384 pontos | 9,3 | 1,438 | 4,3% / 1,3% | 28,3 MiB | 120,19 ms |
-| Análise e gravação, 8 canais | 9,3 | 1,439 | 6,3% / 1,3% | 28,8 MiB | 120,97 ms |
-| Análise, 8 canais, histórico desligado | 9,5 | 1,466 | 3,0% / 1,6% | 12,3 MiB | 120,24 ms |
-| Análise, 8 canais, histórico de 4 MiB | 9,5 | 1,470 | 3,6% / 1,3% | 16,3 MiB | 120,14 ms |
-| Polling lento, intervalo de 250 ms | 4,0 | 0,617 | 3,3% / 0,7% | 28,3 MiB | N/A |
+| Preview only, 8 channels | 9,6 | 0,307 | 3.9% / 1.3% | 28.1 MiB | 148.28 ms |
+| Analysis, 1 channel | 9,3 | 0,188 | 2.3% / 1.3% | 14.6 MiB | 120.36 ms |
+| Analysis, 8 channels, request of 16,384 points | 9,3 | 1,438 | 4.3% / 1.3% | 28.3 MiB | 120.19 ms |
+| Analysis and recording, 8 channels | 9,3 | 1,439 | 6.3% / 1.3% | 28.8 MiB | 120.97 ms |
+| Analysis, 8 channels, history off | 9,5 | 1,466 | 3.0% / 1.6% | 12.3 MiB | 120.24 ms |
+| Analysis, 8 channels, history of 4 MiB | 9,5 | 1,470 | 3.6% / 1.3% | 16.3 MiB | 120.14 ms |
+| Polling lento, intervalo de 250 ms | 4,0 | 0,617 | 3.3% / 0.7% | 28.3 MiB | N/A |
 
-Para repetir, use `librescope_ipc_bench ./librescope_acqd --seconds 3`
-com `--channels 1|8`, `--push`, `--no-analysis`, `--record`,
-`--fft-points 16384`, `--history-mib 0|4` ou `--interval-ms 250`.
-O teste automatizado de churn exercitou 40 rodadas de 12 clientes, incluindo
-mudança de subscription e desconexão sem unsubscribe.
-O polling lento mede a cadência do consumidor. O comportamento de um
-assinante que deixa o pipe saturar precisa de um ensaio próprio.
+To repeat, use `librescope_ipc_bench ./librescope_acqd --seconds 3` with
+`--channels 1|8`, `--push`, `--no-analysis`, `--record`, `--fft-points
+16384`, `--history-mib 0|4`, or `--interval-ms 250`. The automated churn
+test has exercised 40 rounds of 12 customers, including unsubscription
+change and unscrib-free disconnection. Slow polling measures consumer
+cadence. The behavior of a subscriber who leaves the pipe saturar needs a
+test of its own.
 
-## Gravação e durabilidade
+## Recording and durability
 
 ```bash
 ./benchmark_recording 2 gravacao-f32.lsrec 8 triggered --sync-on-close
@@ -243,62 +245,61 @@ python3 /caminho/LibreScope1008C/tools/audit_soak_manifest.py --min-span-seconds
   ./librescope_acqd sessao.lsrec.manifest.json
 ```
 
-Nas cinco execuções Float32 em WSL2, o benchmark gravou e verificou 101
-blocos por execução, sem lacunas ou recusas. As medianas entre execuções
-foram 5,99 MiB/s de vazão ponta a ponta do simulador, 0,120 s de CPU e
-10,96 MiB de pico de RSS. O fechamento sincronizado levou 42,66 ms. O
-intervalo do callback até a escrita teve P50/P95/P99 de 0,429/0,793/0,889 ms.
-O maior flush de fila típico foi 0,362 ms. Nas cinco execuções rotacionadas,
-cada manifesto final descreveu três segmentos e 151 blocos, sem lacunas,
-com CRCs e identidade conferidos. A política de sync permanece a mesma.
+In the five plays Float32 in WSL2, the benchmark recorded and verified 101
+blocks per execution, without gaps or refusals. The medians between
+executions were 5.99 MiB/s end to end of the simulator, 0.120 s of CPU and
+10.96 MiB peak of RSS. The synchronized closing took 42.66 ms. The range of
+callback up to writing had P50/P95/P99 of 0,429/0,793/0,889 ms. The largest
+typical queue flush was 0.362 ms. In the five rotated executions, each final
+manifest described three segments and 151 blocks, without gaps, with CRCs and
+identity conferred.
 
-Para isolar formato e rotação, o mesmo escritor recebeu 1.000 blocos de
-oito canais com 500 valores idênticos por canal em cada configuração.
-As quatro configurações usaram sync e manifesto. As rotacionadas mantiveram
-a sincronização de segmentos em segundo plano. Foram cinco repetições e um
-aquecimento, alternando a ordem. Todos os manifestos finais passaram na
-auditoria sem lacunas, com 1.000 blocos por sessão.
+To isolate format and rotation, the same writer received 1.000 eight-channel
+blocks with 500 identical values per channel in each configuration. The four
+configurations used sync and manifesto. The rotated ones maintained the
+synchronization of segments in the background. There were five repetitions
+and one heating, alternating the order. All final manifests passed in the
+audit without gaps, with 1,000 blocks per session.
 
-| Formato | Segmentos | P50 / P95 / P99 da escrita | Fechamento | CPU | Parede |
+| Formato | Segmentos | P50 / P95 / P99 | Closure | CPU | Parede |
 |---|---:|---:|---:|---:|---:|
-| Raw16 | 1 | 24,9 / 101,4 / 361,9 µs | 86,97 ms | 63,77 ms | 135,67 ms |
-| Raw16 | 4 | 15,6 / 59,9 / 322,8 µs | 94,14 ms | 45,64 ms | 126,69 ms |
-| Float32 | 1 | 20,2 / 271,7 / 402,3 µs | 73,54 ms | 53,64 ms | 123,06 ms |
-| Float32 | 4 | 21,4 / 307,8 / 575,0 µs | 177,02 ms | 74,26 ms | 236,19 ms |
+| Raw16 | 1 | 24,9 / 101,4 / 361.9 µs | 86.97 ms | 63.77 ms | 135.67 ms |
+| Raw16 | 4 | 15,6 / 59,9 / 322.8 µs | 94.14 ms | 45.64 ms | 126.69 ms |
+| Float32 | 1 | 20,2 / 271,7 / 402.3 µs | 73.54 ms | 53.64 ms | 123.06 ms |
+| Float32 | 4 | 21,4 / 307,8 / 575.0 µs | 177.02 ms | 74.26 ms | 236.19 ms |
 
-A soma dos segmentos foi de cerca de 7,66 MiB em Raw16 e 15,29 MiB em
-Float32. No ensaio rotacionado sem pacing, o fechamento também drena o
-backlog de sync. No ensaio separado de captura em tempo real, a telemetria
-periódica registrou, por exemplo, 43,82 ms para o maior sync de segmento em
-uma execução, com fila de pico de um bloco. O P50 por bloco isolado não
-substitui a medição de tempo total e durabilidade.
+The sum of the segments was about 7.66 MiB in Raw16 and 15.29 MiB in
+Float32. In the unpaced rotational test, the closing also drains the sync
+backlog. In the separate real-time capture test, periodic telemetry
+recorded, for example, 43.82 ms for the largest segment sync in one run,
+with peak row of a block. The P50 per isolated block does not replace the
+total time measurement and durability.
 
-No Windows com MinGW 13.1, o mesmo benchmark isolado Raw16 usado no WSL2
-teve P50 de escrita lógica de 12,7 µs, P99 de 140,6 µs e mediana de 27,08 ms
-no fechamento com sync. O working set na leitura final foi de 8,97 MiB.
-O benchmark usa buffers, arquivo, temporização e duração próprios.
+In Windows with MinGW 13.1, the same isolated benchmark Raw16 used in WSL2
+had P50 logical writing 12,7 μs, P99 140,6 μs and median 27.08 ms in sync.
+The working set in the final reading was 8.97 MiB. The benchmark uses
+buffers, file, temporization and own duration.
 
-A gravação simulada também rodou junto da compressão experimental
-Arch E/Zstd de um LSREC06 de 256 MiB. Nos cinco pares, a mediana de
-vazão permaneceu em torno de 6,0 MiB/s e todas as gravações foram
-verificadas sem gaps, overruns ou recusas. O P99 do callback até a escrita
-subiu de 1,48 para 1,89 ms, e o maior tempo típico no gravador subiu
-de 1,29 para 2,14 ms. O ensaio incluiu o I/O e a CPU do processo
-experimental. A política de sincronização dos dois caminhos permaneceu
-independente.
+The simulated recording also ran along with the Arch E/Zstd experimental
+compression of a LSREC06 of 256 MiB. In the five pairs, the median flow
+remained around 6.0 MiB/s and all recordings were verified without gaps,
+overruns or refusals. The P99 of callback until writing rose from 1,48 to
+1.89 ms, and the longest typical time on the recorder rose from 1,29 to 2,14
+ms. The trial included the I/O and CPU of the experimental process. The
+synchronization policy of both paths remained independent.
 
-## Qt Quick e apresentação
+## Qt Quick and presentation
 
-Os ensaios executam a interface sob Xvfb na VM e contam tanto
-`frameSwapped` quanto sinais de atualização de dados. As janelas úteis têm
-dois segundos após o aquecimento, cinco execuções por configuração.
+The tests run the interface under Xvfb in VM and count both `frameSwapped`
+and data update signals. Useful windows have two seconds after heating, five
+runs per configuration.
 
-| Backend observado | Área | FPS | Swaps / atualizações | P50 | P95 | P99 / máximo típico |
+| Backend observado | Area | FPS | Swaps / updates | P50 | P95 | P99 / typical maximum |
 |---|---|---:|---:|---:|---:|---:|
-| Software | 800×480 | 31,25 | 63 / 63 | 33,84 ms | 34,70 ms | 36,70 ms |
-| Software | 1024×600 | 31,30 | 63 / 62 | 34,18 ms | 35,12 ms | 37,28 ms |
-| Software | 1280×720 | 31,72 | 64 / 63 | 34,40 ms | 35,39 ms | 37,51 ms |
-| OpenGL, Mesa llvmpipe | 1024×600 | 38,71 | 77 / 63 | 32,14 ms | 34,89 ms | 35,76 ms |
+| Software | 800×480 | 31,25 | 63 / 63 | 33.84 ms | 34.70 ms | 36.70 ms |
+| Software | 1024×600 | 31,30 | 63 / 62 | 34.18 ms | 35.12 ms | 37.28 ms |
+| Software | 1280×720 | 31,72 | 64 / 63 | 34.40 ms | 35.39 ms | 37.51 ms |
+| OpenGL, Mesa llvmpipe | 1024×600 | 38,71 | 77 / 63 | 32.14 ms | 34.89 ms | 35.76 ms |
 
 ```bash
 QT_QUICK_BACKEND=software xvfb-run -a ./librescope_quick_tests \
@@ -307,77 +308,77 @@ QSG_INFO=1 QSG_RHI_BACKEND=opengl xvfb-run -a ./librescope_quick_tests \
   --benchmark-frames 8 --benchmark-seconds 2 --benchmark-size 1024x600
 ```
 
-O OpenGL observado usa rasterização por software. No teste Windows offscreen,
-pedir D3D11 resultou em backend Software. O WSL2 não trouxe um ICD Vulkan
-configurado. Os resultados mostram cadência do Qt, sem confirmação de
-apresentação em painel físico. O toque sintetizado no Qt Quick usou 12
-toques em 1024×600 e levou 2,27 ms no P50 e 5,68 ms no P95 do release até a
-mudança de layout da forma de onda. A validação física no Pi 4 tem seu
-próprio registro.
+The observed OpenGL uses software rasterization. In the Windows offscreen
+test, asking D3D11 resulted in backend Software. WSL2 did not bring a
+configured ICD Vulkan. The results show a cadence of the Qt, without
+confirmation of physical panel presentation. The touch synthesized in Qt
+Quick used 12 touches on 1024×600 and led 2.27 ms on P50 and 5.68 ms on the
+P95 release until the waveform layout change. Physical validation in Pi 4 has
+its own record.
 
-Com aquisição Roll simulada pelo daemon e gravação simultânea, a interface
-de 1024×600 em Software produziu 9,51 swaps/s com análise desativada e
-9,46 swaps/s com FFT e MATH. O P95 do intervalo entre swaps foi 118,19 ms e
-121,26 ms, respectivamente, em cinco pares alternados. As duas configurações
-tiveram 19 atualizações típicas em dois segundos. O teste com análise aguardou
-uma FFT válida de 16.384 amostras e um resultado MATH de 17.000 amostras.
-Roll permite concatenar blocos contíguos do histórico. Triggered usa janelas
-independentes por aquisição, e o simulador entrega 4.000 amostras por bloco
-nesse modo. A gravação simultânea foi encerrada e verificada pelo daemon.
+With the acquisition of a simultaneous daemon-simulated Roll and recording,
+the 1024×600 interface in Software produced 9,51 swaps/s with deactivated
+analysis and 9,46 swaps/s with FFT and MATH. The P95 of the swap interval was
+118.19 ms and 121.26 ms, respectively, in five alternate pairs. The two
+configurations had typical 19 updates in two seconds. The test with analysis
+awaited a valid FFT of 16,384 samples and a MATH result of 17,000 samples.
+Roll allows concatenating contiguous blocks of history. Triggered uses
+independent windows by acquisition, and the simulator delivers 4,000 samples
+per block in this mode. The simultaneous recording was closed and verified by
+daemon.
 
-O serviço iniciado sem aquisição usou cerca de 4,56 MiB de RSS e apresentou
-20 trocas de contexto voluntárias a cada dois segundos, com cerca de um
-tick de CPU. A resolução dos contadores de `/proc` nesse ensaio é 10 ms.
+The service started without acquisition used about 4.56 MiB of RSS and
+presented 20 voluntary context exchanges every two seconds, with about one
+CPU tick. The resolution of `/proc` counters in this test is 10 ms.
 
-A interface copia as formas de onda na sincronização do Scene Graph. O
-benchmark isolado de geometria mede apenas a varredura e a preparação de
-vértices. A medição de frames inclui o restante do pipeline do Qt, sem
-atribuição individual a upload, GPU e apresentação. A rodada corrigiu o
-alinhamento da tabela de medições e o contraste dos rótulos de replay.
-As três imagens do README foram capturadas no Qt Quick, com dados sintéticos
-e estilos reais. A imagem compacta foi tirada com um manifesto LSREC gerado
-pelo simulador. A captura se reproduz com
-`librescope_quick_tests --exercise-readme-screenshots DIRETORIO MANIFESTO`,
-em uma sessão com viewport de pelo menos 1600×900 e fonte com suporte aos
-símbolos da barra de ferramentas.
+The interface copies the waveforms in the synchronisation of the Scene
+Graph. The geometry isolated benchmark measures only vertices scanning and
+preparation. Frame measurement includes the rest of Qt's pipeline, without
+individual uploading, GPU and presentation. The round corrected the
+alignment of the measurement table and the contrast of the replay labels.
+The three images of README were captured in Qt Quick, with synthetic data
+and real styles. The compact image was taken with a LSREC manifesto
+generated by the simulator. The capture plays with `librescope_quick_tests
+--exercise-readme-screenshots DIRETORIO MANIFESTO` in a viewport session of
+at least 1600×900 and source with support for the toolbar symbols.
 
-## Custo por lote e calibração
+## Cost per lot and calibration
 
-No x86-64, `ChannelTransform` ocupa 116 B e `SampleBatch` ocupa 1.552 B
-antes das alocações das amostras. Os oito canais usam 8.000 B de Raw16 e
-16.000 B de Float32 para blocos com 500 amostras por canal, além de metadata
-e capacidade retida. A fila recebe o bloco integral antes do preview. Na
-sessão com preview há uma cópia do lote para normalizar ou completar a
-representação, seguida de cópia para histórico e cópia limitada de valores
-físicos para o snapshot de preview. O histórico RPC pode retornar os códigos
-Raw16 e os volts da mesma janela. O perfil desta carga não mede alocações
-individuais, portanto esses tamanhos descrevem capacidade e pontos de cópia,
-com custo de CPU registrado no cenário de ingestão da tabela anterior.
+In the x86-64, `ChannelTransform` occupies 116 B and `SampleBatch` occupies
+1.552 B before the allocations of the samples. The eight channels use Raw16
+8.000 B and Float32 16.000 B for blocks with 500 samples per channel, as
+well as methadata and retained capacity. The queue receives the full block
+before preview. In the preview session there is a copy of the batch to
+normalize or complete the representation, followed by a copy for history and
+limited copy of physical values for the preview snapshot. The RPC history
+can return Raw16 codes and volts from the same window. The profile of this
+load does not measure individual allocations, so these sizes describe
+capacity and copy points, with cost of CPU recorded in the intake scenario
+of the previous table.
 
-`benchmark_calibration` compara a função do produto, conversão com seleção
-de estratégia por lote e busca linear curta, e uma LUT de 4.096 floats.
-As entradas são determinísticas, com rampas e sequências pseudoaleatórias,
-em blocos de 500 e 16.384 amostras. Cada execução tem 16 conversões de
-aquecimento e 250 medições para cada combinação. A conferência compara
-os bits do Float32 nos 4.096 códigos para cada perfil, incluindo extrapolação,
-ganho, offset, ponta e inversão. A função de conversão inversa permanece a
-mesma e é coberta pela suíte de calibração.
+`benchmark_calibration` compares product function, conversion with batch
+strategy selection and short linear search, and a LUT of 4.096 floats. The
+inputs are deterministic, with pseudo-random ramps and sequences, in 500 and
+16,384 samples blocks. Each execution has 16 heating conversions and 250
+measurements for each combination. The conference compares Float32 bits in
+4.096 codes for each profile, including extrapolation, gain, offset, tip and
+inversion. The inverse conversion function remains the same and is covered by
+the calibration suite.
 
-A LUT tem 16 KiB por canal e custou aproximadamente 22 µs para preparar no
-perfil de nove pontos. Para o bloco aleatório longo, entregou 0,647 ns/amostra,
-com mediana de 15,95 ns/amostra na conversão do produto na primeira rodada.
-A decisão de manter a LUT como experimento considera a taxa observada no
-hardware, a invalidação por transformação, os oito canais simultâneos e o
-cache no Pi 4. Uma LUT cheia de oito canais teria 128 KiB. Uma implementação
-persistente teria de trocar a tabela junto com perfil, faixa, zero, ponta,
-offset ou inversão efetivos. A busca linear curta tem sua própria coluna
-no CSV. Os ensaios preservam os coeficientes e as opções normais de
-ponto flutuante.
-No Windows, a coluna de CPU do microbenchmark usa `GetProcessTimes`.
-Nos dois sistemas, os tempos por bloco usam `steady_clock`. A comparação
-bit a bit também passou no executável nativo Windows.
+LUT has 16 KiB per channel and cost approximately 22 μs to prepare in the
+nine-point profile. For the long random block, delivered 0.647 ns/amostra, with
+median 15.95 ns/amostra in the product conversion in the first round. The
+decision to maintain LUT as an experiment considers the rate observed in
+hardware, transformation invalidation, the eight simultaneous channels and the
+cache in Pi 4. A LUT full of eight channels would have 128 KiB. A persistent
+implementation would have to change the table along with profile, track, zero,
+tip, offset or effective inversion. The short linear search has its own column
+in CSV. The tests preserve the coefficients and normal floating point options.
+On Windows, the CPU column of the microbenchmark uses `GetProcessTimes`. On
+both systems, the times per block use `steady_clock`. Bit-bit comparison also
+passed on the native Windows executable.
 
-## Perfil de CPU e comparação
+## CPU profile and comparison
 
 ```bash
 perf record -e cpu-clock:u -F 499 --sample-cpu --call-graph fp -o pipeline.perf.data -- \
@@ -386,169 +387,165 @@ perf report --stdio --no-children --sort srcline,symbol -i pipeline.perf.data
 ./benchmark_calibration > calibration.csv
 ```
 
-O etl2md abriu `f5acf7c543a64ddd` e `91ad80d74524929d` com 721 e 626
-amostras de CPU em usuário, respectivamente. Em ambos, todas as amostras
-foram decodificadas e vinculadas a uma pilha. Não houve perdas reportadas.
-O relatório `diagnose` encontrou cinco registros parciais, sete registros
-sem tempo no primeiro perfil e nenhuma cobertura de espera ou I/O
-nesse conjunto de eventos. `cpu.hotspots` e `inspect S35` localizaram a
-instrução e pilha do exemplo `E61`. O servidor não tem raiz de símbolos
-locais configurada. Com os ELF originais no WSL2, o `perf report` atribuiu
-63,94% das amostras da referência à função de medições e localizou as linhas
-do histograma e da integração de RMS por ciclo. O `compare` confirmou a
-queda de contagem de amostras por execução completa. O ganho de tempo abaixo
-vem de cinco execuções alternadas por versão, medidas fora de `perf record`.
+The etl2md opened `f5acf7c543a64ddd` and `91ad80d74524929d` with 721 and 626
+samples of CPU in user, respectively. In both samples, all samples were
+decoded and linked to a pile. There were no reported losses. The `diagnose`
+report found five partial records, seven timeless records in the first
+profile and no waiting coverage or I/O in this set of events. `cpu.hotspots`
+and `inspect S35` located the instruction and stack of the example `E61`.
+The server has no root of configured local symbols. With the original ELF in
+WSL2, `perf report` assigned 63.94% from the reference samples to the
+measurement function and located the histogram lines and RMS integration per
+cycle. `compare` confirmed the drop in sample count by complete execution.
+The time gain below comes from five alternate executions per version,
+measured outside `perf record`.
 
-O commit `5d39e290` evita testar a estratégia de calibração por amostra,
-mantém a ordem das operações da escala e reutiliza a conversão de lote.
-No DSP, a passagem do histograma para lotes finitos evita verificar cada
-valor novamente. O RMS de ciclo divide a soma dos intervalos inteiros uma
-vez e conserva separadamente as duas pontas fracionárias. A comparação
-diferencial com o código inicial imprimiu em hexadecimal os 20 resultados
-e os indicadores para 2.400 sinais determinísticos, com níveis diversos,
-ondas periódicas, constantes, NaN e lacunas. Todos coincidiram bit a bit
-no build GCC 14 do ensaio.
-Os mesmos 2.400 casos também coincidiram em ARM64, compilados com GCC 13.3
-e executados em QEMU. Esse ensaio atesta os resultados numéricos da build
-cruzada. A vazão do Pi 4 precisa ser medida no equipamento.
-Uma verificação adicional comparou byte a byte a conversão de lote e a
-conversão inversa da referência e do candidato em 160 perfis válidos
-determinísticos, conferindo os 4.096 códigos em cada perfil. Os arquivos
-coincidiram em x86-64 e no ensaio ARM64 sob QEMU.
+The `5d39e290` commit prevents testing the calibration strategy by sample,
+maintains the order of the scale operations and reuses batch conversion. In
+DSP, the histogram to finite batches avoids checking each value again. The
+cycle RMS divides the sum of the integer intervals once and separately
+preserves the two fractional tips. The differential comparison with the
+initial code printed in hexadecimal the 20 results and indicators for 2.400
+deterministic signals, with diverse levels, periodic waves, constants, NaN
+and gaps. All coincided bit by bit in the build GCC 14 of the test. The same
+2.400 cases also coincided with ARM64, compiled with GCC 13.3 and executed
+on QEMU. This test test test testifies to the numerical results of the
+cross-build. The flow of Pi 4 needs to be measured on the equipment. An
+additional check compared byte to byte batch conversion and the inverse
+conversion of the reference and candidate to 160 valid deterministic
+profiles, giving the 4.096 codes in each profile. The files coincided in
+x86-64 and in the ARM64 assay under QEMU.
 
-| Subsistema | Workload | Baseline | Otimizado | Ganho | Validação |
+| Subsistema | Workload | Baseline | Otimizado | Ganho | Validation |
 |---|---|---:|---:|---:|---|
-| Pipeline | CPU, Raw16 de oito canais, fechamento sincronizado | 1,492 s | 1,378 s | −7,6% | Cinco pares alternados |
-| Pipeline | Parede, mesma carga | 1,815 s | 1,708 s | −5,9% | Cinco pares alternados |
-| DSP | Medições em 8 × 4 mil, mediana | 160,80 µs | 144,35 µs | −10,2% | P95 subiu de 239,0 para 253,6 µs |
-| DSP | Medições em 8 × 100 mil, mediana | 4.245,55 µs | 3.814,40 µs | −10,2% | P95 caiu de 4.683,1 para 4.576,5 µs |
-| DSP | Medições em 8 × 250 mil, mediana | 11.059,7 µs | 9.582,4 µs | −13,4% | P95 caiu de 12.327,2 para 10.648,2 µs |
-| Calibração | Afim, contagens aleatórias, 16.384 amostras | 1,251 ns/amostra | 1,038 ns/amostra | −17,0% | Bits Float32 iguais |
-| Calibração | Três pontos, mesmas contagens | 7,007 ns/amostra | 6,195 ns/amostra | −11,6% | Bits Float32 iguais |
-| Calibração | Nove pontos, ponta, offset e inversão, mesmas contagens | 15,234 ns/amostra | 15,173 ns/amostra | −0,4% | Dentro da dispersão observada |
+| Pipeline | CPU, Eight Channel Raw16, Synchronized Shutdown | 1,492 s | 1,378 s | −7.6% | Five pairs alternated |
+| Pipeline | Wall, same load | 1,815 s | 1,708 s | −5.9% | Five pairs alternated |
+| DSP | Measurements in 8 × 4 thousand, median | 160.80 µs | 144.35 µs | −10.2% | P95 rose from 239,0 to 253,6 μs |
+| DSP | Measurements in 8 × 100 thousand, median | 4,245.55 µs | 3,814.40 µs | −10.2% | P95 dropped from 4.683,1 to 4.576,5 μs |
+| DSP | Measurements in 8 × 250 thousand, median | 11,059.7 µs | 9,582.4 µs | −13.4% | P95 dropped from 12.327,2 to 10.648,2 μs |
+| Calibration | In addition, random counts, 16,384 samples | 1,251 ns/amostra | 1,038 ns/amostra | −17.0% | Bits Float32 iguais |
+| Calibration | Three points, same counts | 7,007 ns/amostra | 6,195 ns/amostra | −11.6% | Bits Float32 iguais |
+| Calibration | Nine points, tip, offset and inversion, same counts | 15,234 ns/amostra | 15,173 ns/amostra | −0.4% | Inside the observed dispersion |
 
-## Replay seletivo de LSREC06
+## Selective Replay of LSREC06
 
-A fixture sintética de 268.510.120 bytes contém 2.048 blocos Raw16 de
-8.192 amostras por canal, oito canais e uma curva multiponto no CH1.
-O leitor a auditou com zero corrupção e zero lacunas e o exportador produziu
-512 amostras de CH1 e CH8, conferidas numericamente na precisão do CSV.
-O replay foi executado sob limite de endereço
-virtual de 128 MiB e comparou a saída Float32 do CH1 com a curva esperada
-em cada janela. O limite é do processo. O cache de páginas do sistema
-continua sujeito à memória do WSL2.
-O mesmo LSREC06 também passou pela conversão experimental Arch E com Zstd
-em uma execução de integridade. O padrão de dados deliberadamente repetitivo
-serve para conferir a remontagem do formato.
+The synthetic fixture of 268,510,120 bytes contains 2,048 blocks Raw16 of
+8,192 samples per channel, eight channels and a multipoint curve in CH1. The
+reader audited it with zero corruption and zero gaps and the exporter
+produced 512 samples of CH1 and CH8, numerically checked on the accuracy of
+CSV. The replay was executed under virtual address limit of 128 MiB and
+compared the Float32 output of CH1 with the expected curve in each window.
+The limit is the process. The cache of the system pages is still subject to
+the memory of WSL2. The same LSREC06 also passed the Arch E experimental
+conversion with Zstd in an integrity run. The deliberately repetitive data
+pattern serves to check the format.
 
-O primeiro ensaio comparou cache interno de zero e 32 MiB com a mesma
-sequência de 500 seeks aleatórios repetida e 500 janelas sequenciais de
-512 amostras. O cache completo acelerou o acesso sequencial, mas cada miss
-seletivo decodificava todos os canais e todas as amostras do bloco. O
-produto agora usa a leitura da fatia em seeks seletivos a blocos Raw16
-maiores que um trecho de verificação. Acesso ao mesmo bloco ou avanço
-contíguo reaproveita o cache integral. O caminho da fatia lê e verifica o
-CRC do payload completo. O ganho vem de menos conversão e retenção de
-buffers.
+The first trial compared zero internal cache and 32 MiB with the same
+sequence of 500 repeated random seeks and 500 sequential windows of 512
+samples. The complete cache accelerated sequential access, but each
+selective miss decoded all channels and all samples of the block. The
+product now uses slice reading in Raw16 block selective seeks larger than a
+scan snippet. Access to the same block or contiguous advance reuses the
+integral cache. The slice path reads and verifies the full payload CRC. Gain
+comes from less conversion and retention of buffers.
 
-| Subsistema | Workload | Baseline | Otimizado | Ganho | Validação |
+| Subsistema | Workload | Baseline | Otimizado | Ganho | Validation |
 |---|---|---:|---:|---:|---|
-| Replay | Busca aleatória, mediana | 184,60 µs | 93,40 µs | −49,4% | 500 janelas por execução, seleção CH1/CH8 |
-| Replay | Busca aleatória, P95 / P99 | 427,50 / 680,70 µs | 183,30 / 242,90 µs | −57,1% / −64,3% | Cinco pares com ordem alternada |
-| Replay | Busca aleatória, máximo típico | 922,20 µs | 351,50 µs | −61,9% | Cinco pares |
-| Replay | Seek sequencial após a rodada aleatória, mediana | 7,2 µs | 7,1 µs | −1,4% | Cache aquecido pelas fases anteriores |
-| Replay | Seek sequencial após a rodada aleatória, P95 / P99 | 173,40 / 236,80 µs | 303,40 / 420,10 µs | +75,0% / +77,4% | A retenção de blocos é menor após a rodada aleatória |
-| Replay | Pico de RSS sob limite de endereço de 128 MiB | 36,32 MiB | 16,29 MiB | −55,1% | Mesma fixture, seleção e orçamento de cache |
+| Replay | Random search, median | 184.60 µs | 93.40 µs | −49.4% | 500 windows per run, selection CH1/CH8 |
+| Replay | Random search, P95 / P99 | 427,50 / 680.70 µs | 183,30 / 242.90 µs | −57.1% / −64.3% | Five pairs with alternate order |
+| Replay | Random search, typical maximum | 922.20 µs | 351.50 µs | −61.9% | Cinco pares |
+| Replay | Sequential Seek after Random Round, Median | 7.2 µs | 7.1 µs | −1.4% | Cache heated by previous phases |
+| Replay | Sequential Seek after Random Round, P95 / P99 | 173,40 / 236.80 µs | 303,40 / 420.10 µs | +75.0% / +77.4% | Block retention is smaller after the random round |
+| Replay | RSS Peak under address limit of 128 MiB | 36.32 MiB | 16.29 MiB | −55.1% | Same fixture, selection and cache budget |
 
-A abertura com índice e envelope completo teve medianas de 539,66 ms e
-618,10 ms. O trecho que constrói o índice não recebeu a seleção de cache,
-e as cinco aberturas da referência variaram de 534,60 a 738,32 ms. A
-condição inicial foi aproximada com `POSIX_FADV_DONTNEED` sobre o arquivo
-antes de cada execução. O overview de 512 bins saiu do índice em cerca de
-19 µs. O leitor guardou 31,63 MiB no cache antigo e 12,05 MiB com a política
-seletiva no mesmo traço completo. O tipo `BlockIndexEntry` materializado
-ocupa 120 B. Os vetores e runs internos do índice têm outro layout.
+The opening with full index and envelope had medians of 539.66 ms and 618,10
+ms. The section that builds the index did not receive the cache selection,
+and the five openings of the reference ranged from 534,60 to 738.32 ms. The
+initial condition was approximated with `POSIX_FADV_DONTNEED` over the file
+before each execution. The 512 bins overview came out of the index in about
+19 μs. The reader kept 31.63 MiB in the old cache and 12.05 MiB with the
+selective policy in the same complete dash. The materialized
+`BlockIndexEntry` type occupies 120 B. The internal index vectors and runes
+have another layout.
 
-Os testes de replay cobrem limites de cache, arquivo corrompido após a
-indexação, lacunas, decimação, segmentos e rotação. A nova regressão confere
-que a primeira janela seletiva de um bloco grande preserva a curva sem
-preencher o LRU, e que leituras repetidas recuperam os mesmos valores e
-se tornam hits. A leitura integral de um bloco mantém a política normal
-de cache. A política de durabilidade do escritor permanece independente.
+Replay tests cover cache limits, corrupted file after indexing, gaps,
+decimation, segments, and rotation. The new regression gives that the first
+selective window of a large block preserves the curve without filling the
+LRU, and that repeated readings recover the same values and become hits.
+Full reading of a block maintains the normal cache policy. The writer’s
+durability policy remains independent.
 
-## Compilação e vetorização
+## Compilation and vectorization
 
-O build limpo do WSL2 levou 264,47 s de parede, com 955,37 s em usuário e
-170,68 s de sistema somados entre os processos. Com alterações no header
-compartilhado de amostras, a recompilação atingiu 133 passos e levou 217,38 s
-de parede na mesma configuração com seis jobs. A suíte de 502 testes dessa
-build levou 39,73 s, medida à parte.
+The clean build of WSL2 took 264.47 s wall, with 955.37 s user and 170.68 s
+system added between the processes. With changes in the shared header of
+samples, the recompilation reached 133 steps and took 217.38 s wall in the
+same configuration with six jobs. The suite of 502 tests of this build took
+39.73 s, measured separately.
 
-As unidades mais longas no log do Ninja incluem o smoke Qt Quick (51,83 s
-no build inicial), os testes do serviço local (30,63 s) e o teste de
-compressão (24,41 s). Elas são pontos para estudar divisão de testes e
-dependências de headers. Na primeira compilação, o replay indexado levou
-19,05 s no teste e 8,13 s no leitor. Arch E v2, as duas suítes de compressão,
-os containers experimentais e o backend USB variaram de 6,38 a 12,33 s por
-arquivo. A linkedição inicial levou 1,60 s no daemon, 1,93 s na aplicação Qt
-Quick e 2,61 s no smoke Qt Quick. São durações de tarefas concorrentes,
-sem equivalência direta a tempo de CPU.
+The longest units in the Ninja log include the Qt Quick (51.83 s smoke in the
+initial build), the local service tests (30.63 s) and the compression test
+(24.41 s). They are points for studying division of tests and dependencies of
+headers. In the first compilation, the indexed replay led 19.05 s in the test
+and 8.13 s in the reader. Arch E v2, the two compression suites, experimental
+containers and the USB backend ranged from 6,38 to 12.33 s per file. The
+initial link led 1.60 s in daemon, 1.93 s in Qt Quick and 2.61 s application
+in the Qt Quick smoke. They are durations of competing tasks, without direct
+equivalence in time of CPU.
 
-O ensaio abaixo compila apenas o benchmark de calibração, sem símbolos de
-depuração, e mede cinco execuções após aquecimento. A maior memória
-residente observada por um filho ao compilar a primeira variante GCC foi
-229 MiB. Clang 18 gerou `-ftime-trace` e o relatório de vetorização.
-O GCC gerou `-fopt-info-vec-optimized`. Os relatórios identificam
-loops vetorizados de largura quatro e loops escalares na busca dos
-segmentos da curva.
+The test below compiles only the calibration benchmark, without debugging
+symbols, and measures five executions after heating. The largest resident
+memory observed by a child when compiling the first variant GCC was 229 MiB.
+Clang 18 generated `-ftime-trace` and the vectorization report. GCC
+generated `-fopt-info-vec-optimized`. Reports identify vectorized four-width
+loops and scalar loops in the search for curve segments.
 
-| Compilador e nível | Binário | Afim, ensaio aleatório longo | Nove pontos, ensaio aleatório longo |
+| Compiler and level | Binary | In addition, long random trial | Nine points, long random test |
 |---|---:|---:|---:|
 | GCC 14, `-O2` | 35.944 B | 1,044 ns/amostra | 15,442 ns/amostra |
-| GCC 14, `-O3` | 43.504 B | 0,488 ns/amostra | 15,070 ns/amostra |
+| GCC 14, `-O3` | 43.504 B | 0.488 ns/amostra | 15,070 ns/amostra |
 | GCC 14, `-Os` | 24.200 B | 3,565 ns/amostra | 16,095 ns/amostra |
-| Clang 18, `-O2` | 30.704 B | 0,513 ns/amostra | 18,079 ns/amostra |
+| Clang 18, `-O2` | 30.704 B | 0.513 ns/amostra | 18,079 ns/amostra |
 
-O tamanho e o tempo dessas quatro variantes descrevem um executável
-pequeno. Os defaults de distribuição continuam iguais. PCH, LLD, IPO
-e PGO ficam como alternativas de toolchain. Um resultado representativo
-para elas precisa incluir link da aplicação inteira, dependências dos
-headers Qt, perfis de gravação e replay no Pi 4. Os estudos anteriores
-de codecs e filtros já compararam SIMD com código autovetorizado. Nesta
-rodada, mantivemos a implementação portátil sem exigir AVX2 ou uma
-extensão específica de ARM.
+The size and time of these four variants describe a small executable.
+Distribution defaults remain the same. PCH, LLD, IPO and PGO are used as
+toolchain alternatives. A representative result for them needs to include
+full application link, Qt header dependencies, recording and replay profiles
+in Pi 4. Previous codecs and filters studies have already compared SIMD with
+self-vectored code. In this round, we have maintained portable
+implementation without requiring AVX2 or a specific extension of ARM.
 
-A comparação no clang-tidy 23.1.3 abrangeu oito unidades na referência
-e nove na revisão com o microbenchmark. A coleta, com a extração da
-árvore de referência, levou cerca de dez minutos na bancada. Nenhuma
-unidade deu erro de parsing nem surgiu diagnóstico adicional
-`clang-analyzer` na comparação. As contagens incluem avisos antigos de
-headers e avisos de estilo em bancos de teste. A revisão tratou em código
-o acesso ao opcional do cabeçalho experimental, conversões de tamanho
-na leitura, comparação de timestamps e constantes de dimensões e escala.
-O seed fixo do microbenchmark garante a repetição dos mesmos códigos.
-Os logs e diferenças por diagnóstico estão em `.work/performance/`.
+The comparison in the clang-tidy 23.1.3 covered eight units in the reference
+and nine in the review with the microbenchmark. The collection, with the
+extraction of the reference tree, took about ten minutes in the bench. No
+unit gave parsing error nor additional diagnosis `clang-analyzer` appeared
+in the comparison. The counts include old headser warnings and style
+warnings in test banks. The review dealt with code access to the optional
+experimental header, read-size conversions, comparison of timestamps and
+constants of dimensions and scale. The fixed microbenchmark seed ensures the
+repetition of the same codes. The logs and diagnostic differences are in
+`.work/performance/`.
 
-## Validação física restante
+## Remaining physical validation
 
-Na próxima rodada nativa do Pi 4, registre temperatura e throttling com
-`vcgencmd measure_temp` e `vcgencmd get_throttled`, além de frequência,
-governor, armazenamento, kernel, backend gráfico e revisão. Repita a matriz
-cursor/FFT em 1024×600, compare o LRU com 0 e 32 MiB no mesmo LSREC06 e
-meça a latência de segmento com sync em background durante uma captura
-Roll. Mantenha a máscara e a taxa constantes em cada par.
+In the next native round of Pi 4, register temperature and throttling with
+`vcgencmd measure_temp` and `vcgencmd get_throttled`, as well as frequency,
+governor, storage, kernel, graphical backend and revision. Repeat the
+cursor/FFT matrix in 1024×600, compare the LRU with 0 and 32 MiB in the same
+LSREC06 and measure segment latency with sync in the background during a
+Roll capture. Keep the mask and rate constant in each pair.
 
-Para USB, rode Triggered, Roll e Scan com uma máscara contínua e 0x81.
-Em cada caso registre pontos entregues por segundo ao host, duração de
-requisições, CPU, fila, gaps e identidade dos segmentos. Separe inicialização,
-regime e rotação. Inclua uma captura de pipe/arquivo sob carga de gravação
-e um teste com toque real. Use uma fonte aferida para qualquer ensaio de
-amplitude. O ensaio de precisão no Pi 3B+ e uma nova coleta ETW com
-permissão de profiling precisam do ambiente correspondente.
+For USB, turn Triggered, Roll and Scan with a continuous mask and 0x81. In
+each case register points delivered per second to the host, request duration,
+CPU, queue, gaps and segment identity. Separate boot, regime and rotation.
+Include a capture of pipe/arquivo under recording load and a real touch test.
+Use a source checked for any amplitude test. The precision test in Pi 3B+ and
+a new ETW collection with profiling permission need the corresponding
+environment.
 
-Os scripts auxiliares e logs resumidos da bancada ficam em
-`.work/performance/`. Os dados no filesystem Linux estão sob
-`/root/ls-perf-6510/evidence` e o build ASan/UBSan em `/root/ls-perf-asan`.
-Os ETLs e os `perf.data` exportados para o MCP ficam sob
-`C:\Traces\input`. Esses artefatos e os símbolos correspondentes ficam fora
-do Git.
+Auxiliary scripts and bottom-up logs on the bench are in
+`.work/performance/`. Data on the Linux filesystem are under
+`/root/ls-perf-6510/evidence` and the ASan/UBSan build in
+`/root/ls-perf-asan`. The ETLs and the `perf.data` exported to the MCP are
+under `C:\Traces\input`. These artifacts and the corresponding symbols are
+outside the Git.

@@ -1,9 +1,9 @@
-# Roadmap de Reconstrução em C++23 para Linux
+# C++23 Reconstruction Roadmap for Linux
 ## Projeto Hantek 1008C Native Linux Re-architecture
 
-### 1. Visão Arquitetural
+### 1. Architecture View
 
-A implementação Linux visa modernidade, alta performance, baixo acoplamento e conformidade estrita com o padrão **C++23**.
+The Linux implementation aims at modernity, high performance, low coupling and strict compliance with the standard **C++23**.
 
 ```text
 Hantek1008C-Linux
@@ -55,81 +55,81 @@ Hantek1008C-Linux
 
 ---
 
-### 2. Fases de Implementação Incremental
+### 2. Incremental Implementation Phases
 
-#### Fase 1: Fundação de Dados e Validador AMR (Concluída - 100%)
-- [x] Engenharia reversa da estrutura do formato `.amr` (`HTK-DSO-AM` e `HTK-NEW-AM`).
-- [x] Implementação de parser robusto em C++23 com `std::span` e `std::expected` (`include/hantek/core/amr_parser.hpp`).
-- [x] Implementação do serializador e gravador bidirecional `AmrWriter` (`include/hantek/core/amr_writer.hpp`).
-- [x] Validação bit a bit em todos os 87 arquivos da biblioteca automotiva original.
-- [x] Suíte de testes unitários automatizados com 12 casos de teste (`tests/test_amr_parser.cpp`).
+#### Phase 1: Data Foundation and Validator AMR (Completed - 100%)
+- [x] Reverse engineering of the `.amr` format structure (`HTK-DSO-AM` and `HTK-NEW-AM`).
+- [x] Robust parser implementation in C++23 with `std::span` and `std::expected` (`include/hantek/core/amr_parser.hpp`).
+- [x] Implementation of the serialiser and bidirectional recorder `AmrWriter` (`include/hantek/core/amr_writer.hpp`).
+- [x] Bit-to-bit validation in all 87 files from the original automotive library.
+- [x] Automated unit testing suite with 12 test cases (`tests/test_amr_parser.cpp`).
 
-#### Fase 2: Backend de Simulação e Reprodução de Capturas (Concluída - 100%)
-- [x] Implementação de `SimulatedDevice` (`include/hantek/backends/simulated_device.hpp` e `src/backends/simulated_device.cpp`).
-- [x] Suporte duplo: gerador matemático multicanal sintético (senoide, quadrada, triangular, dente-de-serra, pulso, ruído) e replay em streaming de capturas `.amr`.
-- [x] Concorrência moderna C++23 com `std::jthread`, `std::stop_token` e atomics com zero deadlocks.
-- [x] Suíte de testes unitários de simulação (`tests/test_simulated_device.cpp`).
+#### Phase 2: Backend of Simulation and Reproduction of Captures (Completed - 100%)
+- [x] Implementation of `SimulatedDevice` (`include/hantek/backends/simulated_device.hpp` and `src/backends/simulated_device.cpp`).
+- [x] Double support: synthetic multichannel mathematical generator (senoid, square, triangular, saw tooth, pulse, noise) and replay in capture streaming `.amr`.
+- [x] Modern competition C++23 with `std::jthread`, `std::stop_token` and zero-deadlock atopics.
+- [x] Unit simulation test suite (`tests/test_simulated_device.cpp`).
 
-#### Fase 3: Camada de Processamento Digital de Sinal (DSP) e Medições (Concluída - 100%)
-- [x] Estrutura de métricas analógicas `ChannelStatistics` em `include/hantek/core/samples.hpp`.
-- [x] Cálculo vetorizado de Vmin, Vmax, Vpp, Vmédio e Vrms por canal.
-- [x] Algoritmo de estimativa de frequência por detecção de borda com histerese.
-- [x] Processador de sinais avançado `SignalProcessor` (`include/hantek/dsp/measurements.hpp`):
-  - [x] Medição de ciclo de trabalho (Duty Cycle %) e largura de pulso (Pulse Width em $\mu$s).
-  - [x] Detecção de disparo por software (`detect_trigger_edge`) com interpolação de sub-amostra.
-  - [x] Algoritmos de decimação por média de bloco e interpolação linear para renderização gráfica.
-- [x] Suíte de testes unitários de DSP (`tests/test_dsp.cpp`).
+#### 3 Phase: Digital Signal Processing Layer (DSP) and Measurements (Completed - 100%)
+- [x] Analog metric structure `ChannelStatistics` in `include/hantek/core/samples.hpp`.
+- [x] Vectorized calculation of Vmin, Vmax, Vpp, Vmedium and Vrms per channel.
+- [x] Frequency estimation algorithm by edge detection with hysteresis.
+- [x] Advanced signal processor `SignalProcessor` (`include/hantek/dsp/measurements.hpp`):
+  - [x] Working cycle measurement (Duty Cycle) and pulse width (Pulse Width in $\mu$s).
+  - [x] Software shooting detection (`detect_trigger_edge`) with sub-sample interpolation.
+  - [x] Decimation algorithms by mean block and linear interpolation for graphical rendering.
+- [x] Unit testing suite of DSP (`tests/test_dsp.cpp`).
 
-#### Fase 4: Protocolo USB, Decodificação e Mock Transport (Concluída - 100%)
-- [x] Implementação type-safe de construtores de pacotes em `include/hantek/protocol/packets.hpp`.
-- [x] Lógica estrita de arredondamento de canais físicos ímpares e descarte de dummy lanes no hardware.
-- [x] Desentrelaçamento de dados nos modos Triggered e Roll.
-- [x] Interface `ITransport` e implementação `MockTransport` para testes sem hardware físico.
-- [x] Implementação de `UsbTransport` e `UsbDevice` integrados com `libusb-1.0`.
-- [x] Shim de compatibilidade `usb_compat.cpp` para linking estático robusto em ambientes MinGW/UCRT.
-- [x] Suíte de testes de protocolo e handshake (`tests/test_protocol.cpp` e `tests/test_usb_device.cpp`).
+#### 4 Phase: USB Protocol, Decoding and Mock Transport (Completed - 100%)
+- [x] Type-safe implementation of package builders in `include/hantek/protocol/packets.hpp`.
+- [x] Strict rounding logic of unique physical channels and discard of dummy lanes in hardware.
+- [x] Data deinterlacing in Triggered and Roll modes.
+- [x] `ITransport` interface and `MockTransport` implementation for physical hardware-free testing.
+- [x] Implementation of `UsbTransport` and `UsbDevice` integrated with `libusb-1.0`.
+- [x] `usb_compat.cpp` compatibility Shim for robust static linking in MinGW/UCRT. environments
+- [x] Protocol and handshake test suite (`tests/test_protocol.cpp` and `tests/test_usb_device.cpp`).
 
-#### Fase 5: Ferramenta de Linha de Comando Polimórfica (CLI) (Concluída - 100%)
-- [x] Implementação de `tools/hantek_cli.cpp` com suporte a `--mode sim`, `--mode replay` e `--mode usb`.
-- [x] Renderização de sparklines ASCII ao vivo no terminal para visualização imediata da forma de onda.
-- [x] Tabela de métricas elétricas em tempo real.
-- [x] Exportação de capturas multicanal para arquivos CSV (`--export-csv`).
-- [x] Executável compilado estaticamente e testado em todos os modos.
+#### 5 Phase: Polymorphic Command Line Tool (CLI) (Completed - 100%)
+- [x] Implementation of `tools/hantek_cli.cpp` with support for `--mode sim`, `--mode replay` and `--mode usb`.
+- [x] ASCII live-sparklines rendering at the terminal for immediate waveform viewing.
+- [x] Table of real-time electrical metrics.
+- [x] Export of multichannel captures to CSV (`--export-csv`) files.
+- [x] Executable compiled statically and tested in all modes.
 
-#### Fase 6: Diagnóstico Automotivo Especializado (Concluída - 100%)
-- [x] Catalogação e estruturação da base de conhecimento automotivo (`include/hantek/automotive/preset_database.hpp`).
-- [x] Mapeamento de 13+ diagnósticos automotivos essenciais para os arquivos `.amr` reais da biblioteca.
-- [x] Métodos de consulta por categoria (Ignição, Injeção, Sensores, Barramento CAN, Atuadores) e por identificador único.
-- [x] Carregamento e validação automática de formas de onda de referência (`load_reference_waveform`).
-- [x] Suíte de testes unitários de presets automotivos (`tests/test_automotive_presets.cpp`).
+#### Phase 6: Specialized Automotive Diagnosis (Completed - 100%)
+- [x] Catalogization and structuring of automotive knowledge base (`include/hantek/automotive/preset_database.hpp`).
+- [x] 13+ mapping automotive diagnostics essential for the actual library `.amr` files.
+- [x] Category consultation methods (Ignition, Injection, Sensors, CAN Dam, Actuators) and by unique identifier.
+- [x] Automatic loading and validation of reference waveforms (`load_reference_waveform`).
+- [x] Unit testing suite of automotive presets (`tests/test_automotive_presets.cpp`).
 
-#### Fase 7: Suíte GoogleTest e Sistema de Build Moderno CMake (Concluída - 100%)
-- [x] Integração completa da biblioteca GoogleTest (`vendor/googletest/`) com suíte abrangente (`tests/gtest_main.cpp`).
-- [x] Criação de `CMakeLists.txt` moderno com CTest, bibliotecas estáticas (`hantek_core`, `hantek_usb`), alvos de compilação e flags estáticas.
-- [x] Execução de 100% de sucesso nos 7 alvos de teste via CTest (`ctest --test-dir build`).
-- [x] Execução de 100% de sucesso no orquestrador automatizado em Python (`python tests/run_all_tests.py`).
+#### Phase 7: GoogleTest Suite and Modern Build System CMake (Completed - 100%)
+- [x] Full integration of the GoogleTest library (`vendor/googletest/`) with comprehensive suite (`tests/gtest_main.cpp`).
+- [x] Modern `CMakeLists.txt` creation with CTest, static libraries (`hantek_core`, `hantek_usb`), compilation targets and static flags.
+- [x] Successful 100% execution on 7 test targets via CTest (`ctest --test-dir build`).
+- [x] Successful execution of 100% in the automated Python orchestrator (`python tests/run_all_tests.py`).
 
-#### Fase 8: Interface Gráfica Moderna (Qt 6 / QML / C++23) (Concluída - 100%)
-- [x] Gráfico osciloscópico de alta taxa de quadros (60+ FPS) com aceleração gráfica Scene Graph (OpenGL ES / Vulkan).
-- [x] Item customizado `WaveformSceneGraphItem` com decimação Min/Max na CPU e nós de geometria reutilizáveis (`ensure_geometry`).
-- [x] Painel de seleção de funções e árvore de diagnósticos automotivos integrados à árvore QML.
-- [x] Visualização em overlay de formas de onda e gerador de funções virtuais de 8 trilhas programáveis (`generator_scenegraph_item.cpp`).
-- [x] Coexistência pacífica com o frontend legado Qt Widgets (`hantek_gui`), ambos compilando e operando.
+#### Phase 8: Modern Graphic Interface (Qt 6 / QML / C++23) (Completed - 100%)
+- [x] High frame rate oscilloscopy chart (60+ FPS) with graphical acceleration Scene Graph (OpenGL ES / Vulkan).
+- [x] Custom `WaveformSceneGraphItem` item with Min/Max decimation on CPU and reusable geometry nodes (`ensure_geometry`).
+- [x] Function selection panel and automotive diagnostic tree integrated to the tree QML.
+- [x] Overlay view of 8 virtual function generator and waveforms programmable tracks (`generator_scenegraph_item.cpp`).
+- [x] Peaceful coexistence with the legacy frontend Qt Widgets (`hantek_gui`), both compiling and operating.
 
-#### Fase 9: Aquisição Headless e Datalogger Streaming (.lsrec) (Concluída - 100%)
-- [x] Especificação e implementação do formato binário streaming append-only com cabeçalho de 64 bytes (`LSREC01\0`) e blocos de 36 bytes com sync marker `0xAA55BEEF`.
-- [x] Validação integral de CRC32 `constexpr` por bloco de amostras.
-- [x] Telemetria em tempo real thread-safe `SessionTelemetry` (blocos, amostras, throughput MB/s, kSa/s, gaps, overruns).
-- [x] Leitor resiliente com sincronismo dinâmico e recuperação contra desligamentos abruptos ou corrupção de fim de arquivo.
-- [x] Utilitário daemon headless `librescope_acqd` com verificação pós-sessão (`--verify`).
+#### Phase 9: Headless Acquisition and Streaming Datalogger (.lsrec) (Completed - 100%)
+- [x] Specification and implementation of binary format streaming append-only with 64 bytes header (`LSREC01\0`) and 36 bytes blocks with sync marker `0xAA55BEEF`.
+- [x] Full validation of CRC32 `constexpr` per sample block.
+- [x] Real-time telemetry thread-safe `SessionTelemetry` (blocks, samples, throughput MB/s, kSa/s, gaps, overruns).
+- [x] Resilient reader with dynamic synchronism and recovery against abrupt shutdowns or file end corruption.
+- [x] Headless daemon utility `librescope_acqd` with post-session check (`--verify`).
 
-#### Fase 10: Consolidação de Protocolo USB e DSP (Concluída - 100%)
-- [x] Engenharia reversa dos comandos Roll (`0xC7`/`0xC8`) e Scan (`0xC9`/`0xCA`) a partir de `HTNTLVDll.dll`.
-- [x] Decodificação de telemetria do sensor de temperatura interno do microcontrolador.
-- [x] Normalização de escalas de FFT: suporte a $20 \log_{10}(V_{\text{peak}})$ do software original e norma dBV RMS ($1\,\text{V}_{\text{RMS}} = 0\,\text{dBV}$, $-3.01\,\text{dB}$ para pico de 1 V).
-- [x] Validação do algoritmo de ignição secundária com decodificação e calibração de escala $V_{\text{div}}$.
+#### Phase 10: Consolidation of Protocol USB and DSP (Completed - 100%)
+- [x] Reverse engineering of the Roll (`0xC7`/`0xC8`) and Scan commands (`0xC9`/`0xCA`) from `HTNTLVDll.dll`.
+- [x] Telemetry decoding of the microcontroller internal temperature sensor.
+- [x] FFT scale normalization: $20 \log_{10}(V_{\text{peak}})$ support of the original software and standard dBV RMS ($1\,\text{V}_{\text{RMS}} = 0\,\text{dBV}$, $-3.01\,\text{dB}$ for peak 1 V).
+- [x] Validation of secondary ignition algorithm with decoding and calibration of scale $V_{\text{div}}$.
 
-#### Fase 11: CI Multiplataforma e Testes Desacoplados (Concluída - 100%)
-- [x] Desacoplamento de dependências de arquivos proprietários na suíte de testes (fixtures sintéticas de round-trip).
-- [x] Suporte a Linux (GCC 14 / Ubuntu 24.04) e Windows (MinGW64 Qt 6.7) no workflow GitHub Actions.
-- [x] 11/11 suítes de teste automatizadas aprovadas no CTest.
+#### 11 Phase: CI Multiplatform and Uncoupled Tests (Completed - 100%)
+- [x] Decoupling of proprietary file dependencies in the test suite (round-trip synthetic fixtures).
+- [x] Linux support (GCC 14 / Ubuntu 24.04) and Windows (MinGW64 Qt 6.7) in workflow GitHub Actions.
+- [x] 11/11 automated test suites approved in CTest.

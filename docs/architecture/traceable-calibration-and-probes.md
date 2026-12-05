@@ -1,26 +1,26 @@
-# Arquitetura de Calibração Rastreável, Atenuação de Pontas e Transdutores (G13)
+# Traceable Calibration, Probe Attenuation, and Transducer Architecture (G13)
 
-## Implementação dos fluxos no Linux
+## Implementation of Linux flows
 
-O [plano de calibração do Hantek 1008C](hantek-calibration-implementation-plan.md) detalha as rotinas internas, as 20 etapas do assistente e os critérios de aceite.
+The [Hantek 1008C calibration plan](hantek-calibration-implementation-plan.md) details the internal routines, the 20 wizard steps and the acceptance criteria.
 
-O [Scope.exe e a captura USB de referência](../reverse-engineering/uncertainties.md#autozero-térmico-e-calibração-pelo-menu) distinguem o zero volátil da calibração assistida persistente. A primeira entrega pode cobrir o zero volátil e aproveitar o formato LSREC atual. A calibração de amplitude e a escrita no aparelho têm critérios de validação próprios.
+[Scope.exe and the USB reference capture](../reverse-engineering/uncertainties.md#thermal-autozero-and-calibration-by-menu) distinguishes zero volatile from persistent assisted calibration. The first delivery can cover zero volatile and take advantage of the current LSREC format. The amplitude calibration and writing on the device have their own validation criteria.
 
-1. **Autozero USB exclusivo.** Em `UsbDevice`, reaproveitar o handshake Triggered e a leitura dos bancos 2 e 3 para obter uma janela privada, sem iniciar o worker nem publicar amostras. No tráfego de referência, `F5` precede `A0 08`, a abertura dos oito canais e `A3 11`. Para cada faixa física `A2` 1–3, `A4 01`, `C0` e `C2` armam e forçam o disparo. Após o estado pronto, a média truncada de 500 amostras por canal gera 24 zeros. Preservar a ordem e a temporização observadas, incluindo a posição do trigger. Usar prazo de captura e cancelamento, respeitar o keepalive, invalidar o cache dos comandos que a calibração altera e confirmar `F6` e a restauração da configuração em todas as saídas em que a conexão permita. Se o estado das entradas ficar incerto, exigir reabertura ou recuperação confirmada antes de voltar a adquirir. Publicar os 24 zeros juntos depois da validação. A tara e o offset de apresentação continuam sendo propriedades distintas do zero elétrico.
-2. **Aplicação e gravação.** Resolver o zero por aparelho, canal físico e faixa antes de abrir o gravador. `UsbDevice::publish()` deriva a transformação do lote em `ChannelTransform::from_config()`. `start_acquisition()` usa outra conversão nominal para o DAC de trigger. `open_device()` no daemon preenche a extensão LSREC a partir da configuração nominal antes de abrir o USB. Fazer esses três caminhos consumirem os mesmos coeficientes de aquisição e testar polaridade e escala da ponta para evitar correção duplicada. Verificar em bancada o limiar do DAC com a transformação inversa. Fixar a transformação durante cada segmento Raw16 e preencher `cal_zero` e `cal_gain` no cabeçalho existente. Leitores de arquivos antigos continuam usando os campos armazenados ou o fallback já previsto pelo leitor. Em reconexões, conservar a transformação do segmento se a identidade e o estado do aparelho permitirem. Se for necessário aplicar novos coeficientes, encerrar o segmento e iniciar outro com o novo cabeçalho e uma descontinuidade explícita. Para arquivos Float32, os valores gravados já incorporam a transformação da captura.
-3. **Compensação térmica.** O backend já lê E4/E6. Comparar as leituras com a temperatura registrada no último autozero bem-sucedido, usando relógio monotônico para o intervalo de 120 s observado no original. Confirmar no Linux o tamanho efetivo da resposta do firmware e o comportamento durante o aquecimento. Para a primeira entrega, adiar o ajuste durante a aquisição ou gravação. Compensação durante uma sessão exige pausa coordenada, limite de tempo, descontinuidade auditável e novo segmento se a transformação mudar. GND interrompe a medição do sinal externo.
-4. **Calibração assistida de amplitude.** Derivar cada ponto do procedimento original a partir de uma referência DC aferida, com a faixa, o canal, o zero e a validação do ponto registrados. Reaproveitar a conexão USB do daemon e oferecer o mesmo estado e as mesmas operações para CLI e Qt, incluindo progresso, repetição do ponto e cancelamento. Guardar primeiro o perfil no host. Confirmar a conversão por trechos com pontos Int16, escala, arredondamento e casos degenerados. `AmplitudeCalibrationTable::amplitude_gain()` fornece um modelo linear auxiliar; o original interpola por trecho e o cabeçalho LSREC atual guarda só uma transformação afim. A paridade não linear em Raw16 exige metadados versionados com a curva, além da sua aplicação no replay e na exportação. A estratégia de escrita na EEPROM é uma operação separada, com backup exportável, confirmação explícita, verificação dos ACKs por opcode, releitura byte a byte e ensaio de restauração após falha parcial. Na DLL, o último pacote F9 verifica um retorno F1; esse detalhe precisa ser confirmado no firmware antes de validar a gravação física.
+1. **Exclusive USB autozero.** In `UsbDevice`, reuse the Triggered handshake and read the 2 and 3 banks to get a private window, without starting the worker or publishing samples. In reference traffic, `F5` precedes `A0 08`, the opening of the eight channels and `A3 11`. For each physical range `A2` 1–3, `A4 01`, `C0` and `C2` arm and force the firing. After the ready state, the truncated mean of 500 samples per channel generates 24 zeros. Preserve the observed order and timing, including the trigger position. Use capture and cancellation time, respect keepalive, invalidate the cache of commands that calibration changes and confirm `F6` and restore the configuration on all outputs in which connection allows. If the status of the entries becomes uncertain, it requires re-opening or recovery confirmed before re-acquiring. Post 24 zeros together after validation. The tara and the presentation offset remain distinct properties of the electrical zero.
+2. **Application and recording.**Resolve zero by device, physical channel, and track before opening the recorder. `UsbDevice::publish()` derives batch transformation into `ChannelTransform::from_config()`. `start_acquisition()` uses another nominal conversion to the DAC of trigger. `open_device()` in daemon fills the LSREC extension from the nominal setting before opening the USB. Make these three paths consume the same acquisition coefficients and test polarity and tip scale to avoid duplicate correction. Check the DAC threshold on a bench with the reverse transformation. Set the transformation during each segment Raw16 and fill `cal_zero` and `cal_gain` in the existing header. Old file readers continue using the fields stored or fallback already predicted by the reader. Reconnection, maintain the transformation of the segment if the identity and state of the device allows for the application of new data processing, add-up to the image.
+3. **The thermal compensation.**The backend already reads E4/E6. Compare the readings with the temperature recorded in the last successful autozero, using monotonic clock for the 120 s range observed in the original. Confirm on Linux the effective size of the firmware response and behavior during heating. For the first delivery, postpone the adjustment during acquisition or recording. Compensation during a session requires coordinated pause, time limit, auditable discontinuity and new segment if the transformation changes. GND interrupts the external signal measurement.
+4. **Attendive range assisted calibration.**Drift each point of the original procedure from a reference DC measured, with track, channel, zero and validation of the registered point. Reuse the daemon's USB connection and offer the same status and same operations for CLI and Qt, including progress, point repetition and cancellation. Store profile first in the host. Confirm the conversion by snippets with Int16 points, scale, rounding and degenerate cases. `AmplitudeCalibrationTable::amplitude_gain()` provides an auxiliary linear model; the original interpolates by snippet and the current LSREC header holds only one transformation in the same way. The nonlinear parity in Raw16 requires metadata that are reversed with the curve, in addition to its application in replay and export. The writing strategy in EEPROM is a separate operation, with exportable backup, explicit confirmation, verification of ACKs by option, byte-byte rereading and restoration test after partial failure. In DLL, the latest F9 package checks for a F1 return; this detail needs to be confirmed in the firmware before validating the physical recording.
 
-**Validação.** Usar `tests/usb/usb_replay_test.cpp` para a sequência F5–F6, as 24 médias do PCAP, ACK inválido, timeout, cancelamento e falha na restauração; `tests/recording` para consistência entre dados ao vivo, replay, CSV, rotação e arquivos anteriores; e `tests/presentation/local_service_test.cpp` para exclusão mútua, estado e cancelamento da operação. O aceite físico é em Linux com libusb. Usar entradas aterradas para zero, fonte DC aferida nas três faixas para amplitude, e o sinal quadrado de 1 kHz para comparar frequência, duty cycle e disparo em CH1/CH8. Verificar repetibilidade, deriva após aquecimento e confirmação da volta à aquisição normal.
+**Validation.** Use `tests/usb/usb_replay_test.cpp` for the F5–F6 sequence, the 24 averages of the PCAP, ACK invalid, timeout, cancellation and restore failure; `tests/recording` for consistency between live data, replay, CSV, rotation and previous files; and `tests/presentation/local_service_test.cpp` for mutual deletion, status and cancellation of the operation. Physical acceptance is in Linux with libusb. Use grounded entries to zero, source DC measured in the three ranges for amplitude, and the square signal of 1 kHz to compare frequency, duty cycle and firing in CH1/CH8. Check repeatability, drift after heating and confirmation of the return to normal acquisition.
 
-## 1. Visão Geral
+## 1. Overview
 
-> **Estado em 28/11/2026.** No backend USB, a conversão de contagens ADC para volts usa ganho e offset **nominais** da faixa (±400 mV, ±2,5 V ou ±20 V em 4.096 códigos). As tabelas de fábrica B5/B6 e F7/F8/FA são lidas por `librescope_acqd --inspect-usb --calibration` apenas como diagnóstico e não entram na conversão. Pontas, transdutores, tara e inversão são aplicados sobre esse valor nominal. Nenhuma medição foi aferida com instrumento independente. Gravações `--storage raw` preservam as contagens e permitem reconverter quando houver calibração. O pipeline abaixo descreve o modelo de dados; "rastreável" refere-se ao registro do perfil usado, não a uma calibração metrológica.
+> **State in 28/11/2026.**In the USB backend, conversion of ADC counts to volts uses gain and offset **nominal**of the range (±400 mV, ±2.5 V or ±20 V in 4.096 codes).The B5/B6 and F7/F8/FA factory tables are read by `librescope_acqd --inspect-usb --calibration` only as a diagnosis and do not enter the conversion. Tips, transducers, tara and inversion are applied on this nominal value. No measurement is measured with an independent instrument. `--storage raw` recordings preserve the counts and allow to be converted when there is calibration. The pipeline below describes the data model; "stratable" refers to the profile record used, not a metrological calibration.
 
 
-No LibreScope1008C, a transformação de amostras analógicas brutas (ADC counts de 12 bits transmitidos em 2 bytes ou 8 bits dependendo do modo) para grandezas físicas reais segue um pipeline rigoroso, determinístico e invertível.
+In LibreScope1008C, the transformation of raw analog samples (ADC 12 bits transmitted in 2 bytes or 8 bits depending on the mode) to real physical quantities follows a rigorous, deterministic and invertible pipeline.
 
-O objetivo do subsistema de calibração e pontas (G13) é assegurar que todas as etapas de aquisição, disparo (trigger), exibição no osciloscópio, medições automáticas, datalogging e exportação mantenham rastreabilidade metrológica completa.
+The purpose of the calibration subsystem and tips (G13) is to ensure that all acquisition, triggering (trigger), oscilloscope display, automatic measurements, datalogging and export maintain complete metrological traceability.
 
 ```
        [ ADC Counts (Raw 12-bit / 8-bit) ]
@@ -50,73 +50,73 @@ O objetivo do subsistema de calibração e pontas (G13) é assegurar que todas a
 
 ---
 
-## 2. Modelo Matemático de Transformação
+## 2. Mathematic Transformation Model
 
-### 2.1 Transformação Direta (Raw $\to$ Física)
+### 2.1 Direct Transformation (Raw $\to$ Physics)
 
-Dado um valor bruto $R$ (`uint16_t` / ADC count):
+Given a gross value $R$ (`uint16_t` / ADC count):
 $$V_{\text{core}} = (R - \text{zero\_offset\_adc}) \times \text{gain\_correction} \times V_{\text{per\_lsb}}$$
 
-Para a ponta / transdutor com fator de escala $S$ (unidades físicas por Volt do canal), tare de usuário $T$ e polaridade $P \in \{+1, -1\}$:
+For tip / transducer with scale factor $S$ (unidades físicas por Volt do canal), tare de usuário $T$ e polaridade $P \in \{+1, -1\}$:
 $$Y_{\text{phys}} = P \times \left( V_{\text{core}} \times S - T \right)$$
 
 Onde:
-- $\text{zero\_offset\_adc}$: Offset de zero em contagens ADC (obtido via EEPROM de fábrica ou autocalibração).
-- $\text{gain\_correction}$: Fator adimensional de correção de ganho (nominalmente 1.0).
+- $\text{zero\_offset\_adc}$: Zero offset on ADC counts (obtained via factory EEPROM or autocalibration).
+- $\text{gain\_correction}$: Adimensional gain correction factor (nominally 1.0).
 - $V_{\text{per\_lsb}}$: Resolução analógica nominal da escala ativa do canal ($\text{Range} \times \frac{2}{4096}$).
-- $S$: Fator da ponta (`scale_factor`). Exemplos:
-  - Tensão 1X: $S = 1.0$
-  - Tensão 10X: $S = 10.0$
+- $S$: Point factor (`scale_factor`). Examples:
+  - 1X voltage: $S = 1.0$
+  - Tension 10X: $S = 10.0$
   - Atenuador automotivo HT-201 (20:1): $S = 20.0$
   - Alicate de corrente Hantek CC-65 (escala 10 mA/mV $\to$ 10 A/V): $S = 10.0$
   - Alicate CC-650 (escala 100 mA/mV $\to$ 100 A/V): $S = 100.0$
-  - Sensor de ignição secundária HT-25 (10.000:1 em kV): $S = 10.0\text{ kV/V}$
-- $T$: Offset de usuário / Tare (ex: zeramento de offset DC em garras amperimétricas em repouso no ar).
+  - Secondary ignition sensor HT-25 (10.000:1 in kV): $S = 10.0\text{kV/V}$
+- $T$: User Offset / Tare (e.g. DC offset zeroing in amperimetric claws at rest in the air).
 - $P$: Inversão de polaridade ($-1.0$ se `inverted = true`, caso contrário $+1.0$).
 
-### 2.2 Transformação Inversa (Física $\to$ Raw)
+### 2.2 Reverse Transformation ($\to$ Raw Physics)
 
-A transformação inversa exata é fundamental para computar o código ADC de limiar de trigger e posições de cursores no hardware:
+The exact inverse transformation is critical to compute the ADC code of trigger threshold and cursor positions in hardware:
 
 $$V_{\text{core}} = \frac{P \times Y_{\text{phys}} + T}{S}$$
 $$R = \text{clamp}_{[0, 4095]}\left( \text{round}\left( \frac{V_{\text{core}}}{\text{gain\_correction} \times V_{\text{per\_lsb}}} + \text{zero\_offset\_adc} \right) \right)$$
 
-Para o limiar de trigger transmitido no pacote de controle (0xAB com 8 bits):
+For the trigger threshold transmitted in the control package (0xAB with 8 bits):
 $$\text{level\_code} = \text{clamp}_{[0, 255]}\left( \frac{R}{16} \right)$$
 
 ---
 
-## 3. Inversão de Canal e Invariância de Disparo (Trigger)
+## 3. Channel Inversion and Fire Invariance (Trigger)
 
-Quando um canal é visualmente invertido (`inverted = true`), a forma de onda é espelhada no eixo horizontal ($V \mapsto -V$).
-Portanto, a semântica do trigger no hardware físico deve ser ajustada para preservar a intenção do usuário:
-1. **Nível de Trigger Físico:** Se o usuário seleciona $+5.0\text{ V}$ com o canal invertido, o sinal analógico que chega ao comparador de trigger do hardware precisa cruzar $-5.0\text{ V}$.
-2. **Declive de Disparo (Slope):** Um evento que parece `Rising` ($\nearrow$) na tela invertida corresponde a um declive `Falling` ($\searrow$) no hardware real.
-A função `transform_trigger(level, slope, profile)` aplica automaticamente essa conversão para os comandos USB 0xAB do Hantek 1008C.
+When a channel is visually inverted (`inverted = true`), the waveform is mirrored in the horizontal axis ($V \mapsto -V$).
+Therefore, the trigger semantics in the physical hardware must be adjusted to preserve the user's intention:
+1. **Physic Trigger Level:** If the user selects $+5.0\text{ V}$ with the inverted channel, the analog signal that reaches the hardware trigger comparator needs to cross $-5.0\text{ V}$.
+2. **Slope:**An event that looks like `Rising` ($\nearrow$) on the inverted screen corresponds to a slope `Falling` ($\searrow$) on the actual hardware.
+The `transform_trigger(level, slope, profile)` function automatically applies this conversion to the USB 0xAB commands of Hantek 1008C.
 
 ---
 
-## 4. Catálogo de Pontas e Transdutores Suportados
+## 4. Supported Tips and Transducers Catalog
 
-| Identificador | Nome Comercial | Fator de Escala | Unidade Física | Aplicação Típica |
+| Identificador | Nome Comercial | Scale Factor | Physical Unit | Typical Application |
 | :--- | :--- | :--- | :--- | :--- |
-| `Voltage1X` | Direto 1:1 | 1.0 | V | Sinais lógicos, sensores 0-5V |
+| `Voltage1X` | Direto 1:1 | 1.0 | V | Logical signals, sensors 0-5V |
 | `Voltage10X` | Ponta Passiva 10:1 | 10.0 | V | Barramentos CAN, LIN, ripple |
-| `Voltage20X` | Atenuador HT-201 20:1 | 20.0 | V | Primário de ignição, injetores (até 400V) |
-| `Voltage100X` | Ponta Alta Tensão 100:1 | 100.0 | V | Fontes chaveadas, inversores |
-| `Voltage1000X` | Ponta Alta Tensão 1000:1| 1000.0 | V | Linhas de alta tensão |
-| `CurrentClamp_CC65_10mA` | Hantek CC-65 (1mV/10mA)| 10.0 A/V | A | Corrente de injetores, bombas de combustível |
-| `CurrentClamp_CC65_100mA`| Hantek CC-65 (1mV/100mA)| 100.0 A/V | A | Corrente geral automotiva |
-| `CurrentClamp_CC650_100mA`| Hantek CC-650 (1mV/100mA)| 100.0 A/V | A | Motor de partida, alternador leve |
-| `CurrentClamp_CC650_1A` | Hantek CC-650 (1mV/1A) | 1000.0 A/V | A | Correntes de partida pesadas (> 500 A) |
-| `SecondaryIgnition_HT25` | Pinça Capacitiva HT-25 | 10.0 kV/V | kV | Tensão de queima secundária de ignição |
-| `Custom` | Personalizado | Definido pelo usuário | V, A, bar, psi, kPa | Transdutores de pressão e vácuo piezoelétricos |
+| `Voltage20X` | Atenuador HT-201 20:1 | 20.0 | V | Primary ignition, injectors (up to 400V) |
+| `Voltage100X` | High Voltage Tip 100:1 | 100.0 | V | Keyed fonts, inverters |
+| `Voltage1000X` | High Voltage Tip 1000:1| 1000.0 | V | High voltage lines |
+| `CurrentClamp_CC65_10mA` | Hantek CC-65 (1mV/10mA)| 10.0 A/V | A | Chain of injectors, fuel pumps |
+| `CurrentClamp_CC65_100mA`| Hantek CC-65 (1mV/100mA)| 100.0 A/V | A | General automotive current |
+| `CurrentClamp_CC650_100mA`| Hantek CC-650 (1mV/100mA)| 100.0 A/V | A | Start engine, light alternator |
+| `CurrentClamp_CC650_1A` | Hantek CC-650 (1mV/1A) | 1000.0 A/V | A | Heavy starting currents (> 500 A) |
+| `SecondaryIgnition_HT25` | Capacitive Clamp HT-25 | 10.0 kV/V | kV | Ignition secondary burning voltage |
+| `Custom` | Personalizado | User-defined | V, A, bar, psi, kPa | Piezoelectric pressure and vacuum transducers |
 
 ---
 
-## 5. Serialização e Rastreabilidade Metrológica
+## 5. Metrological Serialization and Traceability
 
-Cada `CalibrationProfile` possui formato JSON canônico persistível:
+Each `CalibrationProfile` has canonizable JSON format:
 ```json
 {
   "profile_id": "CH1-RANGE_1V-HT201-20261124",
@@ -140,5 +140,5 @@ Cada `CalibrationProfile` possui formato JSON canônico persistível:
 }
 ```
 
-### Reprocessamento Não Destrutivo
-Os lotes de amostras (`SampleBatch`) mantêm os dados brutos (`raw_data`), permitindo que a função `reprocess_batch_with_profile()` alterne pontas, aplique tare ou mude o perfil de calibração a posteriori sem perda de resolução nem necessidade de reaquisição de dados.
+### Non-destructive Reprocessing
+Sample batches (`SampleBatch`) maintain raw data (`raw_data`), allowing the `reprocess_batch_with_profile()` function to alternate tips, apply tare or change the post-calibration profile without loss of resolution or need for data reacquisition.

@@ -1,77 +1,75 @@
-# Guia de Instalação Portátil, Drivers e Acesso USB (G38)
+# Portable Installation, Drivers, and USB Access (G38)
 
-## 1. Visão Geral
-Este guia reúne instalação, permissões USB, driver WinUSB e diagnóstico para Linux x86-64, Windows 10/11 e Raspberry Pi. O estado de validação de cada plataforma está na [matriz de funcionalidades](../parity/feature-matrix.md#8-plataformas-desempenho-e-distribuição). Em resumo: a aquisição física foi exercitada no Windows e no WSL2 com USB/IP; Linux nativo e Raspberry Pi ainda não têm ensaio físico registrado.
+## 1. Overview
 
-## 2. Caminhos usados pelos programas
-- **Gravações:** `librescope_acqd --output` e `--serve NOME DIRETORIO` gravam somente no caminho informado. O diretório do serviço precisa existir.
-- **Endpoint do serviço:** no Linux, socket em `$XDG_RUNTIME_DIR/librescope-v1/NOME` (ou um diretório privado por usuário no diretório temporário); no Windows, `\\.\pipe\librescope-v1-NOME`. Detalhes em [`local-service.md`](../architecture/local-service.md#multiple-instances).
-- **Preferências da GUI:** armazenamento padrão do `QSettings`, ou um arquivo INI com `hantek_quick --settings ARQUIVO`.
-- **Formas de onda de referência AMR:** procuradas no caminho informado, em `LIBRESCOPE_RESOURCE_DIR`, e em `Hantek1008C/Auto/wfm` e `replay-tests/` relativos ao diretório de trabalho (`PresetDatabase::resolve_reference_path`). A GUI também tenta `..`, `../..` e o diretório do executável. Esses arquivos vêm do software do fabricante e não fazem parte do repositório ([procedência](../licenses/provenance.md#4-materiais-do-fabricante-não-versionados)).
-- O código atual não usa `$XDG_DATA_HOME` nem `%LOCALAPPDATA%`. A camada "User Environment" do `librescope_doctor` sempre reporta OK e não testa diretórios.
+This guide covers installation, USB permissions, the WinUSB driver, and diagnostics for Linux x86-64, Windows 10/11, and Raspberry Pi. Hardware acquisition has been tested on Windows, WSL2 with USB/IP, native Linux x86-64, and Raspberry Pi 4. The feature matrix and validation report describe the tested configurations and remaining gaps. [Feature matrix](../parity/feature-matrix.md#8-platforms-performance-and-distribution) · [Raspberry Pi 4 validation](../goal/raspberry-pi4-production-validation-round2.md)
 
-## 3. Configuração de Acesso USB no Linux e Raspberry Pi
+## 2. Paths used by the applications
 
-### 3.1. Identidade de Hardware
-- **Vendor ID (VID):** `0x0783`
-- **Product ID (PID):** `0x5725`, observado no aparelho e no INF do fabricante. A regra udev, o INF do projeto e o doctor também aceitam `0x1008`, sem procedência registrada
-- **Endpoints:** `0x81` (Bulk IN) e `0x02` (Bulk OUT), confirmados na enumeração física no WSL2 (C15)
-- **Interface USB:** Interface #0 (Bulk transfer)
+- **Recordings** use the path supplied to `librescope_acqd --output` or `--serve NOME DIRETORIO`. Create the service directory before starting the daemon.
+- **Service endpoint** on Linux is a socket at `$XDG_RUNTIME_DIR/librescope-v1/NOME` or in a private per-user directory under the temporary directory. On Windows it is `\\.\pipe\librescope-v1-NOME`. [Local service](../architecture/local-service.md#multiple-instances)
+- **GUI preferences** use the default `QSettings` storage or an INI file selected with `hantek_quick --settings ARQUIVO`.
+- **AMR reference waveforms** are looked up at the supplied path, under `LIBRESCOPE_RESOURCE_DIR`, and under `Hantek1008C/Auto/wfm` and `replay-tests/` relative to the working directory (`PresetDatabase::resolve_reference_path`). The GUI also checks `..`, `../..`, and the executable directory. The waveforms come from the manufacturer's software and are absent from the repository. [Provenance](../licenses/provenance.md#4-manufacturer-materials-not-versioned)
+- The current code uses neither `$XDG_DATA_HOME` nor `%LOCALAPPDATA%`. The `librescope_doctor` **User Environment** stage always reports OK and performs no directory checks.
 
-### 3.2. Instalação da Regra udev (`udev/99-hantek1008c.rules`)
-Para permitir que usuários comuns acessem o osciloscópio sem necessidade de executar a aplicação como `root`:
+## 3. USB access on Linux and Raspberry Pi
+
+### 3.1. Hardware identifiers
+
+- **Vendor ID (VID)** is `0x0783`.
+- **Product ID (PID)** is `0x5725`, observed on the device and in the manufacturer's INF. The udev rule, the project's INF, and the doctor also accept `0x1008`, whose origin is undocumented.
+- **Endpoints** are `0x81` (Bulk IN) and `0x02` (Bulk OUT), confirmed by hardware enumeration on WSL2 (C15).
+- **USB interface** is interface #0 (bulk transfer).
+
+### 3.2. Install the udev rule (`udev/99-hantek1008c.rules`)
+
+Install the rule to give regular users access to the oscilloscope.
+
 ```bash
 sudo bash udev/install_udev.sh
 ```
 
-Na instalação pelo CMake, execute o mesmo script no prefixo instalado, por exemplo `sudo bash /usr/local/share/librescope/udev/install_udev.sh`. O pacote instala a regra ao lado do script em `${CMAKE_INSTALL_DATADIR}/librescope/udev`, e o script aplica a regra ao sistema com privilégios administrativos.
+For a CMake installation, run the same script under the installation prefix, for example `sudo bash /usr/local/share/librescope/udev/install_udev.sh`. The package installs the rule alongside the script under `${CMAKE_INSTALL_DATADIR}/librescope/udev`. The script applies the rule with administrative privileges.
 
-O script executa automaticamente:
-1. Cópia da regra para `/etc/udev/rules.d/99-hantek1008c.rules`
-2. Recarregamento das regras com `udevadm control --reload-rules && udevadm trigger`
-3. Inclusão do usuário no grupo `plugdev`, que recebe acesso de leitura e escrita aos nós USB do Hantek com modo `0660`.
+The script performs three steps.
+
+1. Copies the rule to `/etc/udev/rules.d/99-hantek1008c.rules`.
+2. Reloads the rules with `udevadm control --reload-rules && udevadm trigger`.
+3. Adds the user to the `plugdev` group, which has read and write access to the Hantek USB nodes through mode `0660`.
 
 ### 3.3. Raspberry Pi
-Use o mesmo script udev. As recomendações de alimentação USB e de driver gráfico da versão anterior deste guia não tinham ensaio no Pi e foram removidas. Se o aparelho reenumerar ou a gravação registrar lacunas, teste com um hub USB alimentado e anote a configuração. Procedimento e estado em [`raspberry-pi-compatibility.md`](../architecture/raspberry-pi-compatibility.md).
 
-## 4. Configuração de Driver no Windows (WinUSB)
+Use the same udev script. The earlier guide removed its USB power and graphics driver recommendations because they had yet to be tested on the Pi. If the device re-enumerates or the recording shows gaps, try a powered USB hub and note the configuration. The compatibility guide covers procedures and validation status. [Raspberry Pi compatibility](../architecture/raspberry-pi-compatibility.md)
 
-### 4.1. Pacote WinUSB Nativo (`installer/windows/hantek1008c_winusb.inf`)
-O LibreScope utiliza o driver padrão da Microsoft (`WinUSB.sys`). O INF
-no repositório é um modelo de empacotamento e depende do catálogo assinado
-`hantek1008c.cat`, que ainda não é distribuído com o projeto.
+## 4. Windows driver setup (WinUSB)
 
-### 4.2. Registro do Pacote via PowerShell
-Com o pacote assinado completo, execute em um prompt de PowerShell como Administrador.
-Para consultar a associação atual sem elevar privilégios, acrescente `-Inspect`.
-`-ListCompatible` mostra os pacotes compatíveis já registrados no Windows.
-`-BackupDirectory <nova-pasta>` exporta o pacote OEM ativo, com um manifesto
-da instância e hashes SHA-256 dos arquivos. Use `-InstanceId` para selecionar
-o aparelho quando houver mais de um.
+### 4.1. Native WinUSB package (`installer/windows/hantek1008c_winusb.inf`)
+
+LibreScope uses Microsoft's standard driver, `WinUSB.sys`. The INF in the repository is a packaging template that requires the signed `hantek1008c.cat` catalog, which the project does not currently distribute.
+
+### 4.2. Register the package with PowerShell
+
+With the complete signed package, run the command in an administrator PowerShell session. Add `-Inspect` to check the current association without elevating privileges. Use `-ListCompatible` to list compatible packages already registered in Windows. Use `-BackupDirectory <nova-pasta>` to export the active OEM package with a device instance manifest and SHA-256 file hashes. Use `-InstanceId` to select the device if multiple units are connected.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps1
 ```
-O caminho acima é relativo ao checkout. No ZIP instalado, o script está em
-`share/librescope/windows/install_driver_win.ps1` e o executável
-`librescope_driver.exe` está em `bin`.
 
-O script registra o pacote no repositório do Windows. Se um Hantek presente
-ainda estiver com outro driver, o script retorna 1. Para trocar a associação
-da instância, use o Gerenciador de Dispositivos ou o procedimento abaixo.
+The path above is relative to the checkout. In the installation ZIP, the script is at `share/librescope/windows/install_driver_win.ps1` and `librescope_driver.exe` is in `bin`.
 
-### 4.3. Instalação Manual via Zadig
-Use este fluxo para associar o WinUSB a partir da distribuição atual do projeto.
-1. Baixe o utilitário Zadig (https://zadig.akeo.ie/).
-2. Conecte o Hantek 1008C e abra o Zadig.
-3. Marque `Options` $\to$ `List All Devices`.
-4. Selecione `Hantek1008C` (VID: `0783`, PID: `5725`).
-5. Escolha o driver alvo `WinUSB` e clique em `Replace Driver`.
+The script registers the package in the Windows driver store. It returns 1 if a connected Hantek is still using another driver. Use Device Manager or the procedure below to change the driver for that instance.
 
-### 4.4. Troca entre pacotes já registrados
+### 4.3. Install WinUSB manually with Zadig
 
-Use `-Inspect` para anotar a instância USB e o INF do driver original.
-Use `-ListCompatible` para localizar o nome publicado do pacote WinUSB
-no Windows. Os nomes `oemN.inf` variam entre máquinas.
+1. Download Zadig (https://zadig.akeo.ie/).
+2. Connect the Hantek 1008C and open Zadig.
+3. Select `Options` → `List All Devices`.
+4. Select `Hantek1008C` (VID `0783`, PID `5725`).
+5. Choose `WinUSB` and click `Replace Driver`.
+
+### 4.4. Switch between registered driver packages
+
+Use `-Inspect` to identify the USB instance and the original driver's INF. Use `-ListCompatible` to find the published name of the WinUSB package. The exact `oemN.inf` name varies between computers.
 
 ```powershell
 librescope_driver --dry-run '<ID da instância USB>' '<INF publicado do WinUSB>'
@@ -79,47 +77,27 @@ librescope_driver --apply '<ID da instância USB>' '<INF publicado do WinUSB>'
 librescope_doctor --protocol --json
 ```
 
-Execute `--apply` em um terminal elevado após fechar o software original,
-o LibreScope e o serviço de aquisição. Para restaurar o driver original,
-repita o comando com o INF original. O código de saída 3 indica que o
-Windows pediu reinício antes da verificação. Na distribuição instalada,
-o script PowerShell e o INF modelo ficam em `share/librescope/windows`.
+Run `--apply` in an elevated terminal after closing the manufacturer's software, LibreScope, and the acquisition service. To restore the original driver, repeat the command with the original INF. Exit code 3 indicates that Windows requested a restart before verification. The installed distribution places the PowerShell script and INF template in `share/librescope/windows`.
 
-## Instalação por pacote Debian
+## Install from a Debian package
 
-Instale a variante headless ou gráfica correspondente à arquitetura e à distribuição do sistema. Use `apt install ./arquivo.deb` para resolver as dependências declaradas. No Ubuntu Noble mínimo, habilite o componente `universe` nos repositórios APT antes de instalar a variante gráfica, pois os pacotes Qt e QML vêm desse componente.
+Choose the headless or GUI package that matches the system architecture and distribution. Use `apt install ./arquivo.deb` to resolve declared dependencies. On a minimal Ubuntu Noble system, enable the `universe` component in the APT repositories before installing the GUI package. Its Qt and QML packages come from that component.
 
-Ao gerar um DEB nativo, disponibilize `dpkg-shlibdeps` (pacote `dpkg-dev`) para que o CPack derive as versões mínimas das bibliotecas vinculadas. Para um build cruzado, informe as dependências da distribuição alvo por `CPACK_DEBIAN_PACKAGE_DEPENDS` ao configurar o CMake.
+For a native DEB build, install `dpkg-shlibdeps` from `dpkg-dev` so CPack can derive the minimum versions of the linked libraries. For a cross-build, pass the target distribution's dependencies in `CPACK_DEBIAN_PACKAGE_DEPENDS` when configuring CMake.
 
-Confira os símbolos exigidos pelos executáveis com `readelf --version-info` e as dependências publicadas com `dpkg-deb -f pacote.deb Depends`. No build ARM64 cruzado validado com o runtime do Ubuntu 24.04, os executáveis exigiram `GLIBC_2.38` e `GLIBCXX_3.4.32`. Esse pacote foi gerado com `libusb-1.0-0, libc6 (>= 2.38), libstdc++6 (>= 13.1)`. Para um destino com bibliotecas anteriores, compile com o sysroot desse destino ou faça um build nativo.
+Check required symbols with `readelf --version-info` and package dependencies with `dpkg-deb -f pacote.deb Depends`. The ARM64 cross-build validated with the Ubuntu 24.04 runtime required `GLIBC_2.38` and `GLIBCXX_3.4.32`. Its declared dependencies were `libusb-1.0-0, libc6 (>= 2.38), libstdc++6 (>= 13.1)`. For a target with older libraries, use its sysroot or build natively.
 
-## Modo quiosque para telas sensíveis ao toque
+## Kiosk mode for touchscreens
 
-`hantek_quick --kiosk` inicia em tela cheia. Acrescente `--no-cursor` para
-ocultar o ponteiro ou `--software` para selecionar a renderização por
-software. O botão **Janela** na barra superior volta ao modo janela por
-toque. **Esc** também sai da tela cheia e **F11** alterna entre os modos.
-Para encerrar a aplicação por toque, volte ao modo janela e use o botão
-de fechar do sistema.
+Run `hantek_quick --kiosk` to start in full screen. Add `--no-cursor` to hide the pointer or `--software` to use software rendering. Tap **Janela** (Window) in the toolbar to return to windowed mode. **Esc** also exits full screen and **F11** toggles between the two modes. To close the application by touch, return to windowed mode and use the system close button.
 
-O layout foi exercitado em 800 × 480 e 1024 × 600 nos testes Qt Quick.
-Em Linux, a sessão gráfica e os plugins disponíveis no Qt instalado
-determinam o backend de plataforma. O pacote Debian gráfico recomenda
-`qt6-wayland` para sessões Wayland. Se a instalação foi feita com
-`--no-install-recommends`, instale esse módulo para usar Wayland.
-A execução física em Raspberry Pi,
-incluindo Wayland, X11 e EGLFS, depende de validação no equipamento.
+Qt Quick tests cover layouts at 800 × 480 and 1024 × 600. On Linux, the Qt platform backend depends on the display session and the installed Qt plugins. The GUI Debian package recommends `qt6-wayland` for Wayland sessions. Install that module to use Wayland if you used `--no-install-recommends`. See the Pi 4 report for the configurations exercised on hardware. [Raspberry Pi 4 validation](../goal/raspberry-pi4-production-validation-round2.md)
 
-## 5. Ferramenta de Diagnóstico Multi-Camada (`librescope_doctor`)
-A ferramenta `librescope_doctor` enumera o Hantek sem abrir a interface por padrão.
-Para verificar a abertura e o acesso exclusivo à interface USB, encerre outras
-sessões de aquisição e execute `librescope_doctor --claim --json`. O modo
-`--claim` retorna 1 se o dispositivo estiver ausente ou se a abertura ou o
-acesso exclusivo falhar. O resultado cobre o transporte até a reivindicação
-da interface.
-Com `--protocol --json`, o diagnóstico também consulta a versão do firmware
-ARM pelo comando USB `E9`, após obter acesso exclusivo. Erros de envio,
-recepção ou resposta inválida retornam 1.
+## 5. Diagnostic tool (`librescope_doctor`)
+
+By default, `librescope_doctor` enumerates the Hantek without opening the interface. To test opening the device and claiming its USB interface, stop any other acquisition sessions and run `librescope_doctor --claim --json`. The command returns 1 if the device is missing, cannot be opened, or cannot be claimed.
+
+With `--protocol --json`, the tool also queries the ARM firmware version with USB command `E9` after claiming the interface. Send or receive failures and invalid responses return 1.
 
 ```bash
 # Execução direta
@@ -132,18 +110,20 @@ recepção ou resposta inválida retornam 1.
 ./build/librescope_doctor --json
 ```
 
-### 5.1. Camadas Avaliadas pelo Doctor:
-1. **Host & OS:** Detecta sistema operacional, arquitetura do executável e, no Linux, o modelo em `/proc/device-tree/model`.
-2. **Ambiente de Usuário:** Informativo; atualmente sempre reporta OK.
-3. **Subsistema libusb:** Verifica versão e inicialização da biblioteca USB.
-4. **Enumeração de Hardware:** Busca pelo hardware no barramento USB, tratando ausência e múltiplas unidades.
-5. **Permissões e Driver:** Distingue com exatidão:
-   - `LIBUSB_ERROR_ACCESS`: Permissão negada (falta udev no Linux ou WinUSB no Windows).
-   - `LIBUSB_ERROR_NOT_SUPPORTED`: Driver incompatível ativo (driver proprietário no Windows).
-   - `LIBUSB_ERROR_BUSY`: Dispositivo ocupado por outro processo ou daemon concorrente.
-6. **Protocolo e Handshake:** Reivindicação da interface #0 e validação de comunicação bi-direcional.
+### 5.1. Diagnostic stages
 
-## 6. Verificação Automatizada
-- `TestPortableDiagnostics` confere a regra udev, o INF WinUSB, as constantes de transporte e a resolução de arquivos.
-- `TestDoctorPassive` executa o doctor sem dispositivo; `TestDoctorUsbStages` (Linux) exercita 18 combinações com libusb simulado.
-- `TestLinuxInstalledHeadless` / `TestWindowsInstalledHeadless` instalam o build em um prefixo temporário e gravam com o simulador.
+1. **Host and OS.** Reports the operating system, executable architecture, and the Linux hardware model from `/proc/device-tree/model` where available.
+2. **User Environment.** Informational stage that currently always reports OK.
+3. **libusb subsystem.** Reports the USB library version and checks initialization.
+4. **Hardware enumeration.** Searches the USB bus and handles missing or multiple devices.
+5. **Permissions and driver.** Distinguishes these failure modes.
+   - `LIBUSB_ERROR_ACCESS` indicates access was denied. Check udev access on Linux or the WinUSB association on Windows.
+   - `LIBUSB_ERROR_NOT_SUPPORTED` indicates an incompatible driver, such as the manufacturer's Windows driver.
+   - `LIBUSB_ERROR_BUSY` indicates the device is in use by another process or acquisition daemon.
+6. **Protocol and handshake.** Claims interface #0 and validates bidirectional communication.
+
+## 6. Automated verification
+
+- `TestPortableDiagnostics` checks the udev rule, WinUSB INF, transport constants, and file lookup.
+- `TestDoctorPassive` runs the doctor without a device. `TestDoctorUsbStages` (Linux) exercises 18 combinations with simulated libusb responses.
+- `TestLinuxInstalledHeadless` and `TestWindowsInstalledHeadless` install the build under a temporary prefix and record from the simulator.

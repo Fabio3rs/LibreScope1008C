@@ -1,38 +1,38 @@
-# Funcionalidades e Diagnóstico Automotivo
+# Automotive Features and Diagnostics
 
-## 1. Visão Geral
-O Hantek 1008C foi projetado especificamente para diagnóstico automotivo em oficinas mecânicas, auto elétricas e engenharia automotiva. O software Windows original integra predefinições de aquisição e formas de onda de referência para mais de 80 testes automotivos divididos em categorias.
+## 1. Overview
+The Handek 1008C is specifically designed for automotive diagnostics in auto-electric workshops and automotive engineering. The original Windows software integrates acquisition presets and reference waveforms for more than 80 automotive tests divided into categories.
 
-## 2. Categorias de Diagnóstico Catalogadas nos Arquivos `.amr`
+## 2. Diagnostic Categories Cataloged in `.amr` Files
 
 ### 2.1. Atuadores (`AM_ACTUATORS_*.amr`)
-- **CCSV:** Válvula de controle do cânister (Canister Control Solenoid Valve).
-- **D:** Válvula dosadora de combustível (Diesel metering valve).
-- **ESV:** Válvula de corte de emissões / EGR.
-- **FP:** Bomba de combustível (Fuel Pump current / voltage).
+- **CCSV:**Canister Control Valve (Canister Control Solenoid Valve).
+- **D:**Diesel metering valve.
+- **ESV:**Emission cutting valve /EGR.
+- **FP:**Fuel Pump current/voltage fuel pump.
 - **ID_CRD:** Injetor Diesel Common Rail (Common Rail Diesel injector).
 - **ID_IBCC:** Corrente de bico injetor (Injector Current waveform).
-- **ID_IBD_A / ID_IBD_I:** Injetor de injeção direta (GDI / Diesel).
-- **IP_IVC:** Corrente e tensão de acionamento de injetor multiponto.
+- **ID_IBD_A / ID_IBD_I:**Direct injection injector (GDI / Diesel).
+- **IP_IVC:**Multipoint injector drive current and voltage.
 
 ### 2.2. Sensores (`AM_SENSORS_*.amr`)
-- **KNOCK:** Sensor de detonação piezoelétrico.
-- **L_T / L_Z / L_ZPPC:** Sondas Lambda (Zircônia, Titânio e Banda Larga / Planar).
-- **M_A / M_D:** Sensores MAF (Fluxo de massa de ar analógico e digital por frequência).
-- **RS_HE:** Sensor de efeito Hall (virabrequim/fase).
-- **TBD:** Sensor de posição da borboleta aceleradora (TPS) / corpo eletrônico.
-- **TP_TP / TS:** Sensor de temperatura de líquido de arrefecimento (CTS) e ar de admissão (IAT).
+- **KNOCK:**Piezoelectric detonation sensor.
+- **L_T / L_Z / L_ZPPC:**Scans Lambda (Zirconia, Titanium and Broadband / Planar).
+- **M_A / M_D:**MAF sensors (analog and digital air mass flow per frequency).
+- **RS_HE:**Hall effect sensor (virabrequim/fase).
+- **TBD:**Accelerant butterfly position sensor (TPS) / electronic body.
+- **TP_TP / TS:** Cooling liquid temperature sensor (CTS) and intake air (IAT).
 
-### 2.3. Ignição (`AM_IGNITION_*.amr`)
-- Primário de ignição (tensão e corrente de carga da bobina, tempo de Dwell).
-- Secundário de ignição convencional com distribuidor.
-- Ignição individual COP (Coil-On-Plug) e centelha perdida (DIS).
-- Função especializada em `MeasDll.dll`: `AMCalSecondaryIgnitionPlugLead` (análise de tempo de queima e pico de centelha kV).
+### 2.3. Ignition (`AM_IGNITION_*.amr`)
+- Primary ignition (volunteer and coil load current, Dwell time).
+- Conventional ignition secondary with distributor.
+- Individual Ignition COP (Coil-On-Plug) and lost spark (DIS).
+- Specialized function in `MeasDll.dll`: `AMCalSecondaryIgnitionPlugLead` (burning time analysis and spark peak kV).
 
-### 2.4. Redes e Comunicação (`CAN`, `LIN`)
-- Sinais diferenciais CAN High e CAN Low (alta e baixa velocidade).
-- Barramento monocabo LIN bus.
+### 2.4. Networks and Communication (`CAN`, `LIN`)
+- Differential signals CAN High and CAN Low (high and low speed).
+- Single cable bus LIN bus.
 
-## 3. Classificação: Presets vs Algoritmos Especializados
-- **90% das opções automotivas:** São **Presets de Configuração de Hardware** (definem base de tempo, escala de tensão dos canais, atenuação recomendada ex: ponta 20:1, modo de acoplamento DC e acionamento de curva de referência sobreposta).
-- **10% das opções:** Utilizam algoritmos analíticos em `MeasDll.dll` (ex: cálculo de tensão de disparo de ignição secundária, tempo de queima em milissegundos e tempo de saturação de bobina).
+## 3. Classification: Presets vs Specialized Algorithms
+- **90% of automotive options:**Are **Hardware Configuration Presets** (define time base, channel voltage scale, recommended attenuation e.g. 20 tip:1, DC coupling mode, and overlapping reference curve drive).
+- **10% of options:**Use analytical algorithms in `MeasDll.dll` (e.g. secondary ignition voltage calculation, millisecond burning time and coil saturation time).

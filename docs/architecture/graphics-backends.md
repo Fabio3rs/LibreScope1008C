@@ -1,12 +1,12 @@
-# Backends Gráficos e Seleção RHI (Rendering Hardware Interface)
+# Graphics Backends and Rendering Hardware Interface (RHI) Selection
 
-O Qt 6 desacoplou o Qt Quick Scene Graph de APIs gráficas específicas através da camada **Qt RHI (Rendering Hardware Interface)**. Este documento orienta a seleção, o diagnóstico e a configuração dos backends no **Hantek 1008C Native**.
+The Qt 6 decoupled the Qt Quick Scene Graph from APIs specific graphics through the layer **Qt RHI (Rendering Hardware Interface)**. This document guides the selection, diagnosis and configuration of the backends in **Hantek 1008C Native**.
 
 ---
 
-## 1. Visão Geral da Arquitetura RHI
+## 1. Architecture Overview RHI
 
-O RHI traduz primitivas de geometria (`QSGGeometry`), estados de pipeline e shaders para a API gráfica de baixo nível da plataforma hospedeira:
+The RHI translates geometry primitives (`QSGGeometry`), pipeline states and shaders to the API low-level graphics platform host:
 
 ```
 +-------------------------------------------------------------+
@@ -27,12 +27,12 @@ O RHI traduz primitivas de geometria (`QSGGeometry`), estados de pipeline e shad
 
 ---
 
-## 2. Seleção e Variáveis de Ambiente
+## 2. Selection and Environment Variables
 
-A seleção do backend gráfico pode ser forçada antes da inicialização do executável via variável de ambiente `QSG_RHI_BACKEND`:
+The selection of the graphical backend can be forced before booting the executable via environment variable `QSG_RHI_BACKEND`:
 
 ### 2.1. Windows
-- **Direct3D 11 (Padrão no Windows Desktop):**
+- **Direct3D 11:**
   ```powershell
   $env:QSG_RHI_BACKEND = "d3d11"
   .\build\hantek_quick.exe
@@ -50,7 +50,7 @@ A seleção do backend gráfico pode ser forçada antes da inicialização do ex
 
 ### 2.2. Linux e Raspberry Pi
 
-As variáveis abaixo são do Qt. As combinações para Raspberry Pi não foram executadas em um Pi ([estado](raspberry-pi-compatibility.md)).
+The variables below are from Qt. The combinations for Raspberry Pi were not executed in a Pi ([status](raspberry-pi-compatibility.md)).
 
 - **Vulkan (Raspberry Pi 4 / Pi 5 com driver Mesa `v3dv`):**
   ```bash
@@ -65,15 +65,15 @@ As variáveis abaixo são do Qt. As combinações para Raspberry Pi não foram e
 
 ---
 
-## 3. Diagnóstico e Inspeção em Tempo de Execução
+## 3. Diagnosis and Inspection at Execution Time
 
-Para habilitar telemetria detalhada sobre o pipeline gráfico, adaptador de vídeo, limites de GPU e extensões ativas, utilize:
+To enable detailed telemetry on the graphical pipeline, video adapter, GPU limits and active extensions, use:
 
 ```bash
 export QSG_INFO=1
 ```
 
-A saída reportará:
+The exit will report:
 ```text
 rhi backend set to Vulkan
 Physical device: Broadcom VideoCore VII
@@ -84,8 +84,8 @@ Swapchain buffer count: 3
 
 ---
 
-## 4. Diretrizes para Shaders e Geometria Portável
+## 4. Guidelines for Shaders and Portable Geometry
 
-1. **Evitar Shaders Modernos Exclusivos:** Não utilizar tessellation ou geometry shaders, que não são suportados em OpenGL ES 2.0 (Raspberry Pi 3B+).
-2. **Topologias Simples:** Utilizar `QSGGeometry::DrawLines` e `QSGGeometry::DrawLineStrip`.
-3. **Materiais Padrão:** O uso de `QSGFlatColorMaterial` garante que o Qt RHI gere automaticamente os vertex shaders e fragment shaders compilados para SPIR-V (Vulkan), HLSL (Direct3D) ou GLSL (OpenGL ES) em tempo de compilação ou inicialização.
+1. **Avoid Exclusive Modern Shaders:** Do not use tessellation or geometric shaders, which are not supported on OpenGL ES 2.0 (Raspberry Pi 3B+).
+2. **Simple Topologies:** Using `QSGGeometry::DrawLines` and `QSGGeometry::DrawLineStrip`.
+3. **Standard Materials:** Using `QSGFlatColorMaterial` ensures that Qt RHI automatically manages the compiled vertex shaders and fragment shaders for SPIR-V (Vulkan), HLSL (Direct3D) or GLSL (OpenGL ES) in time of compilation or startup.

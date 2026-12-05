@@ -1,51 +1,51 @@
-# Modelos da Camada de Apresentação (Presentation Layer)
+# Presentation Layer Models
 
-Este documento descreve a ponte entre a lógica de instrumentação em C++23 e o ecossistema declarativo do Qt Quick/QML, centrada nos controladores `OscilloscopeController` e `GeneratorController`.
+This document describes the bridge between the C++23 instrumentation logic and the Qt Quick/QML declarative ecosystem, centered on the `OscilloscopeController` and `GeneratorController` controllers.
 
 ---
 
-## 1. Princípio de Separação de Responsabilidades
+## 1. Responsibilities Separation Principle
 
-Para garantir máxima performance e evitar que o runtime JavaScript/V4 do QML execute operações numéricas pesadas:
-- O **QML** atua puramente como orquestrador visual de layout, bindings de propriedades de alto nível, controle de fluxos de diálogos e reações a eventos do usuário (clique, arrasto, roda de zoom).
-- O **C++23** armazena os buffers de aquisição, realiza o cálculo de medições escalares ($V_{\text{pp}}$, $V_{\text{max}}$, $V_{\text{min}}$, $V_{\text{mean}}$, $V_{\text{rms}}$, Frequência), executa a análise de ignição secundária e gera cópias thread-safe para o renderizador gráfico.
+To ensure maximum performance and prevent runtime JavaScript/V4 do QML perform heavy numerical operations:
+- **QML** acts purely as a visual layout orchestrator, bindings of high-level properties, control of dialogue flows and reactions to user events (click, drag, zoom wheel).
+- O **C++23** stores acquisition buffers, performs the calculation of scalar measurements ($V_{\text{pp}}$, $V_{\text{max}}$, $V_{\text{min}}$, $V_{\text{mean}}$, $V_{\text{rms}}$, Frequency), performs secondary ignition analysis and generates thread-safe copies for the graphical renderer.
 
 ---
 
 ## 2. `OscilloscopeController`
 
-Localizado em `include/hantek/presentation/oscilloscope_controller.hpp` e implementado em `src/presentation/oscilloscope_controller.cpp`.
+Located in `include/hantek/presentation/oscilloscope_controller.hpp` and implemented in `src/presentation/oscilloscope_controller.cpp`.
 
-### Propriedades Expostas ao QML (`Q_PROPERTY`):
-- `running` (`bool`): Indica se o pipeline de aquisição está ativo.
-- `mode` (`int`): Modo de operação (0 = Sintético, 1 = Replay AMR, 2 = Hardware USB Real).
-- `timebaseIndex` (`int`): Índice da taxa de amostragem selecionada (500 ns/div a 500 µs/div).
-- `timebaseText` (`QString`): Texto legível da taxa de amostragem atual (ex.: `"200 kSa/s"`).
-- `triggerChannel` (`int`): Canal de disparo selecionado (0 a 7).
-- `triggerLevel` (`double`): Tensão de disparo em Volts.
-- `triggerSlope` (`int`): Borda de subida (0) ou descida (1).
-- `diagnosticText` (`QString`): Linha de diagnóstico automotivo em tempo real (`FIRE`, `BURN VOLT`, `BURN TIME`).
-- `currentPresetName` (`QString`): Nome do preset automotivo ativo.
-- `currentAmrFile` (`QString`): Nome do arquivo de captura carregado.
+### Properties Exposed to QML (`Q_PROPERTY`):
+- `running` (`bool`): Indicates whether the acquisition pipeline is active.
+- `mode` (`int`): Operation mode (0 = Synthetic, 1 = Replay AMR, 2 = Hardware USB Real).
+- `timebaseIndex` (`int`): Sample rate index selected (500 ns/div to 500 µs/div).
+- `timebaseText` (`QString`): Readable text of the current sampling rate (e.g. `"200 kSa/s"`).
+- `triggerChannel` (`int`): Selected firing channel (0 to 7).
+- `triggerLevel` (`double`): Volts firing voltage.
+- `triggerSlope` (`int`): Ascent edge (0) or descent (1).
+- `diagnosticText` (`QString`): Real-time automotive diagnostic line (`FIRE`, `BURN VOLT`, `BURN TIME`).
+- `currentPresetName` (`QString`): Active automotive preset name.
+- `currentAmrFile` (`QString`): Name of the downloaded capture file.
 
-### Métodos de Alta Performance (`Q_INVOKABLE`):
-- `void start()`, `void stop()`, `void single()`: Controle de fluxo do instrumento.
-- `bool loadAmrFile(const QString& filePath)`: Parser do formato AMR proprietário Hantek com reprodução em loop.
-- `bool applyPreset(const QString& presetId)`: Aplicação dos presets originais do banco de dados automotivo.
-- `bool exportCsv(const QString& filePath)`: Exportação tabular de amostras capturadas.
-- `QString getMeasurement(int channel, const QString& param)`: Leitura instantânea de telemetria pré-calculada em C++.
-- `std::vector<float> get_channel_data_copy(size_t ch)`: Extração thread-safe com bloqueio por `std::mutex` consumida exclusivamente pelo `WaveformSceneGraphItem`.
+### High Performance Methods (`Q_INVOKABLE`):
+- `void start()`, `void stop()`, `void single()`: Instrument flow control.
+- `bool loadAmrFile(const QString& filePath)`: Parser of the format AMR owner Hantek with loop playback.
+- `bool applyPreset(const QString& presetId)`: Application of original automotive database presets.
+- `bool exportCsv(const QString& filePath)`: Tabular export of captured samples.
+- `QString getMeasurement(int channel, const QString& param)`: C++ precalculated telemetry instant reading.
+- `std::vector<float> get_channel_data_copy(size_t ch)`: Thread-safe extraction with `std::mutex` block consumed exclusively by `WaveformSceneGraphItem`.
 
 ---
 
 ## 3. `GeneratorController`
 
-Localizado em `include/hantek/presentation/generator_controller.hpp` e implementado em `src/presentation/generator_controller.cpp`.
+Located in `include/hantek/presentation/generator_controller.hpp` and implemented in `src/presentation/generator_controller.cpp`.
 
 ### Recursos Implementados:
-- **8 Trilhas Lógicas Independentes:** Geradas no domínio angular normalizado de $0^\circ$ a $720^\circ$ (ciclo de quatro tempos do motor).
-- **Padrão de Roda Fônica CKP 60-2:** Simulação exata de sensor indutivo/hall de virabrequim com 58 dentes ativos e gap de 2 dentes para referência de PMS (Ponto Morto Superior).
-- **Sincronismo com Comando CMP:** Pulso largo de comando de válvulas na trilha D2 correlacionado com a rotação do virabrequim na trilha D1.
-- **Cursores Temporais $T_1$ e $T_2$:** Ajustáveis interativamente via mouse ou propriedades QML, com banner de leitura automática:
+- **8 Independent Logic Trails:**Generated in the standard angular domain from $0^\circ$ to $720^\circ$ (four-stroke engine cycle).
+- **CKP 60-2:**Exact simulation of indutivo/hall crankshaft sensor with 58 active teeth and 2 teeth gap for reference of PMS (Higher Dead Point).
+- **Synchronism with CMP Command:**Low valve control pulse on the D2 track correlated with the rotation of the crankshaft on the D1 track.
+- **$T_1$ e $T_2$:**Interactively adjustable by mouse or QML properties with automatic read banner:
   $$\Delta T = |T_2 - T_1|, \quad \text{Ângulo do Ciclo} = \frac{\Delta T}{T_{\text{ciclo}}} \times 720^\circ$$
-- **Ajuste Fino:** Frequência de 10 Hz a 100 kHz e Duty Cycle de 1% a 99%.
+- **Fine fit:** Frequency from 10 Hz to 100 kHz and Duty Cycle from 1% to 99%.

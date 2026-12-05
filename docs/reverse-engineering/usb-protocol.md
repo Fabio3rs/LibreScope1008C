@@ -1,108 +1,108 @@
-# Protocolo USB Completo e Matriz de Validação Cruzada (Hantek 1008C)
+# USB Protocol Specification and Cross-Validation Matrix (Hantek 1008C)
 
-Este documento consolida a especificação exata e exaustiva do protocolo USB do **Hantek 1008C**, auditada e comprovada por validação cruzada entre:
-1. **Descompilação do `Scope.exe` no Ghidra MCP.**
-2. **Desmontagem das funções exportadas de `HTNTLVDll.dll` via LLVM `llvm-objdump`.**
-3. **Driver upstream de referência `libsigrok` (PR #301 - `protocol.c` / `api.c`).**
-4. **Registros de laboratório em hardware real do projeto `vk4tmz/hantek-1008c` (`protocol.md`).**
+This document consolidates the exact and exhaustive specification of the **Hantek 1008C** USB protocol, audited and proven by cross-validation between:
+1. **Decompilation of `Scope.exe` in Ghidra MCP.**
+2. **Disassembly of functions exported from `HTNTLVDll.dll` via LLVM `llvm-objdump`.**
+3. **`libsigrok` (PR #301 - `protocol.c` / `api.c`).**
+4. ** Real hardware laboratory records of the `vk4tmz/hantek-1008c` (`protocol.md`) project.**
 
 ---
 
-## 1. Parâmetros de Transporte USB
+## 1. USB Transport Parameters
 
 * **Vendor ID (VID):** `0x0783`
 * **Product ID (PID):** `0x5725`
 * **Interface:** `0` (Vendor-specific Class `0xFF`)
 * **Endpoint de Envio (Comandos):** `EP 0x02 OUT` (Bulk transfer, packet max 64 bytes)
-* **Endpoint de Recepção (Dados/Respostas):** `EP 0x81 IN` (Bulk transfer, packet max 64 bytes)
-* **Velocidade de Barramento:** USB Full-Speed (12 Mbit/s)
-* **Timeout Típico:** 1000 ms
+* **Reception endpoint (Dados/Respostas):**`EP 0x81 IN` (Bulk transfer, pack max 64 bytes)
+* **Business Speed:**USB Full-Speed (12 Mbit/s)
+* **Typical Timeout:** 1000 ms
 
 ---
 
-## 2. Matriz Exaustiva de Comandos
+## 2. Exhaustive Command Matrix
 
-| Opcode | Função Simbólica Original (`HTNTLVDll.dll`) | Formato TX (Bytes) | Resposta RX | Timeout / Cadência | Evidência Ghidra / LLVM | Evidência Upstream (`libsigrok`) | Grau de Confiança |
+| Opcode | Original Symbolic Function (`HTNTLVDll.dll`) | Formato TX (Bytes) | RX response | Timeout/Cadence | Evidence Ghidra / LLVM | Upstream Evidence (`libsigrok`) | Degree of Trust |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `0xB0` | `dsoInitDevice` | `[B0]` (1B) | `[B0]` (1B) | Startup (espera 700 ms) | `0x10004F80`: `movb $-0x50` | `b0`: inicialização de transporte | **Confirmado** (100%) |
-| `0xF3` | `dsoStartWatch` | `[F3]` (1B) | `[F3]` (1B) | Periódico (medianas de 15,829 e 30,131 ms nas duas capturas) | `0x10008060`: `movb $-0xd` | `f3`: keepalive/watchdog ping | **Confirmado** (100%) |
-| `0xF4` | `dsoEndWatch` | `[F4]` (1B) | `[F4]` (1B) | Encerramento de sessão | `0x10003B80`: `movb $-0xc` | Finalização de monitoramento | **Confirmado** (100%) |
-| `0xF5` | `dsoSetGND` | `[F5]` (1B) | `[F5]` (1B) | Calibração de auto-zero | `0x10006A60`: `movb $-0xb` | Comuta entradas analógicas para GND | **Confirmado** (100%) |
-| `0xF6` | `dsoExitGND` | `[F6]` (1B) | `[F6]` (1B) | Fim de calibração | `0x10003BF0`: `movb $-0xa` | Retorna entradas para sinal externo | **Confirmado** (100%) |
-| `0xA0` | `dsoSetCHNum` | `[A0, ch_count]` (2B) | `[A0]` (1B) | Ao reconfigurar canais | `0x10005E50`: `movb $-0x60` | Configura quantidade de canais físicos | **Confirmado** (100%) |
-| `0xAA` | `dsoSetCHOpen` | `[AA, en0..en7]` (9B) | `[AA]` (1B) | Ao reconfigurar canais | `0x10005F10`: `movb $-0x56` | Máscara de canais ativos (0 ou 1) | **Confirmado** (100%) |
-| `0xA2` | `dsoSetCHVolt` | `[A2, v0..v7]` (9B) | `[A2]` (1B) | Ao mudar range (0..3) | `0x10006160`: `movb $-0x5e` | Ganho analógico por canal | **Confirmado** (100%) |
-| `0xA3` | `dsoSetSampleRate` | `[A3, rate_code]` (2B)| `[A3]` (1B) | Ao mudar timebase | `0x10007860`: `movb $-0x5d` | Seletor de timebase / taxa base | **Confirmado** (100%) |
-| `0xAC` | `dsoSetHTrigPos` | `[AC, p1..p8]` (9B) | `[AC]` (1B) | Ao mudar timebase/posição | `0x10006CC0`: `movb $-0x54` | 3 inteiros big-endian: `[16b, 24b, 24b]` | **Confirmado** (100%) |
-| `0xAB` | `dsoSetTrigLevel` | `[AB, lev_h, lev_l]` (3B) | `[AB]` (1B) | Ao mudar trigger | `0x10007A60` | Nível do trigger (código ADC 12-bit) | **Confirmado** (100%) |
-| `0xC1` | `dsoSetTriggerInfo`| `[C1, src, slope]` (3B) | `[C1]` (1B) | Ao mudar fonte/borda | `Scope.exe`: `dsoSetTriggerInfo` | `src`: 0..8, `slope`: 0 (subida), 1 (descida)| **Confirmado** (100%) |
-| `0xA4` | `dsoStartCaptureData`| `[A4, mode]` (2B) | `[A4]` (1B) | Início de captura | `0x10007FD0`: `movb $-0x5c` | `mode`: 1 (Triggered ou Scan), 2 (Roll) | **Confirmado** (100%) |
-| `0xC0` | `dsoTriggerEnable` | `[C0]` (1B) | `[C0]` (1B) | Pré-captura Trigger | `0x10008180`: `movb $-0x40` | Arma circuito de detecção de disparo | **Confirmado** (100%) |
-| `0xC2` | `dsoForceTrigger` | `[C2]` (1B) | `[C2]` (1B) | Auto-trigger / forçado | `0x10003C60`: `movb $-0x3e` | Força transição de disparo | **Confirmado** (100%) |
-| `0xA5` | `dsoCaptureFinish` | `[A5, 5A]` (2B) | `[A5, estado]` (2B) | Consulta após armar | `0x10003520` | Estado 2 libera a leitura normal dos bancos | PCAP e chamador em `Scope.exe` |
-| `0xC6` | `dsoReadNormalData`| `[C6, bank]` (2B) | `[len_h, len_l]` (2B)| Modo Triggered | `0x10005480`: `movb $-0x3a` | Consulta tamanho dos bancos 2 e 3 | **Confirmado** (100%) |
-| `0xA6` | `dsoReadNormalData`| `[A6, bank]` (2B) | 64B por pacote | Modo Triggered | `0x10005480`: `movb $-0x5a` | Descarrega pacotes de amostras de 16-bit | **Confirmado** (100%) |
-| `0xC7` | `dsoHTMiniReadRollData`| `[C7]` (1B) | `[len_h, len_l]` (2B)| Modo Roll contínuo | `Scope.exe` import | Consulta bytes prontos no ring buffer | **Confirmado** (100%) |
-| `0xC8` | `dsoHTMiniReadRollData`| `[C8]` (1B) | 64B por pacote | Modo Roll contínuo | `Scope.exe` import | Lê bloco contínuo de amostras | **Confirmado** (100%) |
-| `0xC9` | `dsoHTMiniReadScanData`| `[C9]` (1B) | `[len_h, len_l]` (2B)| Modo Scan contínuo | `Scope.exe` import | Consulta bytes prontos de scan | **Confirmado** (100%) |
-| `0xCA` | `dsoHTMiniReadScanData`| `[CA]` (1B) | 64B por pacote | Modo Scan contínuo | `Scope.exe` import | Lê bloco contínuo de scan | **Confirmado** (100%) |
-| `0xB7` | `dsoSetGeneratorOutput`, `dsoHTMiniFlash` | `[B7, seletor]` (2B) | `[B7]` (1B) | Gerador | `0x10006AD0`, `0x10004630` | Seleciona slot | Binário e PCAP para slot 0 |
-| `0xBB` | `dsoSetGeneratorOutput` | `[BB, trilhas, habilitar]` (3B) | `[BB]` (1B) | Gerador | `0x10006AD0` | Configura o estado de saída | Binário e PCAP para oito trilhas, ON e OFF |
-| `0xB9` | `dsoSetGeneratorTimeUS` | `[B9, modo, contagem LE32]` (6B) | `[B9]` (1B) | Gerador | `0x10006B90` | Ajusta a temporização sem reenviar os estados | Binário e PCAP no modo 1; modo 2 no binário |
-| `0xBF` | `dsoHTMiniFlash` | `[BF, posições LE16]` (3B) | `[BF]` (1B) | Download do gerador | `0x10004630` | Anuncia o comprimento | Binário e PCAP para 40 e 300 posições |
-| `0xB8` | `dsoHTMiniFlash` | `[B8, índice, dados]` (64B) | `[B8]` (1B) | Download do gerador | `0x10004630` | Índice começa em 1, até 62 posições úteis por bloco | Binário e PCAP, inclusive preenchimento zero no último bloco |
-| `0xBA` | `dsoHTMiniFlash` | `[BA]` (1B) | 64B por solicitação | Leitura do gerador | `0x10004630` | Primeira resposta começa com comprimento LE16 | Binário; pendente em PCAP |
-| `0xBC` | `dsoSetIOEnableProgram` | `[BC, modo]` (2B) | `[BC]` (1B) | Gerador | Ver relatório do gerador | Envia o bit menos significativo do argumento | Binário; efeito físico pendente |
-| `0xEA` | `dsoSaveToDevice` | `[EA]` (1B) | `[EA]` (1B) | Save Speed to device | `0x10005AF0` | Comando separado do Download | Binário e PCAP; persistência pendente |
-| `0xA1` | `dsoDownload` | `[A1, (N−1) LE16 com bit 15 ligado]`, blocos de 64B e `[A1, (N−1) LE16 com bit 15 limpo]` | Leitura de 1B após cabeçalho e cada bloco, valor não comparado | Fluxo separado do Download do editor | `0x100035C0` | Palavras de 16 bits com 12 bits de dados e flags | Binário; função na interface pendente |
-| `0xE9` | `dsoGetARMVersion` | `[E9]` (1B) | `[maj, min]` (2B) | Identificação | `0x10003CE0`: `movb $-0x17` | Versão de firmware do ARM (Major, Minor) | **Confirmado** (100%) |
-| `0xB5` | `dsoReadCalData` (Banco 1) | `[B5]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Primeiras 32 palavras de calibração | **Confirmado** (100%) |
-| `0xB6` | `dsoReadCalData` (Banco 2) | `[B6]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Últimas 32 palavras de calibração | **Confirmado** (100%) |
-| `0xF7` | `dsoReadAmpCalData` (B1) | `[F7]` (1B) | 64B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | Primeiras 32 palavras de calibração de amplitude | **Confirmado** (100%) |
-| `0xF8` | `dsoReadAmpCalData` (B2) | `[F8]` (1B) | 64B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | 32 palavras intermediárias | **Confirmado** (100%) |
-| `0xFA` | `dsoReadAmpCalData` (B3) | `[FA]` (1B) | 56B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | Últimas 28 palavras de calibração de amplitude | **Confirmado** (100%) |
+| `0xB0` | `dsoInitDevice` | `[B0]` (1B) | `[B0]` (1B) | Startup (espera 700 ms) | `0x10004F80`: `movb $-0x50` | `b0`: transport boot | **Confirmado** (100%) |
+| `0xF3` | `dsoStartWatch` | `[F3]` (1B) | `[F3]` (1B) | Periodic (medians of 15,829 and 30,131 ms in both catches) | `0x10008060`: `movb $-0xd` | `f3`: keepalive/watchdog ping | **Confirmado** (100%) |
+| `0xF4` | `dsoEndWatch` | `[F4]` (1B) | `[F4]` (1B) | Closure of sitting | `0x10003B80`: `movb $-0xc` | Monitoring end | **Confirmado** (100%) |
+| `0xF5` | `dsoSetGND` | `[F5]` (1B) | `[F5]` (1B) | Self-zero calibration | `0x10006A60`: `movb $-0xb` | Toggle analog inputs for GND | **Confirmado** (100%) |
+| `0xF6` | `dsoExitGND` | `[F6]` (1B) | `[F6]` (1B) | End of calibration | `0x10003BF0`: `movb $-0xa` | Returns entries to external signal | **Confirmado** (100%) |
+| `0xA0` | `dsoSetCHNum` | `[A0, ch_count]` (2B) | `[A0]` (1B) | When reconfiguring channels | `0x10005E50`: `movb $-0x60` | Set up amount of physical channels | **Confirmado** (100%) |
+| `0xAA` | `dsoSetCHOpen` | `[AA, en0..en7]` (9B) | `[AA]` (1B) | When reconfiguring channels | `0x10005F10`: `movb $-0x56` | Active channel mask (0 or 1) | **Confirmado** (100%) |
+| `0xA2` | `dsoSetCHVolt` | `[A2, v0..v7]` (9B) | `[A2]` (1B) | When changing range (0..3) | `0x10006160`: `movb $-0x5e` | Analog Channel Gain | **Confirmado** (100%) |
+| `0xA3` | `dsoSetSampleRate` | `[A3, rate_code]` (2B)| `[A3]` (1B) | When changing timebase | `0x10007860`: `movb $-0x5d` | Timebase selector / base rate | **Confirmado** (100%) |
+| `0xAC` | `dsoSetHTrigPos` | `[AC, p1..p8]` (9B) | `[AC]` (1B) | Changing timebase and position | `0x10006CC0`: `movb $-0x54` | 3 big-endian integers: `[16b, 24b, 24b]` | **Confirmado** (100%) |
+| `0xAB` | `dsoSetTrigLevel` | `[AB, lev_h, lev_l]` (3B) | `[AB]` (1B) | Ao mudar trigger | `0x10007A60` | Trigger level (ADC code 12-bit) | **Confirmado** (100%) |
+| `0xC1` | `dsoSetTriggerInfo`| `[C1, src, slope]` (3B) | `[C1]` (1B) | Changing fonte/borda | `Scope.exe`: `dsoSetTriggerInfo` | `src`: 0..8, `slope`: 0 (subida), 1 (descida)| **Confirmado** (100%) |
+| `0xA4` | `dsoStartCaptureData`| `[A4, mode]` (2B) | `[A4]` (1B) | Catch start | `0x10007FD0`: `movb $-0x5c` | `mode`: 1 (Triggered ou Scan), 2 (Roll) | **Confirmado** (100%) |
+| `0xC0` | `dsoTriggerEnable` | `[C0]` (1B) | `[C0]` (1B) | Trigger Precapture | `0x10008180`: `movb $-0x40` | Weapon firing detection circuit | **Confirmado** (100%) |
+| `0xC2` | `dsoForceTrigger` | `[C2]` (1B) | `[C2]` (1B) | Autotrigger / Forced | `0x10003C60`: `movb $-0x3e` | Transition force firing | **Confirmado** (100%) |
+| `0xA5` | `dsoCaptureFinish` | `[A5, 5A]` (2B) | `[A5, estado]` (2B) | Consultation after arming | `0x10003520` | 2 status releases normal bank reading | PCAP and caller on `Scope.exe` |
+| `0xC6` | `dsoReadNormalData`| `[C6, bank]` (2B) | `[len_h, len_l]` (2B)| Modo Triggered | `0x10005480`: `movb $-0x3a` | Please consult 2 and 3 bank size | **Confirmado** (100%) |
+| `0xA6` | `dsoReadNormalData`| `[A6, bank]` (2B) | 64B per package | Modo Triggered | `0x10005480`: `movb $-0x5a` | Download sample packages from 16-bit | **Confirmado** (100%) |
+| `0xC7` | `dsoHTMiniReadRollData`| `[C7]` (1B) | `[len_h, len_l]` (2B)| Continuous Roll Mode | `Scope.exe` import | Check bytes ready in ring buffer | **Confirmado** (100%) |
+| `0xC8` | `dsoHTMiniReadRollData`| `[C8]` (1B) | 64B per package | Continuous Roll Mode | `Scope.exe` import | Reads continuous sample block | **Confirmado** (100%) |
+| `0xC9` | `dsoHTMiniReadScanData`| `[C9]` (1B) | `[len_h, len_l]` (2B)| Continuous Scan Mode | `Scope.exe` import | Scan ready bytes query | **Confirmado** (100%) |
+| `0xCA` | `dsoHTMiniReadScanData`| `[CA]` (1B) | 64B per package | Continuous Scan Mode | `Scope.exe` import | Read continuous scan block | **Confirmado** (100%) |
+| `0xB7` | `dsoSetGeneratorOutput`, `dsoHTMiniFlash` | `[B7, seletor]` (2B) | `[B7]` (1B) | Gerador | `0x10006AD0`, `0x10004630` | Seleciona slot | Binary and PCAP for 0 slot |
+| `0xBB` | `dsoSetGeneratorOutput` | `[BB, trilhas, habilitar]` (3B) | `[BB]` (1B) | Gerador | `0x10006AD0` | Configures the output state | Binary and PCAP for eight tracks, ON and OFF |
+| `0xB9` | `dsoSetGeneratorTimeUS` | `[B9, modo, contagem LE32]` (6B) | `[B9]` (1B) | Gerador | `0x10006B90` | Adjusts temporization without resending states | Binary and PCAP in 1 mode; 2 mode in binary |
+| `0xBF` | `dsoHTMiniFlash` | `[BF, posições LE16]` (3B) | `[BF]` (1B) | Generator Download | `0x10004630` | Announces length | Binary and PCAP for 40 and 300 positions |
+| `0xB8` | `dsoHTMiniFlash` | `[B8, índice, dados]` (64B) | `[B8]` (1B) | Generator Download | `0x10004630` | Index starts at 1, up to 62 useful positions per block | Binary and PCAP, including zero fill in the last block |
+| `0xBA` | `dsoHTMiniFlash` | `[BA]` (1B) | 64B on request | Generator Reading | `0x10004630` | First response starts with length LE16 | Binary; pending in PCAP |
+| `0xBC` | `dsoSetIOEnableProgram` | `[BC, modo]` (2B) | `[BC]` (1B) | Gerador | See generator report | Sends the less significant bit of argument | Binary; pending physical effect |
+| `0xEA` | `dsoSaveToDevice` | `[EA]` (1B) | `[EA]` (1B) | Save Speed to device | `0x10005AF0` | Separate Command from Download | Binary and PCAP; pending persistence |
+| `0xA1` | `dsoDownload` | `[A1, (N−1) LE16 com bit 15 ligado]`, 64B and `[A1, (N−1) LE16 com bit 15 limpo]` blocks | Reading 1B after header and each block, value not compared | Separate Flow from Editor Download | `0x100035C0` | 16 bit words with 12 data bits and flags | Binary; pending interface function |
+| `0xE9` | `dsoGetARMVersion` | `[E9]` (1B) | `[maj, min]` (2B) | Identification | `0x10003CE0`: `movb $-0x17` | ARM firmware version (Major, Minor) | **Confirmado** (100%) |
+| `0xB5` | `dsoReadCalData` (Banco 1) | `[B5]` (1B) | 64B pacote | Factory Calibration | `dsoReadCalData @ 0x10005360` | First 32 calibration words | **Confirmado** (100%) |
+| `0xB6` | `dsoReadCalData` (Banco 2) | `[B6]` (1B) | 64B pacote | Factory Calibration | `dsoReadCalData @ 0x10005360` | Latest 32 calibration words | **Confirmado** (100%) |
+| `0xF7` | `dsoReadAmpCalData` (B1) | `[F7]` (1B) | 64B pacote | Calibration amplitude | `dsoReadAmpCalData @ 0x100050A0` | First 32 amplitude calibration words | **Confirmado** (100%) |
+| `0xF8` | `dsoReadAmpCalData` (B2) | `[F8]` (1B) | 64B pacote | Calibration amplitude | `dsoReadAmpCalData @ 0x100050A0` | 32 intermediate words | **Confirmado** (100%) |
+| `0xFA` | `dsoReadAmpCalData` (B3) | `[FA]` (1B) | 56B pacote | Calibration amplitude | `dsoReadAmpCalData @ 0x100050A0` | Latest 28 amplitude calibration words | **Confirmado** (100%) |
 
 ---
 
-O relatório do gerador reúne as fórmulas de B9, as condições de interrupção e a validação dos pacotes BF/B8 em captura. [Gerador digital](generator.md)
+The generator report brings together the formulae for B9, conditions for interruption and validation of packages BF/B8 in capture. [Gerador digital](generator.md)
 
-## 3. Geometria de Aquisição e Divisores de Amostragem
+## 3. Acquisition Geometry and Sample Divisors
 
-### 3.1. Tratamento de Canais Ímpares ("Dummy Lanes")
-O comando `A0` configura a quantidade de vias por varredura. Em Triggered até a base 0x17, três, cinco e sete canais ativos ocupam quatro, seis e oito vias, respectivamente. A recepção descarta a via de preenchimento. Nas bases Triggered 0x18 e 0x19, `dsoSetCHNum` (DLL, 0x10005E50) envia a quantidade literal e `dsoHTMiniReadNormalData` (0x10004A60) usa essa mesma largura para separar os canais. Roll e Scan têm geometria própria.
+### 3.1. Treatment of Odd Channels ("Dummy Lanes")
+The `A0` command configures the amount of paths per scan. In Triggered to the 0x17 base, three, five and seven active channels occupy four, six and eight paths, respectively. The reception discards the completion path. In Triggered 0x18 and 0x19, `dsoSetCHNum` (DLL, 0x10005E50) bases it sends the literal amount and `dsoHTMiniReadNormalData` (0x10004A60) uses the same width to separate the channels. Roll and Scan have their own geometry.
 
-Na bancada, mantivemos o sinal de calibração em CH1 e comparamos as larguras literal e arredondada com três, cinco e sete canais. Foram duas capturas por configuração em cada uma das duas bases lentas. Com três canais e 50% de pré-disparo, usar quatro vias posicionou a divisão dos bancos em 5328/2672 bytes. Usar três vias posicionou-a em 3996/4004. Com cinco e sete vias, a divisão ficou em 4000/4000 e 4004/3996 bytes.
+On the bench, we kept the calibration signal in CH1 and compared the literal and rounded widths with three, five and seven channels. Two captures per configuration in each of the two slow bases. With three channels and 50% of pre-fire, using four paths positioned the division of the banks in 5328/2672 bytes. Using three paths positioned it in 3996/4004. With five and seven pathways, the division was in 4000/4000 and 4004/3996 bytes.
 
-O daemon gravou dois blocos por combinação de base e quantidade de canais. Em cada bloco, a largura de três vias produziu 1333 pontos por canal e uma palavra final. Cinco vias produziram 800 pontos por canal. Sete vias produziram 571 pontos por canal e três palavras finais. A leitura independente confirmou todas as 4000 palavras por bloco, o relógio nominal dividido pela largura, a sequência e o CRC. A excursão entre os percentis 5 e 95 de CH1 ficou em 197–198 códigos ADC e chegou a dois códigos nas demais entradas. A referência de 1 kHz excede Nyquist nessas configurações e serviu para distinguir a via ativa. As gravações antigas continuam descrevendo a largura e a taxa programadas na época. Registros em `.work/slow-odd-20261123-081725/`.
+The daemon recorded two blocks by combination of base and quantity of channels. In each block, the three-way width produced 1333 points per channel and a final word. Five tracks produced 800 points per channel. Seven tracks produced 571 points per channel and three final words. The independent reading confirmed all 4000 words per block, the nominal clock divided by width, sequence and CRC. The tour between the 5 and 95 percentiles of CH1 was in 197–198 codes ADC and reached two codes in the other entries. The reference of 1 kHz exceeds Nyquist in these settings and served to distinguish the active pathway. The old recordings continue to describe the width and rate programmed at the time. Records in `.work/slow-odd-20261123-081725/`.
 
-#### Máscaras com canais intercalados
+#### Masks with interspersed channels
 
-A DLL usa uma estratégia própria quando A0 arredonda a largura. Em `dsoSetCHOpen` (0x10005F10), AA inclui também o primeiro canal desabilitado. A rotina `dsoHTMiniReadNormalData` (0x10004A60) pula essa via ao publicar os canais posteriores. O LibreScope envia em AA apenas os canais solicitados. Com essa máscara, o aparelho entregou as vias ativas em ordem física crescente, seguidas pela via de preenchimento.
+DLL uses its own strategy when A0 roundes the width. `dsoSetCHOpen` (0x10005F10), AA also includes the first disabled channel. The `dsoHTMiniReadNormalData` (0x10004A60) routine skips this path by publishing the later channels. LibreScope sends in AA only the requested channels. With this mask, the device delivered the active pathways in increasing physical order, followed by the completion route.
 
-Em 0x11 com CH1 na referência de 1 kHz, comparamos as duas máscaras em cinco seleções de três, cinco ou sete canais. Para CH2/CH4/CH8 com AA literal, a excursão entre os percentis 5 e 95 ficou em até duas contagens em todas as vias. Habilitar CH1 como preenchimento introduziu uma excursão de 198 contagens na primeira via. Nas seleções que incluíam CH1, o sinal apareceu na primeira via com ambas as máscaras.
+In 0x11 with CH1 in the reference of 1 kHz, we compared the two masks in five selections of three, five or seven channels. For CH2/CH4/CH8 with AA literal, the excursion between the 5 and 95 percentiles was up to two counts on all roads. Enable CH1 as completion introduced a 198 tour counts on the first track. In the selections that included CH1, the signal appeared on the first track with both masks.
 
-Uma segunda série identificou os canais pelo efeito de A2, alternando individualmente entre ±20 V e ±400 mV. Em CH2/CH4/CH6 com AA literal, mudar CH2 deslocou a média da primeira via em −115,4 contagens. Mudar CH4 deslocou a segunda em −100,9. Mudar CH6 deslocou a terceira e a quarta em −100,7. Mudar CH8 produziu variações de até 0,1 contagem. A última via acompanhou o último canal selecionado também em CH2/CH4/CH8. Os valores medem a resposta à mudança de faixa nesta unidade. O teste de protocolo guarda duas linhas brutas de CH2/CH4/CH8 e verifica a máscara, a atribuição dos índices e o descarte do preenchimento. Scripts e bancos em `.work/sparse-trigger-20261123-082233/`.
+A second series identified the channels by the effect of A2, switching individual channels between ±20 V and ±400 mV. With CH2/CH4/CH6 and the literal AA command, changing CH2 shifted the first lane mean by −115.4 counts. Changing CH4 shifted the second lane by −100.9 counts. Changing CH6 shifted the third and fourth lanes by −100.7 counts. Changing CH8 produced variations of up to 0.1 count. The last lane also followed the last selected channel in CH2/CH4/CH8. These measurements show how this unit responds to a range change. The protocol test retains two raw CH2/CH4/CH8 rows and checks the mask, index assignment, and removal of padding. Scripts and banks are in `.work/sparse-trigger-20261123-082233/`.
 
-### 3.2. Formato e Resolução do ADC
-* **Resolução:** 12 bits (`0x000` a `0x0FFF`, ou seja, 0 a 4095).
-* **Estrutura da Palavra:** 16 bits em Little-Endian (`sample = byte0 | (byte1 << 8)`).
-* **Mascara Efetiva:** `sample & 0x0FFF`. Os 4 bits superiores (`bits 12..15`) são descartados/reservados.
+### 3.2. ADC format and resolution
+* **Resolution:**12 bits (`0x000` to `0x0FFF`, i.e. 0 to 4095).
+* **Word Structure:** 16 bits in Little-Endian (`sample = byte0 | (byte1 << 8)`).
+* **Effective Mask:** `sample & 0x0FFF`. The upper 4 bits (`bits 12..15`) are descartados/reservados.
 
-Em Triggered com A3=0F e seis vias físicas (cinco ou seis canais ativos), o backend verifica o nibble alto de cada palavra antes de aplicar a máscara, inclusive na varredura final incompleta. Ao encontrar uma palavra acima de 4095 em uma janela inteiramente drenada, descarta a janela, consome a sequência e arma a próxima na mesma sessão. O próximo bloco válido registra a descontinuidade. O teste de replay válido/inválido/válido entrega as sequências 0 e 2. A verificação é específica da configuração em que se observou conteúdo repetido com bits altos. Uma repetição de amostras que permaneça no domínio de 12 bits passa por esse critério.
+In Triggered with A3=0F and six physical pathways (five or six active channels), the backend checks the high nibble of each word before applying the mask, including in the incomplete final scan. When finding a word above 4095 in a fully drained window, discards the window, consumes the next sequence and weapon in the same session. The next valid block records discontinuity. The válido/inválido/válido replay test delivers the 0 and 2 sequences. The verification is specific to the configuration where repeated contents were observed with high bits. A repeat of samples that remain in the 12 bit domain goes through this criterion.
 
-Na versão anterior, no replay dos comprimentos C6 e dos pacotes A6 reais da aquisição de máscara 63, a primeira janela entregou 666 pontos por canal e quatro palavras finais. A segunda terminou em erro com 8.000 bytes recebidos e não publicados. Um teste sintético cobre o limite de 4095 e uma palavra inválida na cauda. Em uma nova aquisição física de quatro segundos, o daemon gravou e verificou 70 blocos e 280 palavras finais, com zero gaps e overruns reportados. Registro local em `.work/adc-reject-20261123-091738/`.
+In the previous version, in the replay of the C6 lengths and the actual A6 packages of the 63 mask acquisition, the first window delivered 666 points per channel and four final words. The second ended in error with 8,000 bytes received and not published. A synthetic test covers the limit of 4095 and an invalid word in the tail. In a new four-second physical acquisition, the daemon recorded and verified 70 blocks and 280 final words, with zero gaps and overruns reported. Local log on `.work/adc-reject-20261123-091738/`.
 
-No ensaio anterior de encerramento após `InvalidAdcData`, os dois bancos já foram drenados e o protocolo permite finalizar a sessão com F4. O backend reserva essa transação para o fechamento. Um erro prévio de transporte continua impedindo comandos posteriores porque pode restar uma resposta pendente. O replay estrito cobre F4 e a reabertura no mesmo objeto. Para testar a recuperação física no Windows, uma sonda alterou no host um bit da resposta A6 do segundo bloco, depois que a libusb retornou. O daemon informou `InvalidAdcData` e 8.000 bytes não publicados, preservou um bloco verificado e obteve exatamente um eco F4 do aparelho. Em seguida, o executável de produção reabriu o Hantek na mesma configuração e verificou 58 blocos. Sonda, transações e registros em `.work/adc-endwatch-20261123-092023/`.
+In the previous closure test after `InvalidAdcData`, the two banks have been drained and the protocol allows the end of the session with F4. The backend reserves this transaction for closing. A previous transport error continues to prevent further commands because there may be a pending response. The strict replay covers F4 and reopening on the same object. To test physical recovery on Windows, a probe changed in the host a bit of the A6 response of the second block after libusb returned. The daemon reported `InvalidAdcData` and 8,000 bytes unpublished, preserved a verified block and obtained exactly an echo F4 of the device. Then the production executable reopened Hantek in the same configuration and checked 58 blocks. Probe, transactions and records on `.work/adc-endwatch-20261123-092023/`.
 
-### 3.3. Tabela de Taxas de Amostragem no Modo Triggered
+### 3.3. Sampling Rates Table in Triggered Mode
 
-| Código `A3` | Taxa Agregada do Hardware | Taxa com 1 Canal Ativo | Taxa com 4 Canais Ativos | Taxa com 8 Canais Ativos | Base de Tempo Nominal da GUI |
+| Code `A3` | Hardware Aggregated Rate | Rate with 1 Active Channel | Rate with 4 Active Channels | Rate with 8 Active Channels | GUI Nominal Time Base |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| `0x0F` | **2,4 MSa/s** | 2,4 MSa/s | 600 kSa/s | 300 kSa/s | 100 $\mu$s/div |
+| `0x0F` | **2.4 MSa/s** | 2.4 MSa/s | 600 kSa/s | 300 kSa/s | 100 $\mu$s/div |
 | `0x11` | **800 kSa/s** | 800 kSa/s | 200 kSa/s | 100 kSa/s | 500 $\mu$s/div |
 | `0x12` | **400 kSa/s** | 400 kSa/s | 100 kSa/s | 50 kSa/s | 1 ms/div |
 | `0x13` | **200 kSa/s** | 200 kSa/s | 50 kSa/s | 25 kSa/s | 2 ms/div |
-| `0x14` | **75 kSa/s** | 75 kSa/s | 18,75 kSa/s | 9,375 kSa/s | 5 ms/div |
+| `0x14` | **75 kSa/s** | 75 kSa/s | 18.75 kSa/s | 9,375 kSa/s | 5 ms/div |
 | `0x15` | **37,037 kSa/s** | 37,037 kSa/s | 9,259 kSa/s | 4,630 kSa/s | 10 ms/div |
 | `0x16` | **17,857 kSa/s** | 17,857 kSa/s | 4,464 kSa/s | 2,232 kSa/s | 20 ms/div |
 | `0x17` | **7,937 kSa/s** | 7,937 kSa/s | 1,984 kSa/s | 992,063 Sa/s | 50 ms/div |
@@ -110,346 +110,346 @@ No ensaio anterior de encerramento após `InvalidAdcData`, os dois bancos já fo
 | `0x19` | **2 kSa/s** | 2 kSa/s | 500 Sa/s | 250 Sa/s | 200 ms/div |
 
 > [!NOTE]
-> Na aplicação original, 500 ms/div (`A3 1A`) marca a entrada em Scan. A sequência de inicialização e os comandos de leitura também dependem do modo.
+> In the original application, 500 ms/div (`A3 1A`) marks the input to Scan. The boot sequence and read commands also depend on the mode.
 
-Em 23/11/2026, o daemon Windows gravou quatro blocos Triggered por configuração, com o disparo natural na referência quadrada do CH1. Medimos o período dentro de cada bloco entre bordas da mesma polaridade, usando histerese entre 35% e 65% da excursão. Com A3=0F, medimos 2.400, 1.200, 600 e 300 pontos por período para 1, 2, 4 e 8 canais. Isso confirma a escala de 2,4 MSa/s agregados em relação à referência interna de 1 kHz. Os códigos 11, 12 e 13 também coincidiram com a tabela para 1, 4 e 8 canais. A precisão absoluta do relógio requer uma referência externa independente.
+In 23/11/2026, Windows daemon recorded four Triggered blocks per configuration, with natural firing in the CH1 square reference. We measured the period within each block between edges of the same polarity, using hysteresis between 35% and 65% of the excursion. With A3=0F, we measured 2.400, 1.200, 600 and 300 points per period for 1, 2, 4 and 8 channels. This confirms the 2.4 MSa/s scale aggregated in relation to the internal reference of 1 kHz. The 11, 12 and 13 codes also coincided with the table for 1, 4 and 8 channels. The absolute precision of the clock requires an independent external reference.
 
-No ajuste máximo (0x0F), o serviço Windows também mediu CH1 com máscaras 137, 181, 189 e 253. Na primeira série de quatro segundos por máscara, as medianas foram 600, 400, 400 e 300 pontos por período. Correspondem a 600, 400, 400 e 300 kSa/s por canal ativo em relação à referência interna de 1 kHz. Com cinco e seis canais, cada bloco trouxe 666 pontos por canal e quatro palavras finais de uma varredura parcial. Nas seis sessões da série, incluindo controles de um e oito canais, a taxa entregue entre a primeira e a última escrita representou 3,15–3,20% da taxa dentro da janela. Esse resultado inclui os intervalos de rearmamento e transferência nesta VM.
+In the maximum setting (0x0F), Windows also measured CH1 with 137, 181, 189 and 253 masks. In the first four-second series per mask, the medians were 600, 400, 400 and 300 points per period. They correspond to 600, 400, 400 and 300 kSa/s per active channel in relation to the internal reference of 1 kHz. With five and six channels, each block brought 666 points per channel and four final words of a partial scan. In the six sessions of the series, including one- and eight-channel controls, the rate delivered between the first and last writing represented 3,15–3.20% of the rate within the window. This result includes the rearming and transfer intervals in this VM.
 
-**Anomalia em CH1 na resposta USB.** Em 23/11/2026 a sonda Windows registrou os bytes devolvidos por `libusb_bulk_transfer` em três sessões de 15 s no índice 0 (2,4 MSa/s), seguidas de três no índice 1 (800 kSa/s). CH1 permaneceu ligado à referência quadrada interna, com disparo natural. Para cada bloco publicado, C6 informou 4.000 bytes por banco. Comparamos as 4.000 palavras retornadas por A6 com o payload LSREC, respeitando a ordem dos pares de CH1. Todos os blocos coincidiram e passaram na releitura independente com a contagem esperada. Excluímos do cálculo as leituras parciais durante a parada.
+**Anomalia in CH1 in the USB response.** In 23/11/2026 the Windows probe recorded the bytes returned by `libusb_bulk_transfer` in three 15 sessions in the 0 index (2.4 MSa/s), followed by three in the 1 index (800 kSa/s). CH1 remained connected to the internal square reference, with natural shooting. For each published block, C6 informed 4,000 bytes per bank. We compared the 4,000 words returned by A6 with the payload LSREC, respecting the order of CH1 pairs. All the blocks coincided and passed the independent rereading with the expected count.
 
-Para medir as bordas diretamente nas respostas USB, somamos os dois códigos ADC de cada par. Essa operação mantém o mesmo valor ao inverter as duas palavras e reduz a resolução temporal para dois pontos. Aplicamos histerese a 35% e 65% da distância entre os quartis da janela e comparamos bordas de mesma polaridade.
+To measure the edges directly in the USB responses, we add the two ADC codes of each pair. This operation maintains the same value by inverting the two words and reduces temporal resolution to two points. We applied hysteresis to 35% and 65% of the distance between the quartiles of the window and compared edges of the same polarity.
 
-| CH1 | Blocos por sessão | Blocos com algum período a mais de dois pares do esperado |
+| CH1 | Blocks per session | Blocks with some period more than two pairs than expected |
 | --- | --- | --- |
-| 2,4 MSa/s | 283, 289, 282 | 4, 4, 2 |
+| 2.4 MSa/s | 283, 289, 282 | 4, 4, 2 |
 | 800 kSa/s | 288, 219, 264 | 0, 0, 0 |
 
-Das dez janelas anômalas no índice 0, nove já contêm um pulso curto inteiramente no banco 2. Na décima, a borda final cai no primeiro par do banco 3. Sete janelas mostram um período de 840 pares (1.680 pontos) onde se esperavam 1.200 pares. As outras três apresentam bordas adicionais no primeiro banco. No controle a 800 kSa/s, os 5.891 períodos foram de 400 pares. A discrepância observada no Windows já está presente à saída da libusb. A junção no gravador, a fila e a escrita em disco não explicam os nove pulsos contidos no primeiro banco. A origem anterior a esse ponto permanece em aberto. Capturas e análise em `.work/peak-bank-ch1-20261123-105945/` (`compare.py`, `pairs.py`, `control.py`). A sonda é o executável de `.work/bank-overlap-20261123-092133/`, com a pausa opcional desativada.
+Of the ten anomalous windows in the index 0, nine already contain a short pulse entirely in the seat 2. In the tenth, the final edge falls on the first pair of the bench 3Seven windows show a period of 840 pares (1,680 points) where expected 1.200 The other three have additional edges on the first seat. 800 kSa/s, 5.891 periods were 400 The discrepancy observed in Windows is already present at the exit of libusb. The junction in the recorder, queue and disk writing do not explain the nine pulses contained in the first bank. The origin prior to this point remains open. `.work/peak-bank-ch1-20261123-105945/` (`compare.py`, `pairs.py`, `control.py`). The probe is the executable of `.work/bank-overlap-20261123-092133/`, with the optional pause disabled.
 
-**Anomalia em seis canais.** Com a máscara 189, dois dos 77 blocos da primeira sessão continham subidas consecutivas de CH1 separadas por 280 pontos. As seis sessões adicionais alternaram as máscaras 189, 63 e 181. O intervalo de 280 reapareceu com a máscara 189. O bloco 53 da segunda repetição de 189 e o bloco 15 da segunda repetição de 63 também continham numerosas transições espúrias na segunda metade. Ao reintercalar as seis vias e as quatro palavras finais, os dois blocos de sessões distintas terminavam com 1.753 palavras ADC idênticas, incluindo 1.196 valores distintos. Os respectivos CRCs e números de sequência estavam corretos. A origem dessa repetição precisa ser localizada entre a leitura USB e o arquivo. A mediana do período caracteriza o clock nas janelas regulares e não garante continuidade de todas as janelas. Bancos gravados, scripts e comparações em `.work/peak-clock-20261123-090609/`.
+**Anomalia in six channels.**With the 189 mask, two of the 77 blocks of the first session contained consecutive CH1 rises separated by 280 points. The six additional sessions alternated the masks 189, 63 and 181. The 280 range reappeared with the 189 mask. The 53 block of the second repetition of 189 and the 15 block of the second repetition of 63 also contained numerous spurious transitions in the second half. When reintercalating the six paths and the four final words, the two distinct sections of sessions ended with 1.753 identical ADC words, including 1.196 distinct values. The respective CRCs and sequence numbers were correct. The origin of this repetition needs to be located between the USB reading and the file. The median period characterizes the clock in the regular windows and does not guarantee continuity of all windows. Saved banks, scripts and comparisons in `.work/peak-clock-20261123-090609/`.
 
-Uma segunda medição localizou o sufixo repetido na resposta da libusb. O executável de bancada reutilizou os objetos do daemon de produção e interceptou a saída de `libusb_bulk_transfer` com o linker. Guardou as transferências bem-sucedidas em memória e escreveu o registro ao sair. Duas sessões de seis segundos produziram 112 blocos com máscara 189 e 113 com máscara 63. Em todos os 225 blocos, a concatenação dos dados válidos das respostas A6 dos bancos 2 e 3, com máscara de 12 bits, coincidiu palavra por palavra com o LSREC reintercalado, incluindo as quatro palavras finais. C6 informou 4.008 e 3.992 bytes, respectivamente, em cada bloco.
+A second measurement located the repeated suffix in the libusb response. The bench executable reused the production daemon objects and intercepted the output of `libusb_bulk_transfer` with the linker. He kept the successful transfers in memory and wrote the log on his way out. Two six-second sessions produced 112 blocks with 189 mask and 113 with 63 mask. In all 225 blocks, the concatenation of valid data of A6 responses from 2 and 3 banks, with 12 bits mask, coincided word by word with the reintercalated LSREC, including the four final words. C6 reported 4.008 and 3,992 bytes, respectively, in each block.
 
-Na segunda sessão, sequência 1, as últimas 1.753 palavras das respostas A6, após a máscara, coincidiram com o sufixo da sessão anterior de bancada. Antes da máscara, 1.620 palavras desse bloco ultrapassavam 4095. A primeira foi a de índice 2008 (base zero), quinta palavra do banco 3. Nenhum outro bloco das duas sessões continha bits altos. O intervalo curto de 280 pontos também apareceu em duas janelas distintas com todas as palavras dentro de 12 bits. Nos três casos A5 indicou prontidão com `A5 02`. O registro situa ambos os sintomas na entrada do backend, antes da separação de canais e da gravação. Para distinguir conteúdo devolvido pelo instrumento e comportamento do transporte virtual, ainda é preciso observar o mesmo evento em outra camada. Executável instrumentado, respostas e comparação em `.work/libusb-bank-20261123-090905/`.
+In the second session, sequence 1, the last 1,753 words of the A6 responses, after the mask, coincided with the suffix of the previous bench session. Before the mask, 1,620 words in this block surpassed 4095. The first was the 2008 index (base zero), the fifth word of the 3 bank. No other block of the two sessions contained high bits. The short range of 280 points also appeared in two distinct windows with all words inside 12 bits. In the three cases A5 indicated readiness with `A5 02`. The record places both symptoms at the backend entry, before channel separation and recording. To distinguish content returned by the instrument and behavior of virtual transport, it is still necessary to observe the same event in another layer. Instrumented Executable, responses and comparison in `.work/libusb-bank-20261123-090905/`.
 
-No acervo USBPcap da VM, a análise recompôs os bancos pelas contagens C6 e pelos bytes úteis de A6. Foram 2.008 bancos completos em `captura1.pcapng`, 675 em `captura2.pcapng`, 1.038 em `teste.pcap` e 12 no perfil USB local. Nenhum dos 3.733 bancos completos e não vazios continha uma palavra acima de 4095 ou o sufixo conhecido de 1.753 palavras após a máscara. A captura 2 continha 493 bancos em A3=0F com A0=8. Nenhum banco no acervo tinha A3=0F e A0=6 confirmados simultaneamente. Portanto, a ocorrência com seis vias continua localizada até a entrada da libusb. A comparação com USBPcap na mesma sessão requer acesso ao filtro USBPcap1. O Windows identificou o Hantek no endereço 2 e retornou acesso negado (5) ao abrir o filtro. Scripts e contagens em `.work/archive-banks-20261123-091225/`.
+In USBPcap's VM collection, the analysis recomposed banks by C6 counts and bytes useful for A6. The 2.008 were full banks in `captura1.pcapng`, 675 in `captura2.pcapng`, 1.038 in `teste.pcap` and 12 in the local USB profile. None of the 3.733 complete and non-empty seats contained a word above 4095 or the known suffix of 1,753 words after the mask. The capture 2 contained 493 banks in A3=0F with A0=8. No bank in the collection had A3=0F and A0=6 confirmed simultaneously. Therefore, the occurrence with six pathways remains located until the entrance of libusb. Comparison with USBPcap in the same session requires access to the USBPcap1 filter. Windows identified Hantek at the 2 address and returned denied access (5) when opening the filter. Scripts e contagens em `.work/archive-banks-20261123-091225/`.
 
-Nas duas janelas anteriores com período de 280 pontos e todas as palavras em 12 bits, as subidas de CH1 ocorreram nos índices 53 e 333, e 49 e 329. Os dois pares cabem inteiramente nos 4.008 bytes do banco 2 (334 varreduras de seis vias). Ao deslocar a sequência bruta em 280 varreduras, o maior trecho contíguo idêntico foi de 10 e 11 palavras, respectivamente. A distância entre bordas, por si só, não demonstra uma cópia literal de 280 varreduras.
+In the two previous windows with 280 points period and all words in 12 bits, the rises of CH1 occurred in the 53 and 333 indexes, and 49 and 329. The two pairs fit entirely in the 4,008 bytes of the 2 bank (334 six-way scans). When moving the raw sequence in 280 scans, the largest contiguous passage identical was 10 and 11 words, respectively. The distance between borders does not itself demonstrate a literal copy of 280 scans.
 
-Em seis novas sessões físicas de cinco segundos, a sonda alternou a leitura normal com uma pausa solicitada de 10 ms entre o retorno de A5 pronto e a consulta de comprimento do banco 2. Todas usaram A3=0F, máscara 63, disparo natural de CH1 e o mesmo executável instrumentado. Sem pausa adicional, duas de 293 janelas apresentaram o período curto. Com a pausa, duas de 220 apresentaram o mesmo sintoma. Nas quatro, a segunda subida também ocorreu dentro do banco 2. Todos os 513 blocos passaram nas verificações de sequência e CRC, e suas palavras USB estavam no intervalo de 12 bits. Essa pausa específica reduziu o número de janelas entregues no mesmo tempo e não eliminou a anomalia. A frequência de ocorrência ainda tem poucas observações para comparar probabilidades. Respostas USB, arquivos e análise em `.work/bank-overlap-20261123-092133/`.
+In six new five-second physical sessions, the probe alternated normal reading with a requested pause of 10 ms between the return of A5 ready and the length query of the 2 bank. All used A3=0F, 63 mask, natural CH1 firing and the same instrumented executable. Without additional pause, two of 293 windows presented the short period. With the pause, two of 220 presented the same symptom. In the four, the second rise also occurred within the bank 2. All 513 blocks passed the sequence checks and CRC, and their USB words were in the range of 12 bits. This specific pause reduced the number of windows delivered at the same time and did not eliminate the anomaly. The frequency of occurrence has few observations to compare probabilities. USB replies, files and analysis in `.work/bank-overlap-20261123-092133/`.
 
-A captura 2 também contém 12 pares de bancos completos para A3=10, A0=8, entre as respostas C6 dos frames 45497 e 51629. Em cada par, o banco 2 tinha 1.600 bytes e o banco 3 tinha 6.400. Esse código aparece no tráfego do software oficial e falta na tabela acima. Sua taxa e a continuidade entre bancos precisam de caracterização antes de oferecê-lo como base de tempo.
+The capture 2 also contains 12 complete bank pairs for A3=10, A0=8, between the C6 responses from the 45497 and 51629 frames. In each pair, the 2 bank had 1,600 bytes and the 3 bank had 6.400. This code appears in the official software traffic and is missing from the table above. Its rate and continuity between banks need characterization before offering it as a time base.
 
-**Reprodução física de A3=10 com oito canais.** Em 23/11, a sonda libusb aplicou a posição horizontal do frame 45458 (`AC 00 C8 00 02 BD 00 02 BD`), usou o disparo natural na referência interna de CH1 e leu os dois bancos até as contagens anunciadas. Nas 36 janelas em 0x10, C6 devolveu sempre 1.600 e 6.400 bytes. Com oito vias, o primeiro banco contém apenas 100 pontos por canal. Em nenhuma dessas janelas houve duas subidas de CH1 dentro do primeiro banco para medir um período completo.
+**A3=10 physical reproduction with eight channels.**In 23/11, the libusb probe applied the horizontal position of the frame 45458 (`AC 00 C8 00 02 BD 00 02 BD`), used the natural trigger in the internal reference of CH1 and read the two banks to the announced counts. On 36 windows in 0x10, C6 always returned 1.600 and 6,400 bytes. With eight tracks, the first bank contains only 100 points per channel. In none of these windows there were two rises of CH1 inside the first bank to measure a full period.
 
-Para verificar se o segundo banco continha dados da sessão anterior, a sonda adquiriu 12 janelas em 0x11, fechou a sessão e adquiriu 12 em 0x10. Repetiu a sequência usando 0x0F como base anterior. Comparados como palavras de 16 bits na ordem USB, todos os 24 bancos 3 em 0x10 continham uma sequência contígua idêntica a uma parte da última janela da sessão anterior. Os comprimentos coincidentes foram de 1.496–1.507 palavras após 0x11 e de 1.356–1.720 após 0x0F. Em cada comparação usou-se a última janela da respectiva base anterior, adquirida em outro handle. O controle final em 0x11 mediu 100 pontos nos 35 períodos inteiros entre subidas contidas no mesmo banco.
+To check if the second database contained data from the previous session, the probe acquired 12 windows in 0x11, closed the session and acquired 12 in 0x10. Repeated the sequence using 0x0F as the previous base. Compared as 16 bit words in the order USB, all 24 3 banks in 0x10 contained a contiguous sequence identical to a part of the last window of the previous session. The matching lengths were 1,496–1,507 words after 0x11 and 1.356–1.720 after 0x0F. Each comparison used the last window of the respective previous base, acquired in another handle. The final control in 0x11 measured 100 points in the 35 entire periods between climbs contained in the same bank.
 
-Esses dados impedem atribuir uma taxa de amostragem a 0x10 a partir dos períodos na janela concatenada desta configuração. O seletor do daemon continua sem oferecer essa base. O ensaio estabelece a repetição entre sessões na resposta USB observada na VM. O mecanismo e a eventual relação com a anomalia em seis vias a 0x0F continuam em aberto. Bancos, sonda e cálculo da maior sequência idêntica em `.work/rate10-20261123-091421/`.
+These data prevent attributing a sampling rate to 0x10 from the periods in the concatenated window of this configuration. The daemon selector continues without offering this base. The test establishes the repetition between sessions in the USB response observed in the VM. The mechanism and possible relationship with the 6-way anomaly to 0x0F remain open. Banks, probe and calculation of the largest identical sequence in `.work/rate10-20261123-091421/`.
 
-No índice 4 (rótulo histórico 80k, A3=14), a série de repetição encontrou médias de 75, 37,5, 18,75 e 9,375 pontos por período. A aquisição USB agora usa 75.000 Sa/s agregados para esse código. Na releitura de 16 novos blocos, o cabeçalho LSREC registrou a taxa agregada e a taxa por canal correspondentes. Arquivos USB anteriores que gravaram 80.000 Sa/s nessa configuração superestimam frequências derivadas em cerca de 6,67%. O simulador mantém o relógio sintético de 80.000 Sa/s.
+In the 4 index (historical label 80k, A3=14), the repetition series found averages of 75, 37,5, 18,75 and 9,375 points per period. The acquisition USB now uses 75.000 Sa/s aggregated to that code. In the rereading of 16 new blocks, the LSREC header registered the corresponding aggregate rate and channel rate. Previous USB files that recorded 80.000 Sa/s in this configuration overestimate derived frequencies by about 6.67%. The simulator maintains the synthetic 80.000 Sa/s. watch
 
-Com a janela horizontal configurada por base, medimos quatro bancos completos por combinação de A3=15/16/17 e um, dois, quatro ou oito canais. Em dois canais, as médias entre subidas de CH1, multiplicadas pela largura, ficaram em 37,028–37,047, 17,857 e 7,936 palavras agregadas por período da referência interna de 1 kHz. Os cabeçalhos USB usam os intervalos correspondentes de 27, 56 e 126 µs. Gravações anteriores que usaram 40, 20 e 8 kSa/s superestimam frequências derivadas em aproximadamente 8%, 12% e 0,8%. As bases 18 e 19 continuam nominais.
+With the horizontal window configured by base, we measure four full banks by combination of A3=15/16/17 and one, two, four or eight channels. In two channels, the averages between CH1 climbs, multiplied by width, were in 37,028–37,047, 17,857 and 7,936 aggregated words by period of internal reference of 1 kHz. USB headers use the corresponding ranges of 27, 56 and 126 μs. Previous recordings using 40, 20 and 8 kSa/s overestimate derived frequencies in approximately 8%, 12% and 0.8%. The 18 and 19 bases remain nominal.
 
-Em um canal, trocar as palavras adjacentes de cada par durante a análise recuperou os mesmos períodos nos 12 bancos. Na ordem USB, havia subidas separadas por apenas duas amostras. Com quatro e oito canais em 0x17, a referência excede Nyquist. Essas larguras não servem para estimar diretamente o clock pela distância entre bordas. Bancos e medições em `.work/center-vendor-20261123-075540/` e `.work/clock-position-20261123-080100/`.
+In a channel, exchange adjacent words of each pair during the analysis recovered the same periods in the 12 seats. In the order USB, there were rises separated by only two samples. With four and eight channels in 0x17, the reference exceeds Nyquist. These widths are not used to directly estimate the clock by the distance between borders. Banks and measurements in `.work/center-vendor-20261123-075540/` and `.work/clock-position-20261123-080100/`.
 
-Em `HTNTLVDll.dll`, a rotina `dsoReadNormalData` (0x10005480) concatena os bancos 2 e 3 em ordem USB. A rotina `dsoHTMiniReadNormalData` (0x10004A60) troca as palavras vizinhas após a separação dos canais quando há um único canal ativo e a base é inferior a 0x18. A condição independe da borda e da posição de disparo. O backend aplica essa regra antes de publicar ADC bruto ou volts. Arquivos de um canal gravados pelo backend anterior nessas bases conservam a ordem USB.
+In `HTNTLVDll.dll`, the `dsoReadNormalData` (0x10005480) routine concatenates 2 and 3 banks in order USB. The `dsoHTMiniReadNormalData` (0x10004A60) routine exchanges neighboring words after channel separation when there is a single active channel and the base is lower than 0x18. The condition is independent of the edge and firing position. The backend applies this rule before publishing ADC gross or volts. Files from a channel recorded by the previous backend on these databases retain the order USB.
 
-Após a correção, o daemon headless gravou quatro blocos de 4000 amostras em cada uma das dez bases Triggered com CH1 na referência de 1 kHz. Nos índices 5, 6 e 7, os períodos médios entre bordas de mesma polaridade foram 37,0397, 17,8569 e 7,9364 amostras. O menor intervalo foi respectivamente 36, 16 e 6. Na base máxima, os quatro intervalos completos observados mediram 2400 pontos. Nos índices 8 e 9, os períodos aparentes foram 3,984 e 2,0043 pontos. Esse último ensaio fica próximo de Nyquist. Gravações, verificador e resultados em `.work/pair-order-20261123-080504/`.
+After correction, the headless daemon recorded four blocks of 4000 samples in each of the ten Triggered bases with CH1 in the reference of 1 kHz. In the 5, 6 and 7 indices, the mean periods between edges of the same polarity were 37,0397, 17,8569 and 7,9364 samples. The lowest interval was 36, 16 and 6, respectively. At the maximum base, the four complete intervals observed measured 2400 points. In the 8 and 9 indexes, the apparent periods were 3,984 and 2,0043 points. This last rehearsal is near Nyquist. Recordings, verifier and results in `.work/pair-order-20261123-080504/`.
 
 
-### Temporização e integridade de uma aquisição Triggered
+### Timeliness and integrity of a Triggered acquisition
 
-#### Amostras da captura anterior nos bancos lentos
+#### Samples of previous capture in slow benches
 
-Em 23/11/2026, uma sonda libusb gravou a referência de CH1 primeiro em ±400 mV (patamar superior saturado) e em seguida em ±20 V (patamar superior próximo de 2.200 contagens). Procuramos palavras ADC acima de 3.000 nos dois bancos da segunda captura. Em oito canais, apenas CH1 mudou de faixa. Cada resultado abaixo corresponde a 4.000 palavras. A sonda manteve o mesmo handle e usou disparo natural.
+In 23/11/2026, a libusb probe recorded the reference of CH1 first in ±400 mV (saturated upper patamar) and then in ±20 V (upper patamar close to 2,200 counts). We search for ADC words above 3.000 on the two banks of the second capture. In eight channels, only CH1 changed track. Each result below corresponds to 4,000 words. The probe maintained the same handle and used natural firing.
 
-| Canais | Marcadores com AC anterior, A3=16 | Marcadores com AC anterior, A3=17 | Marcadores com AC da base selecionada |
+| Channels | Markers with previous AC, A3=16 | Markers with previous AC, A3=17 | Bookmarks with AC from the selected base |
 | --- | ---: | ---: | ---: |
-| 1 | 1.722 | 1.635 | 0 em quatro capturas |
-| 4 | 340 | 378 | 0 em quatro capturas |
-| 8 | 121 | 51 | 0 em quatro capturas |
+| 1 | 1.722 | 1.635 | 0 in four catches |
+| 4 | 340 | 378 | 0 in four catches |
+| 8 | 121 | 51 | 0 in four catches |
 
-A captura inicial usou `AC 01 F4 00 09 C5 00 09 C5` e A3=11. A sonda deixou esse AC aplicado no controle. Nas repetições, antes de armar a segunda captura, aplicou os três campos AC registrados na varredura oficial para A3=16 (0, 1, 199777) ou A3=17 (0, 1, 503969). Para um canal, a prontidão passou de 31 para 229–233 ms em A3=16 e de 56 para 515–517 ms em A3=17. Em um ensaio separado, retardar a leitura dos bancos em 350 ou 650 ms **após** A5 indicar prontidão ainda deixou marcadores.
+The initial capture used `AC 01 F4 00 09 C5 00 09 C5` and A3=11. The probe left this AC applied to the control. In the repetitions, before arming the second capture, applied the three fields AC registered in the official scan for A3=16 (0, 1, 199777) or A3=17 (0, 1, 503969). For a channel, readiness has gone from 31 to 229–233 ms in A3=16 and from 56 to 515–517 ms in A3=17. In a separate test, delay the reading of the seats in 350 or 650 ms**after** A5 indicate readiness left markers.
 
-Uma gravação Triggered do backend atual nesses dois códigos pode conter amostras anteriores mesmo com sequência, dimensões e CRC válidos. A ausência do marcador nos ensaios com AC específico demonstra a remoção da contaminação detectável por esse método. Ainda falta validar a posição da borda para o pré-trigger padrão e a transição de volta a uma base rápida antes de adotar esses AC no backend. A3=15 precisa de investigação separada. Os registros da varredura oficial estão em `.work/references/hantek-1008c/docs/windows-official-timebase-map.md`. Sondas e bancos deste ensaio em `.work/bank-marker-20261123-022031/`, `.work/bank-ac-20261123-022120/` e `.work/bank-ac-widths-20261123-022144/`.
+A Triggered recording of the current backend in these two codes may contain previous samples even with valid sequence, dimensions and CRC. The absence of the marker in the tests with AC demonstrates the removal of detectable contamination by this method. There is still a need to validate the edge position for the standard pretrigger and the transition back to a quick basis before adopting these AC in the backend. A3=15 needs separate investigation. The official scan records are in `.work/references/hantek-1008c/docs/windows-official-timebase-map.md`. Probes and banks of this test in `.work/bank-marker-20261123-022031/`, `.work/bank-ac-20261123-022120/` and `.work/bank-ac-widths-20261123-022144/`.
 
-#### Palavras da volta anterior no fim da janela (A3=0x12 e 0x13)
+#### Words from the previous turn at the end of the window (A3=0x12 and 0x13)
 
-Em janelas completas de 4.000 palavras com A3=0x12 ou 0x13, as últimas palavras do banco 3 podem não pertencer à captura corrente. Elas trazem uma conversão do instante anterior à linha 0, ou o código 0. Nas medições de 28/11/2026, a região afetada cobriu as duas últimas varreduras completas com seis e oito vias, a última varredura com quatro vias e nenhuma palavra com uma ou duas vias. Com oito vias, isso dá até as 10 últimas palavras em 0x12 e até as 12 últimas em 0x13. Em 0x11, 0x14, 0x15 e 0x16 nenhuma palavra foi afetada. Os ensaios, a contagem por posição e as limitações estão no [registro de consolidação](../goal/consolidation-evidence.md#palavras-da-volta-anterior-no-fim-da-janela-triggered-28112026).
+In full 4,000-word windows with A3=0x12 or 0x13, the last words of bank 3 can come from outside the current capture. They contain a conversion from before row 0 or the code 0. In the November 28, 2026 measurements, the affected region covered the last two complete scans with six and eight lanes and the last scan with four lanes. With one or two lanes, no words were affected. With eight lanes, up to the last 10 words were affected at 0x12 and up to the last 12 at 0x13. At 0x11, 0x14, 0x15, and 0x16, no words were affected. The test record includes counts by position and the limitations of the measurements. [Consolidation record](../goal/consolidation-evidence.md#words-from-the-previous-turn-at-the-end-of-the-triggered-window-28112026)
 
-O tráfego USB não sinaliza essas palavras:
+USB traffic does not signal these words:
 
-- Na captura do `Scope.exe` (`hantekOndaQuadrada.pcapng`), C6 informou 4.000 bytes nos dois bancos de todas as janelas. A5 respondeu `A5 02` na segunda consulta, e o último A6 foi lido de 50 a 74 ms depois, sem diferença entre janelas afetadas e íntegras.
-- O 63º pacote A6 de cada banco tem 32 bytes válidos e 32 bytes `0x00`. Com oito vias, esses 32 bytes do banco 3 são exatamente as duas últimas linhas da janela. Todas as palavras afetadas ficaram nesse pacote.
-- Os zeros são `0x0000` exatos, iguais ao preenchimento. Os quatro bits altos, que poderiam sinalizar algo, vêm zerados em todas as palavras. Um canal aberto, a cerca de −0,6 V, não produz o código 0 (−20,48 V na faixa de ±20 V). Isso indica uma posição de memória não gravada.
+- In the capture of the `Scope.exe` (`hantekOndaQuadrada.pcapng`), C6 informed 4,000 bytes on the two banks of all windows. A5 answered `A5 02` in the second query, and the last A6 was read from 50 to 74 ms later, with no difference between affected and intact windows.
+- The 63rd A6 package of each bank has valid 32 bytes and 32 bytes `0x00`. With eight tracks, these 32 bytes of the 3 bank are exactly the last two lines of the window. All the affected words were in this package.
+- Zeros are exact `0x0000`, equal to fill. The high four bits, which could signal something, are zeroed in all words. An open channel, about −0.6 V, does not produce the code 0 (−20.48 V in the ±20 V track). This indicates an unsaved memory position.
 
-`HTNTLVDll.dll` não trata essa região. Em `dsoHTMiniReadNormalData` (0x10004A60), o número de palavras úteis vem da tabela em FUN_100015a0 (0x100015A0), indexada pelo A3 ajustado à quantidade de canais. Para 0x11 a 0x13 com oito canais, o valor é 0xFA0, a janela inteira. A rotina só troca o primeiro zero de cada canal, a partir da segunda amostra, pela amostra anterior. Em `Scope.exe`, o caminho normal em 0x0043E3A0 repassa a cada canal o comprimento devolvido pela DLL (`CHard+0x170F4`). Um bloco de diagnóstico calcula o mínimo e o máximo do CH1 sem os três primeiros e os quatro últimos pontos, mas só escreve em `OutputDebugStringW`.
+`HTNTLVDll.dll` does not treat this region. In `dsoHTMiniReadNormalData` (0x10004A60), the number of useful words comes from the table in FUN_100015a0 (0x100015A0), indexed by A3 adjusted to the number of channels. For 0x11 to 0x13 with eight channels, the value is 0xFA0, the entire window. The routine only changes the first zero of each channel, from the second sample, for the previous sample. In `Scope.exe`, the normal path in 0x0043E3A0 passes to each channel the length returned by DLL (`CHard+0x170F4`). A diagnostic block calculates the minimum and maximum of the CH1 without the first three and the last four points, but only writes in `OutputDebugStringW`.
 
-No backend, `protocol::triggered_stale_final_scans` faz `UsbDevice::publish` descartar as varreduras completas que cobrem essa região. São duas com seis ou oito vias e uma com quatro vias, só em 0x12 e 0x13 e só em janelas de 8.000 bytes. Com seis vias, as duas varreduras descartadas ficam antes das quatro palavras da varredura parcial. Essas quatro palavras também estão na região afetada, mas continuam em `trailing_adc_words`, fora das amostras.
+In the backend, `protocol::triggered_stale_final_scans` makes `UsbDevice::publish` rule out the complete scans covering this region. It is two with six or eight pathways and one with four pathways, only in 0x12 and 0x13 and only in 8,000 bytes windows. With six paths, the two discarded scans are before the four words of the partial scan. These four words are also in the affected region, but remain in `trailing_adc_words`, outside the samples.
 
-As listagens de comandos das capturas 1 e 2 contêm 4.643 e 871 transferências OUT de `F3`, respectivamente. As medianas dos intervalos entre envios consecutivos foram 15,829 ms e 30,131 ms. O prazo de expiração do firmware permanece desconhecido. O backend usa 30 ms como intervalo nominal de keepalive e conclui o par OUT/IN em andamento antes de enviar outro comando. Uma leitura dos dois bancos pode adiar o próximo ping.
+The 1 and 2 capture command lists contain 4.643 and 871 transfers OUT from `F3`, respectively. The medians of the intervals between consecutive shipments were 15,829 ms and 30,131 ms. The firmware expiration time remains unknown. The backend uses 30 ms as a nominal keepalive range and completes the OUT/IN pair in progress before sending another command. A readout of the two banks may postpone the next ping.
 
-Na captura 1, os frames 26269–26288 registram `A4 01 → A4`, `C0 → C0`, `A5 5A → A5 00`, `F3 → F3` e `A5 5A → A5 02`. Os bancos 2 e 3 vêm a seguir, sem comandos de diagnóstico entre seus pacotes. No Ghidra, `HTNTLVDll.dll` em `0x10005480` lê dois bytes após `C6` e 64 bytes por `A6`. As funções em `0x10008060` e `0x10003B80` verificam os ecos de um byte de `F3` e `F4`. A finalização `F4` do replay se baseia no binário. As duas listagens de comandos terminam sem registrar esse opcode.
+In the capture 1, the frames 26269–26288 register `A4 01 → A4`, `C0 → C0`, `A5 5A → A5 00`, `F3 → F3` and `A5 5A → A5 02`. The 2 and 3 banks follow, without diagnostic commands between your packages. In Ghira, `HTNTLVDll.dll` in `0x10005480` reads two bytes after `C6` and 64 bytes by `A6`. The functions in `0x10008060` and `0x10003B80` check the echoes of a byte of `F3` and `F4`. The `F4` completion of the replay is based on binary. The two command lists end without registering this option.
 
-O replay estrito combina a configuração do backend com o ciclo do lote 47. O relógio do replay avança 35 ms na resposta de polling pendente para exercitar o vencimento do watchdog. A integração de sessão ociosa testa o temporizador real separadamente. Os testes conferem a ordem dos comandos, o consumo das respostas, as 500 amostras por canal, os metadados de 100 kSa/s e a frequência da onda de referência do CH1. Um teste sintético distribui 4.000 palavras entre seis posições físicas e preserva as quatro palavras do último grupo incompleto em ordem de aquisição. Esta distribuição específica aguarda verificação física com cinco e seis canais ativos.
+The strict replay combines the configuration of the backend with the 47 batch cycle. The replay clock advances 35 ms in the pending polling response to exercise the payout of the watchdog. The idle session integration tests the real timer separately. The tests check the command order, the consumption of the responses, the 500 samples per channel, the 100 kSa/s metadata and the frequency of the CH1 reference wave. A synthetic test distributes 4,000 words between six physical positions and preserves the four words of the last incomplete group in order of acquisition. This specific distribution looks forward to physical verification with five and six active channels.
 
 
-#### Leitura pendente e indicação de captura pronta
+#### Pending reading and ready capture indication
 
-O descritor USB da unidade ensaiada expõe dois endpoints de dados na interface 0, ambos bulk de 64 bytes: OUT `0x02` e IN `0x81`. Para verificar se o firmware envia uma indicação espontânea, armamos a aquisição em modo Triggered com oito canais a 800 kSa/s agregados, enviamos o disparo por software `C2` e consumimos seu ACK. Em seguida, deixamos uma leitura de 64 bytes pendente em `0x81`, com timeout solicitado de 22 ms e sem enviar outro comando.
+The USB descriptor of the tested unit exposes two data endpoints in the 0 interface, both bulk of 64 bytes: OUT `0x02` and IN `0x81`. To check if the firmware sends a spontaneous indication, we arm the acquisition in Triggered mode with eight channels to 800 kSa/s aggregates, we send the shooting by `C2` software and consume your ACK. Then we leave a reading of 64 bytes pending on `0x81`, with requested timeout of 22 ms and without sending another command.
 
-Nas quatro repetições com libusb/WinUSB, a leitura terminou com `LIBUSB_ERROR_TIMEOUT` e zero bytes. Os tempos observados na VM foram 30,87, 33,71, 30,95 e 36,17 ms. Em cada repetição, a primeira consulta subsequente `A5 5A` retornou `A5 02`, e a leitura dos bancos entregou 8.000 bytes.
+In the four repetitions with libusb/WinUSB, the reading ended with `LIBUSB_ERROR_TIMEOUT` and zero bytes. The times observed in VM were 30,87, 33,71, 30,95 and 36.17 ms. In each repetition, the subsequent first query `A5 5A` returned `A5 02`, and the bank reading delivered 8,000 bytes.
 
-Nesse caminho, o backend consulta `A5 5A` para detectar a conclusão, lê os bancos e entrega o bloco por callback. Uma leitura USB assíncrona permite aguardar a conclusão da transferência, mas não se observou uma notificação espontânea de captura pronta na janela ensaiada.
+In this way, the backend query `A5 5A` to detect completion, reads the banks and delivers the block by callback. An asynchronous USB read allows you to wait for completion of the transfer, but no spontaneous prompt capture notification was observed in the tested window.
 
 ### Roll e Scan
 
-A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Em Roll, o número de palavras por linha é a largura física programada por A0 mais uma. Os canais ativos ocupam as primeiras posições. Scan usa a largura física programada por A0. Nos ensaios com 3, 5 e 7 canais ativos, uma posição adicional completava cada linha.
+The `dsoReadScanRollData` function in `HTNTLVDll.dll:0x100055E0` interprets the two bytes of `C7` or `C9` as a big-endian count and the words ADC as a little-endian. Routines in `0x10004C00` and `0x10004E30` separate channels enabled in ascending order. In Roll, the number of words per line is the physical width programmed by A0 plus one. Active channels occupy the first positions. Scan uses the physical width programmed by A0. In tests with 3, 5 and 7 active channels, an additional position completed each line.
 
-| Modo | Inicialização | Leitura | Taxa nominal agregada utilizada pelo backend |
+| Mode | Initialization | Reading | Aggregated nominal rate used by the backend |
 |---|---|---|---|
-| Roll | `A3`, pausa de 10 ms, `F3`, `A4 02`, `C0`, `C2` | `F3`, contagem `C7`, pacotes `C8` de 64 bytes | 4.012, 2.006 ou 802 palavras/s para `A3=18,19,1A`, respectivamente. Divisor por canal igual à largura física de A0 mais um. |
-| Scan | `A3 1A`, `AC 0/1/1`, `F3`, `A4 01`, `E4/E6`, `C0`, cerca de 1,87 s de `F3/A5`, `C2` | `F3/A5`, contagem `C9`, um `CA` por grupo de até 64 bytes anunciados | 800 palavras/s para `A3=1A`. Divisor por canal igual à largura física de A0. |
+| Roll | `A3`, 10 ms, `F3`, `A4 02`, `C0`, `C2` | `F3`, contagem `C7`, pacotes `C8` de 64 bytes | 4.012, 2.006 or 802 palavras/s for `A3=18,19,1A`, respectively. Channel splitter equals the physical width of A0 plus one. |
+| Scan | `A3 1A`, `AC 0/1/1`, `F3`, `A4 01`, `E4/E6`, `C0`, 1.87 s of `F3/A5`, `C2` | `F3/A5`, `C9` count, one `CA` per group up to 64 bytes announced | 800 palavras/s for `A3=1A`. Channel splitter equals the physical width of A0. |
 
-No PCAP de referência Horizontal_TriggerScan_Boundary, seis sequências A4 01 tiveram C2 após o ACK de C0, nos frames OUT 2132, 4900, 6794, 7939, 9287 e 10414. O intervalo C0 ACK → C2 OUT foi de 1865,14 a 1871,65 ms. As 709 respostas A5 observadas nesse intervalo foram A5 00, inclusive imediatamente antes de C2. A4 01 também aparece em sequências de leitura por bancos. Após C2 nos frames 4900, 6794 e 7939 (A3 1A, 1B e 1A), o software passou a consultar C9. Após C2 nos frames 2132 e 10414, consultou C6 02/03 e leu A6 03. Após C2 no frame 9287 (A3 19), a próxima mudança observada foi A3 18, sem C9 nem C6 nesse intervalo. Portanto, A4 01 e a espera antes de C2 não bastam para identificar uma janela de Scan com FIFO. O prazo de 1870 ms do backend é compatível com essa amostra. Esperar uma transição de A5 antes de C2 mudaria o comportamento observado e pode impedir o disparo.
+No PCAP Reference number Horizontal_TriggerScan_Boundary, six sequences A4 01 tiveram C2 after ACK de C0, nos frames OUT 2132, 4900, 6794, 7939, 9287 e 10414- The break. C0 ACK → C2 OUT was of 1865,14 to 1871.65 ms. As 709 respostas A5 observed in this interval were A5 00, including immediately before C2. A4 01 also appears in read sequences by banks. C2 nos frames 4900, 6794 e 7939 (A3 1A, 1B and 1A), the software started to consult C9- After you. C2 nos frames 2132 e 10414, consultou C6 02/03 e leu A6 03- After you. C2 no frame 9287 (A3 19), the next change observed was A3 18, without C9 nem C6 So, A4 01 and wait before C2 not enough to identify a Scan window with FIFO. The time limit for 1870 ms of the backend is compatible with this sample. Expect a transition of A5 before C2 It would change the behavior observed and could prevent the shooting.
 
-Nas três sequências com FIFO do mesmo PCAP, o software oficial consultou A5 uma vez após o ACK de C2 e recebeu A5 01. A partir do primeiro OUT C9 e até o próximo A3, as três sequências tiveram 82, 12 e 28 consultas C9, respectivamente, sem nenhuma consulta A5 adicional. Entre consultas C9, o software manteve F3 e drenou com CA quando havia dados. Desde o commit `7e0f26b`, o LibreScope deixa de consultar A5 após publicar o primeiro lote completo. Em uma sessão de bancada de oito segundos com oito canais, um contador no ponto de envio da libusb registrou 122 comandos A5, 590 C9, 235 CA e 712 F3. Nenhum A5 foi enviado após o primeiro CA nessa sessão. Os 218 blocos passaram na verificação de estrutura, sequência e CRC. Contador, captura e log em `.work/scan-poll-counter/`.
+In the three sequences with FIFO of the same PCAP, the official software consulted A5 once after ACK of C2 and received A5 01. From the first OUT C9 and until the next A3, the three sequences had 82, 12 and 28 consultations C9, respectively, without any additional A5 queries. Between C9 queries, the software kept F3 and drained with CA when there was data. Since the `7e0f26b` commit, LibreScope will stop consulting A5 after publishing the first full batch. In an eight-second bench session with eight channels, an counter at the libusb sending point registered 122 commands A5, 590 C9, 235 CA and 712 F3. No A5 was sent after the first CA in this session. The 218 blocks passed the structure, sequence and CRC verification. Counter, capture and log on `.work/scan-poll-counter/`.
 
-Em quatro sessões físicas de dez segundos com oito canais (ordem anterior, atual, atual, anterior), os comandos A5 após o primeiro CA foram 810, 0, 0 e 755. Os tempos de CPU do processo no Windows, na mesma ordem, foram 78,1, 140,6, 156,3 e 421,9 ms. As quatro sessões gravaram 286–293 blocos e passaram na validação de estrutura, sequência e CRC. A dispersão de CPU entre as duas execuções anteriores impede estimar um ganho de CPU com esse ensaio curto. Executáveis, logs e LSREC em `.work/scan-poll-ab/`.
+In four ten-second physical sessions with eight channels (previous, current, previous), the A5 commands after the first CA were 810, 0, 0 and 755. The CPU times of the process on Windows, in the same order, were 78,1, 140,6, 156,3 and 421.9 ms. The four sessions recorded 286–293 blocks and passed the structure, sequence and CRC validation. The dispersion of CPU between the previous two executions prevents estimating a gain of CPU with this short test. Executable, logs and LSREC in `.work/scan-poll-ab/`.
 
-No mesmo hardware e configuração, quatro sessões de 30 s na ordem atual, anterior, anterior, atual consumiram 671,9, 843,8, 750,0 e 484,4 ms de CPU do processo. O tempo médio caiu de 796,9 para 578,1 ms (27,5% neste ensaio, duas observações por versão). Os comandos A5 após a primeira leitura CA foram 0, 2563, 2633 e 0. As quatro gravações, com 983–1001 blocos, passaram na validação de estrutura, sequência e CRC. Excluindo o primeiro bloco, a entrega ficou em 99,96–100,00 Sa/s por canal nas quatro sessões. A mediana entre entregas foi de 31,06–31,11 ms. O P99 observado foi de 32,18–32,33 ms na versão atual e de 32,72–44,22 ms na anterior. Os máximos das quatro sessões ficaram entre 46,45 e 47,67 ms. Essas medidas usam timestamps do host na entrega dos blocos. Logs e LSREC em `.work/scan-poll-ab-long/`.
+In the same hardware and configuration, four 30 sessions in the current, previous, previous, current order consumed 671,9, 843,8, 750,0 and 484.4 ms of CPU of the process. The average time dropped from 796,9 to 578.1 ms (27.5% in this trial, two observations per version). The A5 commands after the first reading CA were 0, 2563, 2633 and 0. The four recordings, with 983–1001 blocks, passed the structure, sequence and CRC validation. Excluding the first block, the delivery was on 99,96–100.00 Sa/s per channel in the four sessions. The median between deliveries was 31,06–31.11 ms. The P99 observed was 32,18–32.33 ms in the current version and 32,72–44.22 ms in the previous one. The maximum of the four sessions was between 46,45 and 47.67 ms. These measurements use host timestamps in delivering the blocks. Logs e LSREC em `.work/scan-poll-ab-long/`.
 
-Nos arquivos Linux de referência em `.work/references/hantek-1008c/evidence/linux-scan/20260829/`, a primeira contagem A3=1A de `20260829T052447Z_official-scan.json.gz` anunciou 2992 bytes, mas a sonda recebeu 64 bytes em um CA e a consulta seguinte devolveu zero. Nos outros 303 registros desse arquivo e nos 352 da série A3=1C (`20260829T054750Z_official-scan.json.gz`), `observed_bytes` coincidiu com `c9_before`. A comparação de contagens confirma o caráter excepcional da primeira indicação nessa série. Como a sonda consultou C9 novamente após um único CA, esse registro não determina o que ocorreria com CA consecutivos. Os dados usados pela análise de tom da referência são de regime estacionário e não estabelecem continuidade na partida.
+In the reference Linux files in `.work/references/hantek-1008c/evidence/linux-scan/20260829/`, the first A3=1A `20260829T052447Z_official-scan.json.gz` account announced 2992 bytes, but the probe received 64 bytes in a CA and the next query returned zero. In the other 303 records of that file and in the 352 series A3=1C (`20260829T054750Z_official-scan.json.gz`), `observed_bytes` coincided with `c9_before`. The comparison of counts confirms the exceptional character of the first indication in that series. As the probe consulted C9 again after a single CA, this record does not determine what would happen with consecutive CA. The data used by the reference tone analysis are stationary regime and do not establish continuity in the start.
 
-Em dez partidas consecutivas no mesmo handle USB no Windows, com a configuração da sonda Scan de dois canais e 2,5 s por partida, os primeiros C9 anunciaram de 3004 a 3012 bytes. Nenhum pacote foi isolado e todas as partidas entregaram 988–990 pontos no CH1. O valor 2992 é divisível por 16 e pode representar linhas completas em larguras Scan de 1, 2, 4 e 8 vias (em seis vias sobram quatro bytes). A geometria, portanto, não permite distinguir o caso excepcional de uma contagem comum com o mesmo valor. O ensaio não reproduziu 2992. Fonte e log em `.work/scan-physical-restart/marker.cpp` e `marker.log`.
+In ten consecutive matches on the same handle USB on Windows, with the two-channel Scan probe configuration and 2.5 s per match, the first C9 announced from 3004 to 3012 bytes. No package was isolated and all matches delivered 988–990 points in CH1. The 2992 value is divisible by 16 and can represent complete lines in Scan widths of 1, 2, 4 and 8 pathways (in six pathways there are four bytes). Geometry therefore does not allow distinguishing the exceptional case from a common count with the same value. The test did not reproduce 2992. Source and log on `.work/scan-physical-restart/marker.cpp` and `marker.log`.
 
-As sequências completas e os valores nominais acima vêm do projeto independente `hantek-1008c` em `23d4c23` e de seu driver libsigrok em `cc935c7`. Na bancada Linux desse projeto, uma primeira resposta `C9 = 0B B0` foi consumida por um único `CA`. O backend isola a primeira indicação de 2.992 bytes quando ainda não há amostras nem bytes pendentes. Uma repetição imediata resulta em erro de integridade. Nas demais leituras, o backend drena o número de bytes indicado, reúne linhas repartidas e sinaliza erro se a contagem ultrapassar a janela de 8.000 bytes.
+The complete sequences and the nominal values above come from the independent `hantek-1008c` project in `23d4c23` and its libsigrok driver in `cc935c7`. On the Linux bench of this project, a first `C9 = 0B B0` response was consumed by a single `CA`. The backend isolates the first indication of 2,992 bytes when there are no samples or bytes pending. An immediate repetition results in integrity error. In the other readings, the backend drains the specified bytes, gathers divided lines and signals error if counting exceeds the 8,000 bytes window.
 
-No Ghidra, `dsoHTMiniReadScanData` em `0x10004E30` chama `dsoReadScanRollData` em `0x100055E0` com modo 1. Essa rotina limita a contagem de bytes de `C9` a 8.000 e envia um `CA` por grupo de até 64 bytes, incluindo o último grupo parcial. Assim, para uma resposta de 96 bytes, solicita dois pacotes de 64 bytes e devolve 48 palavras. O daemon informa a última contagem acima de 64 bytes.
+In Ghidra, `dsoHTMiniReadScanData` in `0x10004E30` calls `dsoReadScanRollData` in `0x100055E0` with 1 mode. This routine limits the byte count of `C9` to 8.000 and sends one `CA` per group up to 64 bytes, including the last partial group. Thus, for a 96 bytes response, it requests two packages of 64 bytes and returns 48 words. Daemon informs the last count above 64 bytes.
 
-Na bancada Windows com oito canais, a sonda introduziu uma pausa de 95 ms após doze contagens positivas. O Hantek respondeu `C9 = 00 B0` (176 bytes). Três comandos `CA` consecutivos retornaram 64 bytes cada. O prefixo de 176 bytes continha onze linhas completas: CH1 variou entre 2.175 e 2.176 counts, com valores distintos e estáveis nos outros canais. Os últimos 16 bytes eram zero. A sonda empregava o backend anterior, que reportou overflow depois de registrar os três pacotes. O replay da correção verifica separadamente uma contagem de 96 bytes, a ordem dos dois comandos, o conteúdo por canal e a exclusão do preenchimento. Registro local: `.work/scan-count-study-20261123-001359/reconnected-002257.txt`.
+On the eight-channel Windows bench, the probe introduced a 95 ms pause after twelve positive counts. Hantek responded `C9 = 00 B0` (176 bytes). Three consecutive `CA` commands returned 64 bytes each. The 176 bytes prefix contained eleven complete lines: CH1 ranged from 2.175 to 2,176 counts, with distinct and stable values in other channels. The last 16 bytes were zero. The probe used the previous backend, which reported overflow after registering the three packages. The correction replay separately checks a 96 bytes count, the order of the two commands, the content per channel and the deletion of the fill. Registro local: `.work/scan-count-study-20261123-001359/reconnected-002257.txt`.
 
-Nas duas capturas do aplicativo proprietário fornecidas não constam comandos `C7`, `C8`, `C9` ou `CA`. O replay estrito verifica a ordem das transações. A bancada Windows com WinUSB também exercitou os dois modos em oito canais com `A3 1A`, ADC bruto e gravação headless.
+The two captures of the given proprietary application do not contain `C7`, `C8`, `C9` or `CA` commands. The strict replay checks the order of transactions. The Windows bench with WinUSB also exercised both modes in eight channels with `A3 1A`, ADC gross and headless recording.
 
-| Modo | Duração solicitada | Blocos verificados | Amostras somadas dos oito canais | Pico da fila |
+| Mode | Duration requested | Verified blocks | Samples added from the eight channels | Queue Peak |
 | --- | ---: | ---: | ---: | ---: |
 | Roll | 10 s | 380 | 7.224 | 1/8 |
 | Roll | 30 s | 1.144 | 21.416 | 1/8 |
 | Scan | 3 s | 40 | 880 | 1/8 |
 
-Nos três arquivos, a verificação por streaming confirmou sequência, contagem, estrutura e CRC. Em uma segunda sessão Scan, solicitada por 10 s, o backend interrompeu a aquisição após 122 blocos e 2.688 amostras. O processo retornou 1, com um pacote Scan isolado, pico de fila de 1/8 e zero descartes na fila. No backend anterior, esse erro ocorria quando a contagem de `C9` ultrapassa 64 bytes durante o fluxo. O valor exato de `C9` e o conteúdo de `CA` dessa sessão não foram registrados. Os logs e arquivos locais estão em `.work/roll-duration-20261123-001117/`.
+In the three files, streaming verification confirmed sequence, count, structure and CRC. In a second Scan session, requested by 10 s, the backend interrupted the acquisition after 122 blocks and 2,688 samples. The process returned 1, with an isolated Scan package, 1/8 queue peak and zero discards in the queue. In the previous backend, this error occurred when the `C9` count exceeds 64 bytes during the stream. The exact value of `C9` and the contents of `CA` of this session were not recorded. The local logs and files are in `.work/roll-duration-20261123-001117/`.
 
-Após reconectar a VM, três processos independentes do daemon Windows sem Qt gravaram oito canais em ADC bruto, no índice de taxa 10. Cada processo releu o arquivo e confirmou a estrutura, a sequência e os CRCs. A ocupação máxima da fila foi de um dos oito blocos em cada sessão, com zero gaps e overruns reportados.
+After reconnecting the VM, three processes independent of the Windows daemon without Qt recorded eight channels in ADC gross in the 10 rate index. Each process reread the file and confirmed the structure, sequence and the CRCs. Maximum queue occupancy was one of the eight blocks in each session, with zero gaps and overruns reported.
 
-| Scan, duração solicitada | Blocos verificados | Amostras somadas dos oito canais |
+| Scan, requested duration | Verified blocks | Samples added from the eight channels |
 | --- | ---: | ---: |
 | 3 s | 41 | 880 |
 | 10 s | 292 | 6.616 |
 | 30 s | 992 | 22.616 |
 
-Na sessão de 30 s, o daemon registrou 80 bytes na última contagem C9 superior a 64. O aparelho permaneceu enumerado após fechar. A seguir, Triggered a 800 kSa/s agregados terminou sem blocos em duas janelas: cinco canais por 2 s e CH1 sozinho por 6 s. O daemon retornou 1 em ambas, com fila vazia. O Windows ainda enumerava o Hantek após o teste de cinco canais. Os logs não contêm as respostas individuais de A5. Para distinguir espera pelo disparo de estado residual do modo anterior, a próxima medição deve comparar as respostas A5 antes e depois de Scan com os mesmos parâmetros de CH1. Arquivos e logs locais em `.work/scan-headless-20261123-005645/`.
+In the 30 s session, the daemon registered 80 bytes in the last C9 count above 64. The device remained numbered after closing. Next, Triggered to 800 kSa/s aggregates finished without blocks in two windows: five channels by 2 s and CH1 alone by 6 s. The daemon returned 1 in both, with empty queue. Windows still listed Hantek after the five-channel test. The logs do not contain individual A5 responses. To distinguish between waiting for the residual state to fire from the previous mode, the next measurement should compare the A5 responses before and after Scan with the same CH1 parameters. Local files and logs in `.work/scan-headless-20261123-005645/`.
 
-### Espera pelo disparo e retorno de Scan para Triggered
+### Wait for the trigger and return from Scan to Triggered
 
-Na mesma bancada, uma sonda libusb armou Triggered a 800 kSa/s agregados e registrou 80 respostas consecutivas `A5 00` em cada configuração (1, 5, 6 e 7 canais). Depois de um único `C2` com ACK, os dois polls seguintes retornaram `A5 01` e `A5 02` em todas as quatro sessões. C6 anunciou zero bytes no banco 2 e 8.000 no banco 3. A sonda drenou o banco 3 e encontrou a onda quadrada de CH1. A origem da espera natural após Scan continua indeterminada.
+On the same bench, a libusb probe set Triggered to 800 kSa/s aggregates and recorded 80 respostas consecutivas `A5 00` in each configuration (1, 5, 6 e 7 channels). After a single `C2` with ACK, the following two polls returned `A5 01` e `A5 02` in all four sessions. C6 announced zero bytes in the bank 2 e 8.000 in the bank 3The probe drained the seat. 3 and found the square wave of CH1. The origin of natural waiting after Scan remains undetermined.
 
-O backend usa o relógio monotônico para aplicar a opção existente `TriggerConfig::auto_trigger`. Cada janela espera pelo disparo natural. Se, decorridos 500 ms desde o armamento, A5 ainda indicar estado zero, o modo automático envia C2 uma vez e segue consultando A5 até a memória estar pronta. Os 500 ms são uma escolha do software. Com `auto_trigger=false`, o backend aguarda o disparo natural ou a parada pelo cliente. O replay estrito cobre ambos os caminhos e uma nova resposta pendente após C2.
+The backend uses the monotonic clock to apply the existing `TriggerConfig::auto_trigger` option. Each window waits for the natural shooting. If, after 500 ms from the armament, A5 still indicates zero status, the automatic mode sends C2 once and then consults A5 until the memory is ready. 500 ms are a software choice. With `auto_trigger=false`, the backend awaits the natural shooting or stopping by the client. The strict replay covers both paths and a new pending response after C2.
 
-O daemon headless gravou e verificou sessões físicas de 3 s na ordem CH1 Triggered, Scan em oito canais e CH1 Triggered novamente, seguidas por Triggered em cinco, seis e sete canais. Scan produziu 40 blocos. Cada sessão Triggered produziu cinco blocos. Medimos os períodos entre bordas ascendentes dentro de cada bloco usando histerese de 25% a 75% da excursão de CH1. Cada sessão forneceu vinte períodos.
+The headless daemon recorded and verified physical sessions of 3 s in order CH1 Triggered, Scan in eight channels and CH1 Triggered again, followed by Triggered in five, six and seven channels. Scan produced 40 blocks. Each Triggered session produced five blocks. We measured the periods between ascending edges within each block using 25% hysteresis to 75% from the CH1 tour. Each session provided twenty periods.
 
-| Canais ativos | Pontos por canal e bloco | Palavras da última linha parcial por bloco | Período medido de CH1 (pontos) |
+| Active channels | Points per channel and block | Words of the last partial line per block | Measured period of CH1 (points) |
 | ---: | ---: | ---: | --- |
-| 1 (antes e depois de Scan) | 4.000 | 0 | 800 |
+| 1 (before and after Scan) | 4.000 | 0 | 800 |
 | 5 | 666 | 4 | 133 ou 134 |
 | 6 | 666 | 4 | 133 ou 134 |
 | 7 | 500 | 0 | 100 |
 
-Os períodos correspondem à referência de aproximadamente 1 kHz usando a largura física de 1, 6, 6 e 8 posições, respectivamente. Em cinco e seis canais o arquivo preservou as quatro palavras restantes de cada última linha. O instrumento permaneceu presente após o fechamento. Logs, bancos brutos e arquivos LSREC em `.work/trigger-poll-20261123-010001/`.
+The periods correspond to the reference of approximately 1 kHz using the physical width of 1, 6, 6 and 8 positions, respectively. In five and six channels the file preserved the remaining four words of each last line. The instrument remained present after closing. Logs, raw banks and LSREC files in `.work/trigger-poll-20261123-010001/`.
 
-### Nível de disparo natural no CH1
+### Natural shooting level in CH1
 
-No ensaio seguinte, mantivemos a referência quadrada em CH1, oito canais ativos, faixa de ±20 V e 800 kSa/s agregados. A sonda armou e consultou A5 até 80 vezes por janela, sem disparo forçado. A posição horizontal do frame 22933 de captura1 e a seleção de borda/fonte do frame 22925 ainda deixaram A5 em zero. Com o nível do frame 22937 (`AB 07 D8`, código 2008), a memória ficou pronta no segundo poll, com 4.000 bytes em cada banco e período de 100 pontos no CH1. Alternamos apenas o nível entre 2400 e 2008 duas vezes. Ambas as janelas a 2400 ficaram pendentes e ambas a 2008 dispararam.
+In the next trial, we kept the square reference in CH1, eight active channels, ±20 V range and 800 kSa/s aggregate. The probe set up and consulted A5 until 80 times by window, without forced firing. The horizontal position of the 22933 frame capture1 and the borda/fonte selection of the 22925 frame still left A5 at zero. With the 22937 frame level (`AB 07 D8`, 2008 code), the memory was ready in the second poll, with 4,000 bytes in each bank and 100 points period in the CH1. We only switch the level between 2400 and 2008 twice. Both windows to 2400 were left hanging and both 2008 fired.
 
-Na varredura discreta com passo de 32 códigos entre 1952 e 2208, houve disparo de 1984 até 2176 inclusive. Nas duas extremidades (1952 e 2208), os 80 polls terminaram em espera. Esses limites pertencem à unidade, à faixa e ao sinal ensaiados. O valor anterior do DAC na sessão que originalmente ficou pendente é desconhecido.
+In the discrete scan with 32 pass codes between 1952 and 2208, 1984 fired until 2176 included. In the two ends (1952 and 2208), the 80 polls ended on hold. These limits belong to the unit, track and signal tested. The previous value of DAC in the session that was originally pending is unknown.
 
-Ao iniciar Triggered, o backend agora converte o nível em volts pelo inverso da conversão nominal das amostras do canal (faixa, atenuação e offset), valida o intervalo de 12 bits e aplica AB. A confirmação por ACK é reutilizada durante a mesma conexão enquanto o código calculado permanece igual. Na configuração padrão, 0 V corresponde ao código 2048. A calibração absoluta do limiar nas demais faixas e canais segue pendente.
+When starting Triggered, the backend now converts the level into volts by the inverse of nominal channel sample conversion (track, attenuation and offset), validates the 12 bit range and applies AB. Confirmation by ACK is reused during the same connection while the calculated code remains the same. In the default setting, 0 V corresponds to the 2048 code. Absolute threshold calibration in the other tracks and channels remains pending.
 
-Partindo do código 2400, com a espera confirmada, o daemon corrigido adquiriu 49 blocos de Triggered normal, 42 de Scan e 48 ao retornar para Triggered normal. Cada sessão durou 3 s e cada arquivo passou na verificação de sequência e CRC. Arquivos locais em `.work/natural-trigger-20261123-010602/`.
+Starting from the code 2400, with the wait confirmed, the corrected daemon acquired normal Triggered 49 blocks, Scan 42 and 48 when returning to normal Triggered. Each session lasted 3 s and each file passed in sequence check and CRC. Local files in `.work/natural-trigger-20261123-010602/`.
 
-### Fonte e borda do disparo físico
+### Physical source and firing edge
 
-#### Janela de disparo do CH1 por faixa
+#### CH1 shooting window per track
 
-Em 23/11/2026, a referência permaneceu ligada ao CH1 durante a varredura das três faixas A2. Cada ensaio abriu a interface, selecionou oito canais a 800 kSa/s agregados, configurou CH1 ascendente e armou uma janela natural. A sonda consultou A5 até 80 vezes com espera de 5 ms entre consultas pendentes. Cada disparo entregou dois bancos de 4.000 bytes. Na primeira série, todos os períodos medidos nas janelas prontas foram de 100 pontos (1 kHz nominal).
+In 23/11/2026, the reference remained connected to the CH1 during the scan of the three A2 tracks. Each test opened the interface, selected eight channels to 800 kSa/s aggregates, configured CH1 ascending and armed a natural window. The probe consulted A5 up to 80 times with waiting for 5 ms between pending queries. Each shot delivered two 4,000 bytes banks. In the first series, all the periods measured in the ready windows were 100 points (1 kHz nominal).
 
-| Faixa do CH1 | Códigos AB com disparo na primeira série | Códigos AB pendentes após 80 consultas |
+| CH1 Track | AB codes with first-series firing | AB codes pending after 80 queries |
 | --- | --- | --- |
 | ±400 mV | 2048, 2304, 3072, 3840, 4080 | 1536 |
-| ±2,5 V | 2048, 2304, 3072 | 1536, 3840, 4080 |
+| ±2.5 V | 2048, 2304, 3072 | 1536, 3840, 4080 |
 | ±20 V | 2048 | 1536, 2304, 3072, 3840, 4080 |
 
-Em ±400 mV, o ADC atingiu 4095 em todas as janelas prontas da primeira série. Na busca pela borda inferior, 1872 ficou pendente nas três tentativas e 1888 disparou nas três. Em ±2,5 V houve resultados mistos perto das duas bordas. Em três tentativas por código, 1856 e 3708 dispararam duas vezes cada e 3720 disparou uma vez. Esses ensaios delimitam a região de disparo desta unidade em códigos, com saturação na menor faixa. A calibração em volts requer uma medida independente da amplitude. Ao final, a sonda restaurou CH1 a ±20 V e confirmou um novo disparo com AB=2048. Scripts, respostas e bancos em `.work/range-trigger-20261123-014043/`.
+In ±400 mV, the ADC reached 4095 on all windows ready in the first series. In the search for the lower edge, 1872 was pending in the three attempts and 1888 shot at the three. In ±2.5 V there were mixed results near the two edges. In three attempts by code, 1856 and 3708 fired twice each and 3720 fired once. These tests delimit the firing region of this unit in codes, with saturation in the lowest range. Volt calibration requires an independent measurement of amplitude. At the end, the probe restored CH1 to ±20 V and confirmed a new shot with AB=2048. Scripts, replies and banks in `.work/range-trigger-20261123-014043/`.
 
-#### Ganho relativo de CH1 entre duas faixas
+#### CH1 relative gain between two tracks
 
-Em 23/11/2026, seis capturas alternaram CH1 entre ±2,5 V e ±20 V, mantendo a mesma referência de bancada, oito canais, A3=0x11 e disparo natural ascendente com AB=2048. Cada captura entregou 500 pontos de CH1 e quatro períodos de 100 pontos. Para reduzir a influência das bordas e do ruído, medimos a diferença entre o terceiro e o primeiro quartis das contagens de cada janela.
+In 23/11/2026, six captures alternated CH1 between ±2.5 V and ±20 V, maintaining the same bench reference, eight channels, A3=0x11 and ascending natural shooting with AB=2048. Each capture delivered 500 points of CH1 and four periods of 100 points. To reduce the influence of edges and noise, we measured the difference between the third and first quartiles of the counts of each window.
 
-Em ±2,5 V, as três excursões foram 1.685, 1.685 e 1.686 contagens. Em ±20 V, foram 196 nas três capturas. A razão das medianas foi 8,60, cerca de 7,5% acima da razão nominal de 8 entre as sensibilidades. Todos os códigos de CH1 ficaram entre 1.839 e 3.733. Esse ensaio mede a resposta relativa desta unidade e deixa em aberto o ganho absoluto de cada faixa. A última captura confirmou o retorno a ±20 V. Bancos e cálculo em `.work/relative-gain-20261123-085449/`.
+In ±2.5 V, the three tours were 1.685, 1.685 and 1,686 counts. In ±20 V, were 196 in the three catches. The ratio of the medians was 8,60, about 7.5% above the nominal ratio of 8 among the sensitivities. All CH1 codes were between 1.839 and 3.733. This test measures the relative response of this unit and leaves open the absolute gain of each range. The last capture confirmed the return to ±20 V. Banks and calculation in `.work/relative-gain-20261123-085449/`.
 
-#### Seleção de fonte e borda
+#### Font and border selection
 
-Em oito canais e 800 kSa/s agregados, a sonda manteve a referência quadrada em CH1, AB=2048 e a posição horizontal do frame 22933 de captura1. Cada janela natural continha 500 pontos por canal. Nas três capturas com `C1 00 00`, a transição central de CH1 foi ascendente no índice 248 ou 249 (base zero). Nas duas com `C1 00 01`, foi descendente nos mesmos índices. Com `C1 01 00` e a referência ainda em CH1, o aparelho respondeu A5 00 em 80 consultas consecutivas. O ensaio confirma ambas as bordas em CH1. Para confirmar positivamente a correspondência de cada outra fonte física, é preciso aplicar a referência à respectiva entrada.
+In eight channels and 800 kSa/s aggregates, the probe maintained the square reference in CH1, AB=2048 and the horizontal position of the 22933 frame of capture1. Each natural window contained 500 points per channel. In the three catches with `C1 00 00`, the central transition of CH1 was up in the 248 or 249 index (zero base). In both with `C1 00 01`, it was down in the same indices. With `C1 01 00` and the reference still in CH1, the device answered A5 00 in 80 consecutive consultations. The test confirms both edges in CH1. To confirm positively the correspondence of each other physical source, the reference to the respective entry must be applied.
 
-O backend programa a fonte e a borda de TriggerConfig antes de armar Triggered. Mantém o último C1 confirmado pela unidade separado do último nível AB. O replay estrito cobre cinco aquisições na mesma conexão, incluindo repetição idêntica, mudança de borda, mudança de fonte e mudança isolada de nível. Em bancada, após deixar `C1 01 00` aplicado e confirmar a espera, o daemon abriu uma nova sessão com CH1 e borda ascendente em modo normal. Em três segundos verificou 47 blocos e 188.000 amostras agregadas, com zero gaps e overruns reportados. Nos 47 blocos a maior transição de CH1 entre os índices 235 e 264 foi ascendente, no índice 248 (16 blocos), 249 (30) ou 250 (1). Registros locais em `.work/edge-study-20261123-010900/`.
+The backend program the source and edge of TriggerConfig before arming Triggered. Keeps the last C1 confirmed by separate unit from the last level AB. The strict replay covers five acquisitions on the same connection, including identical repetition, border change, font change, and isolated level change. On the bench, after leaving `C1 01 00` applied and confirming the wait, the daemon opened a new session with CH1 and ascending edge in normal mode. In three seconds checked 47 blocks and 188.000 aggregate samples, with zero gaps and overruns reported. In 47 blocks the largest transition of CH1 between the 235 and 264 indices was ascending, in the 248 index (16 blocks), 249 (30) or 250 (1). Local records on `.work/edge-study-20261123-010900/`.
 
-### Roll com três, cinco e sete canais
+### Roll with three, five and seven channels
 
-Com a referência quadrada em CH1 e A3=18, a leitura direta de C8 mostrou linhas de 5, 7 e 9 palavras para 3, 5 e 7 canais ativos. A0 programava respectivamente 4, 6 e 8 posições físicas. Em cada caso, as primeiras posições da linha correspondiam aos canais habilitados. A interpretação anterior, com uma palavra a menos por linha, misturava a referência e os valores auxiliares nos canais. Os CRCs do LSREC verificam os bytes já gravados e não detectam essa troca. Arquivos Roll de versões anteriores com 3, 5 ou 7 canais podem ter canais misturados e taxa por canal incorreta. Parte das palavras originais foi descartada durante a separação dos canais.
+With the square reference in CH1 and A3=18, direct reading of C8 showed lines of 5, 7 and 9 words for 3, 5 and 7 active channels. A0 was programming 4, 6 and 8 physical positions respectively. In each case, the first positions of the line corresponded to the enabled channels. The previous interpretation, with one word less per line, mixed the reference and auxiliary values in the channels. CRCs of LSREC check the already recorded bytes and do not detect such exchange. Roll files from previous versions with 3, 5 or 7 channels can have mixed channels and incorrect channel rate. Part of the original words were discarded during channel separation.
 
-O daemon passou a usar a mesma largura para montar as linhas entre pacotes USB, separar os canais e gravar a taxa por canal. Na bancada Windows, as três sessões de cinco segundos abaixo passaram na verificação. O sinal em CH1 ocupou cerca de 222 contagens ADC de pico a pico e cada um dos demais canais variou no máximo cinco contagens.
+The daemon started using the same width to mount the lines between USB packages, separate the channels and save the rate per channel. On the Windows bench, the three five-second sessions below passed the scan. The CH1 signal occupied about 222 ADC counts from peak to peak and each of the other channels varied at maximum five counts.
 
-| Canais | Palavras por linha | Blocos | Nominal (Sa/s por canal) | Entrega observada (Sa/s por canal) |
+| Channels | Words per line | Blocks | Nominal (Sa/s per channel) | Observed delivery (Sa/s per channel) |
 | ---: | ---: | ---: | ---: | ---: |
 | 3 | 5 | 370 | 802,400 | 796,802 |
 | 5 | 7 | 281 | 573,143 | 569,264 |
 | 7 | 9 | 265 | 445,778 | 442,800 |
 
-A taxa de entrega divide os pontos posteriores ao primeiro bloco pelo intervalo de escrita entre o primeiro e o último bloco. Com oito canais, sessões de dez segundos entregaram 442,656 Sa/s por canal no índice 8 e 221,743 no índice 9. O desvio entre entrega e taxa nominal nestes testes curtos não constitui calibração de clock. Dados e logs em `.work/roll-rates-20261123-011437/`.
+The delivery rate divides the points after the first block by the writing interval between the first and last block. With eight channels, ten-second sessions delivered 442,656 Sa/s per channel in the 8 and 221,743 index in the 9 index. The deviation between delivery and nominal rate in these short tests does not constitute clock calibration. Data and logs in `.work/roll-rates-20261123-011437/`.
 
-#### Palavras adicionais em máscaras esparsas
+#### Additional words in sparse masks
 
-Em A3=18 com três canais ativos, o agrupamento de cinco palavras preservou a referência apenas na coluna de CH1. As palavras 4 e 5 ficam fora dos canais publicados. A quinta acompanhou a mudança de faixa do CH5 nas máscaras 145 e 25, inclusive quando a posição publicada desse canal mudou da segunda para a terceira. Em nove capturas, a diferença absoluta entre a quinta palavra e a palavra de CH5 ficou em até 3 contagens na faixa ±20 V e até 9 na faixa ±400 mV. As palavras nem sempre eram iguais. No controle, mudar a faixa do CH8 deslocou somente sua coluna. Com CH5 fora da máscara, a quinta palavra continuou presente. Essas medições mostram uma associação com a faixa de CH5 nesta unidade. A origem e o instante de amostragem das palavras adicionais ainda não foram determinados. [Ensaios de bancada](../architecture/engineering-priorities.md#próximos-ensaios-em-ordem-de-prioridade)
+In A3=18 with three active channels, the five-word grouping preserved the reference only in the CH1 column. The words 4 and 5 are out of the published channels. The fifth followed the change of the CH5 track on the masks 145 and 25, including when the published position of this channel changed from the second to the third. In nine catches, the absolute difference between the fifth word and the word of CH5 was up to 3 counts in the ±20 V range and up to 9 in the ±400 mV range. Words weren't always the same. In the control, changing the track of CH8 moved only your column. With CH5 out of the mask, the fifth word remained present. These measurements show an association with the CH5 range in this unit. The origin and sampling time of the additional words have not yet been determined. [Bench tests](../architecture/engineering-priorities.md#next-tests-in-order-of-priority)
 
-Na sessão Roll com máscara 145 em `.work/roll-sparse-wire/`, o dump bruto `roll-wire.bin` e o LSREC `geometry-140459.lsrec` contêm as mesmas 3966 linhas ao longo de 327 blocos gravados. Comparei cada um dos 11.898 valores publicados com as três primeiras palavras da linha convertidas pela fórmula nominal de ±20 V. A maior diferença foi 8,11 × 10⁻⁸ V, compatível com a representação float32. Esse teste verifica a conversão e a ordem no arquivo. A exatidão em volts depende da calibração do aparelho.
+In the 145 masked roll session in `.work/roll-sparse-wire/`, the raw dump `roll-wire.bin` and the LSREC `geometry-140459.lsrec` contain the same 3966 lines along the 327 recorded blocks. I compared each of the 11.898 values published with the first three words of the line converted by the nominal formula of ±20 V. The biggest difference was 8,11 × 10−8 V, compatible with the float32 representation. This test verifies the conversion and order in the file. The accuracy in volts depends on the device calibration.
 
-Nas nove capturas de mudança de faixa com máscaras 145 e 25, a mesma comparação amostra a amostra cobriu 63.801 valores gravados. Usamos 0,2 mV por contagem apenas na coluna configurada para ±400 mV e 10 mV por contagem nas demais. A diferença máxima entre o LSREC e o cálculo a partir do dump foi de 8,59 × 10⁻⁸ V. Os dumps e LSREC estão em `.work/roll-sparse-wire/ranges/`, `reordered/` e `ch8-control/`.
+In the nine range change captures with 145 and 25 masks, the same sample comparison covered 63.801 recorded values. We used 0.2 mV per count only in the column configured for ±400 mV and 10 mV per count in the others. The maximum difference between LSREC and the calculation from the dump was 8,59 × 10−8 V. The dumps and LSREC are in `.work/roll-sparse-wire/ranges/`, `reordered/` and `ch8-control/`.
 
-Um microbenchmark Windows com MinGW em `-O3` repetiu 12.000 vezes a separação do dump Roll de máscara 145 (3966 linhas por iteração), reutilizando os buffers de saída. A mediana de três execuções foi 451,44 ms antes e 149,28 ms depois de percorrer as linhas e pular as palavras adicionais. Os seis resultados tiveram o mesmo checksum. O ensaio mede a rotina isolada e não inclui transporte USB ou escrita LSREC. Fonte, executáveis e log em `.work/roll-deinterleave-ab/`.
+A Windows microbenchmark with MinGW in `-O3` repeated 12.000 times the separation of the masked roll dump 145 (3966 lines per iteration), reusing the output buffers. The median of three executions was 451.44 ms before and 149.28 ms after going through the lines and skip the additional words. The six results had the same checksum. The test measures the isolated routine and does not include transport USB or writing LSREC. Source, executables and log in `.work/roll-deinterleave-ab/`.
 
-Ao repetir o microbenchmark com os 327 tamanhos de lote do LSREC da mesma sessão, a mediana de três execuções caiu de 452,79 ms para 195,98 ms. Cada execução fez 12.000 passagens sobre esses lotes. O checksum foi igual nas seis execuções. A medição segue isolada do transporte e do disco. Fonte e resultados em `.work/roll-deinterleave-ab/batches.cpp` e `batches.log`.
+When repeating the microbenchmark with the 327 batch sizes of the LSREC of the same session, the median of three executions dropped from 452.79 ms to 195.98 ms. Each execution made 12.000 passes on these batches. Checksum was the same in the six executions. Measurement follows isolated from transport and disk. Source and results in `.work/roll-deinterleave-ab/batches.cpp` and `batches.log`.
 
-Na comparação física de ponta a ponta no Windows, quatro sessões de dez segundos em Roll, índice 8, máscara 145 e ADC bruto foram executadas na ordem anterior, atual, atual, anterior. A versão atual incluiu percurso por linha, pré-alocação por canal e índices na pilha. A CPU total foi de 343,75, 609,38, 312,50 e 125,00 ms, respectivamente. Todas passaram na validação e gravaram 23.829–23.871 amostras agregadas. A dispersão do custo total e o número de repetições limitam a conclusão a respeito de CPU no daemon. Resultados em `.work/roll-end-to-end-ab/`.
+In the end-to-end physical comparison in Windows, four ten-second sessions in Roll, 8 index, 145 mask and ADC raw were executed in the previous, current, previous order. The current version included route by line, channel pre-allocation and stack indexes. The total CPU was 343,75, 609,38, 312,50 and 125.00 ms, respectively. All passed validation and recorded 23.829–23.871 aggregate samples. The dispersion of the total cost and the number of repetitions limit the conclusion regarding CPU in daemon. Results on `.work/roll-end-to-end-ab/`.
 
-Com vetores novos a cada lote, os microbenchmarks de 2500 passagens mediram medianas de 541,58 ms antes do percurso por linhas, 469,72 ms com o percurso e 128,86 ms com a reserva de espaço por canal. A redução total corresponde a cerca de 0,50 µs por lote nesse dump de 327 lotes. Extrapolada para a cadência da captura original de cinco segundos, equivale a cerca de 0,033 ms por segundo de aquisição. Essa estimativa é pequena diante da dispersão do tempo de CPU no ensaio de ponta a ponta. Logs em `.work/roll-deinterleave-ab/alloc.log` e `reserved.log`.
+With new vectors for each batch, the 2500 microbenchmarks measured medians of 541.58 ms before the route by lines, 469.72 ms with the route and 128.86 ms with the reserve of space per channel. The total reduction corresponds to about 0,50 μs per batch in this dump of 327 batches. Extrapolated to the cadence of the original capture of five seconds, it is equivalent to about 0.033 ms per second of acquisition. This estimate is small in view of the time dispersion of CPU in the end to end test. Logs in `.work/roll-deinterleave-ab/alloc.log` and `reserved.log`.
 
-### Scan com três, cinco e sete canais
+### Scan with three, five and seven channels
 
-Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
+On the bench with only CH1 connected to the reference, the probe read the raw flow of CA with A3=1A and the first 3, 5 or 7 active channels. In each test, we grouped the first batch and the rest of the flow separately. The widths of 4, 6 and 8 words kept the signal in the first position and the other stable inputs. Grouping by the number of active channels mixed levels of CH1 in all columns. The previous interpretation also affected the channel rate recorded in the Scan files of these three settings.
 
-Com a correção, três sessões headless de seis segundos passaram na verificação de sequência e CRC. A excursão de CH1 foi de 218 a 221 contagens ADC; os demais canais variaram no máximo cinco contagens.
+With the correction, three six-second headless sessions passed the sequence check and CRC. The CH1 tour was from 218 to 221 ADC counts; the other channels varied by a maximum of five counts.
 
-| Canais | Palavras por linha | Blocos | Nominal (Sa/s por canal) | Entrega observada (Sa/s por canal) |
+| Channels | Words per line | Blocks | Nominal (Sa/s per channel) | Observed delivery (Sa/s per channel) |
 | ---: | ---: | ---: | ---: | ---: |
 | 3 | 4 | 224 | 200,000 | 200,048 |
 | 5 | 6 | 221 | 133,333 | 133,585 |
 | 7 | 8 | 152 | 100,000 | 100,157 |
 
-A taxa observada usa os pontos posteriores ao primeiro bloco e o intervalo de escrita entre o primeiro e o último bloco. O primeiro bloco continha respectivamente 140, 244 e 77 pontos por canal. O ensaio comprova o alinhamento desses lotes; a origem temporal das primeiras amostras continua em investigação. Arquivos locais em `.work/scan-width-20261123-011819/`.
+The observed rate uses the points after the first block and the writing interval between the first and last block. The first block contained respectively 140, 244 and 77 points per channel. The test proves the alignment of these batches; the temporal origin of the first samples remains under investigation. Local files in `.work/scan-width-20261123-011819/`.
 
-## Janela horizontal em Triggered
+## Triggered Horizontal Window
 
-A chamada do Scope.exe em `00435135` passa base 0x11, oito canais e posição de 50% a `dsoSetHTrigPos`. Na DLL, a rotina em `10006CC0` calcula os três campos de AC. A profundidade usada nesse cálculo vale 3750, 3703 e 3571 nas bases 0x14, 0x15 e 0x16, respectivamente, e 4000 nas demais bases Triggered suportadas. O primeiro campo é o dobro da posição inteira por canal. Abaixo de 0x18, os grupos de três, cinco e sete canais ocupam quatro, seis e oito vias. A base 0x0F fixa a posição em 50%. A partir de 0x18, ambos os campos temporais valem 1. Esses parâmetros descrevem a janela de disparo. A medição do clock do ADC continua separada.
+The Scope.exe call in `00435135` passes 0x11 base, eight channels and position from 50% to `dsoSetHTrigPos`. In DLL, the `10006CC0` routine calculates the three AC fields. The depth used in this calculation is 3750, 3703 and 3571 in the 0x14, 0x15 and 0x16 databases, respectively, and 4000 in the other Triggered supported databases. The first field is twice the entire position per channel. Below 0x18, groups of three, five and seven channels occupy four, six and eight pathways. The 0x0F base fixes the position to 50%. From 0x18, both time fields are valid for 1. These parameters describe the shooting window. The ADC clock measurement remains separate.
 
-Em 23/11/2026, a sonda marcou a memória com uma captura rápida em ±400 mV, retornou a ±20 V e aplicou o AC calculado para 50%. Nas bases 0x15, 0x16 e 0x17, fez duas capturas por borda com um e oito canais. As 24 janelas continham 4000 palavras cada, sem nenhum código ADC acima do limiar do marcador (3000). A captura de controle na base rápida 0x11 também completou nas duas larguras. Com oito canais em 0x17, a referência de 1 kHz é insuficiente para validar a posição absoluta da borda por causa do aliasing.
+In 23/11/2026, the probe marked the memory with a quick capture in ±400 mV, returned to ±20 V and applied the AC calculated for 50%. On the 0x15, 0x16 and 0x17 bases, it made two catches per edge with one and eight channels. The 24 windows contained 4000 words each, without any ADC code above the marker threshold (3000). The control capture at the fast base 0x11 also completed in both widths. With eight channels in 0x17Z, the 1 kHz reference is insufficient to validate the absolute edge position because of the aliaing.
 
-O daemon headless gravou três blocos por combinação das mesmas três bases, um e oito canais, disparo normal e automático. Os 12 arquivos passaram pela verificação de estrutura, sequência e CRC. Bancos brutos, resultados por borda e gravações em `.work/center-vendor-20261123-075540/`. O backend reutiliza o último AC confirmado por ACK até que uma nova janela exija outros bytes ou que a conexão seja reaberta.
+The headless daemon recorded three blocks by combination of the same three bases, one and eight channels, normal and automatic shooting. The 12 files passed by structure, sequence and CRC. Raw banks, edge results and recordings in `.work/center-vendor-20261123-075540/`. The backend reuses the last AC confirmed by ACK until a new window requires other bytes or the connection is reopened.
 
-Com CH1 na referência de 1 kHz e limiar de análise de 2090 contagens ADC, medimos a borda da polaridade selecionada mais próxima da divisão entre bancos. A série usou posições de 50%, 13%, 37%, 61%, 87% e retorno a 50%, duas repetições por borda e um ou oito canais. Nas 96 janelas das bases 0x11 e 0x15, a distância observada ficou entre zero e dez pontos por canal antes da divisão. Em 0x11 com um canal, o banco 2 continha 520, 1480, 2440 e 3480 palavras nas quatro posições fora do centro. Em 0x15 continha 482, 1370, 2258 e 3222. O percentual se refere à profundidade útil da base. Ambos os bancos juntos continham 4000 palavras em todos os casos.
+With the 1 kHz reference on CH1 and an analysis threshold of 2,090 ADC counts, we measured the edge of the selected polarity closest to the boundary between banks. The series used positions of 50%, 13%, 37%, 61%, and 87%, then returned to 50%. It used two repeats per edge with one or eight channels. In the 96 windows at timebase codes 0x11 and 0x15, the edge appeared zero to ten points per channel before the boundary. With one channel at 0x11, bank 2 contained 520, 1,480, 2,440, and 3,480 words at the four off-center positions. At 0x15, it contained 482, 1,370, 2,258, and 3,222 words. The percentage refers to the useful timebase depth. Both banks together held 4,000 words in every case.
 
-O limite superior depende da base. Com disparo normal, A3=11 e um canal a 100%, o daemon registrou zero blocos em cinco segundos. Em duas repetições diretas, A5 permaneceu em zero por 150 consultas cada. A 99% houve disparo antes e depois dessas tentativas, com 7920 e 80 bytes nos bancos. A3=15 disparou a 100% em ambas as repetições com um e oito canais. O ensaio terminou com disparo normal a 50%. Scripts, bancos e logs em `.work/trigger-position-20261123-080634/`.
+The upper limit depends on the base. With normal triggering, A3=11 and a channel to 100%, the daemon recorded zero blocks in five seconds. In two direct repetitions, A5 remained zero by 150 queries each. The 99% was fired before and after these attempts, with 7920 and 80 bytes on the banks. A3=15 fired the 100% on both repetitions with one and eight channels. The test ended with normal triggering to 50%. Scripts, banks and logs on `.work/trigger-position-20261123-080634/`.
 
-### Pré-disparo no fim da janela
+### Pre-fire at the end of the window
 
-Na VM Windows com CH1 na referência de calibração, alternamos 99%, 100% e 99% nas nove bases ajustáveis, com um e oito canais. Com o AC do aplicativo oficial, 100% deixou A5 pendente nas bases 0x11, 0x12, 0x13 e 0x17 nas duas larguras. Cada tentativa pendente teve 650 consultas. As bases 0x14 a 0x16 reservaram parte da memória para o banco 3. Nas bases 0x18 e 0x19, os bancos retornaram 8000 e zero bytes e a captura completou. A 99%, todas as combinações entregaram dados.
+On VM Windows with CH1 in the calibration reference, we switch 99%, 100% and 99% on the nine adjustable bases, with one and eight channels. With the official application AC, 100% left A5 pending at the 0x11, 0x12, 0x13 and 0x17 bases at both widths. Each pending attempt had 650 queries. The 0x14 bases at 0x16 have reserved some of the memory for the 3 bank. On the 0x18 and 0x19 databases, the banks returned 8000 and zero bytes and the capture completed. 99%, all combinations delivered data.
 
-Em 0x11, um ponto por canal de folga continuou deixando A5 pendente. Dois pontos deram ao banco 3 quatro bytes em um canal e 32 bytes em oito. Em seis vias físicas a posição original já deixa oito bytes nesse banco. Em 0x13, ajustar apenas o primeiro campo fez os últimos pontos de CH1 voltarem ao nível baixo imediatamente após a borda ascendente em quatro e oito canais. Distribuir os dois campos de tempo proporcionalmente ao número de palavras de cada banco recuperou o patamar alto. O teste alternou os dois ajustes cinco vezes em cada largura. Estes resultados motivam a aproximação de 100% ao fim da janela nas quatro bases afetadas.
+In 0x11, one point per off channel continued to leave A5 pending. Two points gave the 3 bank four bytes in one channel and 32 bytes in eight. In six physical pathways the original position already leaves eight bytes in that bank. In 0x13, adjusting only the first field made the last points of CH1 return to the low level immediately after the ascending edge in four and eight channels. Distribute the two time fields proportionally to the number of words in each bank regained the high level. The test alternated the two settings five times in each width. These results motivate the approach of 100% at the end of the window on the four affected bases.
 
-Com a correção completa, o daemon gravou três blocos por combinação das quatro bases com um, quatro e oito canais e outros três no controle a 50%. Todos os 39 blocos passaram na verificação independente da contagem esperada, sequência e CRC. Na base 0x17 com quatro canais, uma segunda sessão entregou 12 blocos. A referência de 1 kHz sofre aliasing nessa configuração, o que limita a validação da posição elétrica da borda. Bancos brutos, tentativas pendentes, scripts e gravações em `.work/trigger-limits-20261123-081036/`.
+With complete correction, the daemon recorded three blocks by combination of the four bases with one, four and eight channels and three in control the 50%. All the 39 blocks passed the independent verification of the expected count, sequence and CRC. On the basis 0x17 with four channels, a second session delivered 12 blocks. The reference of 1 kHz suffers aliasing in this configuration, which limits the validation of the electrical position of the edge. Raw banks, pending attempts, scripts and recordings in `.work/trigger-limits-20261123-081036/`.
 
-### Prontidão dos bancos no modo Triggered
+### Bank readiness in Triggered mode
 
-A DLL em `0x10003520` envia A5 5A e retorna o segundo byte da resposta. A decisão de ler ocorre no executável. No Ghidra, `Scope.exe` consulta o estado por `0x00438170`, chamado em `0x004608D9`. No ramo normal de `0x00460810`, o estado 1 atualiza a espera e retorna. O estado 2 chama `0x0043E3A0`, que invoca `dsoHTMiniReadNormalData` no caminho USB. O ramo que chama `0x0043EFA0` usa uma condição diferente para Scan.
+The DLL in `0x10003520` sends A5 5A and returns the second byte of the response. The read decision occurs in the executable. In Ghidra, `Scope.exe` consults the state by `0x00438170`, called `0x004608D9`. In the normal branch of `0x00460810`, the 1 state updates the wait and returns. The 2 state calls `0x0043E3A0`, which invokes `dsoHTMiniReadNormalData` in the USB path. The branch that calls `0x0043EFA0` uses a different condition for Scan.
 
-Cruzei cada OUT A5 5A com a resposta IN do mesmo endereço USB e o comando seguinte com dados, descontando o keepalive F3. Na captura 1 houve 1.918 respostas A5 00, 1.349 A5 01 e 1.004 A5 02. Na captura 2 foram 424, 115 e 338, respectivamente. Em todos os 1.342 casos de A5 02, seguiu-se C6 02. Nenhum A5 00 ou A5 01 foi seguido diretamente pela consulta do banco. O estado 3 não apareceu nos dois arquivos. As referências locais em Python e libsigrok aceitam 2 ou 3. O significado físico do estado 3 permanece desconhecido. O replay sintético testa 0, 1 e 3 antes de 2 para garantir que o backend espere em disparo normal e automático.
+I cross-referenced each OUT A5 5A with the IN response from the same address USB and the next command with data, discounting the keepalive F3. In the capture 1 there was 1.918 responses A5 00, 1.349 A5 01 and 1.004 A5 02. In the capture 2 were 424, 115 and 338, respectively. In all 1.342 cases of A5 02, followed by C6 02. No A5 00 or A5 01 was directly followed by the bank query. The state 3 did not appear in both files. Local references in Python and libsigrok accept 2 or 3. The physical significance of the state 3 remains unknown. Synthetic replay tests 0, 1 and 3 before 2 to ensure that the backend waits for normal and automatic firing.
 
-### Onde o A2 espera pelo ACK
+### Where A2 waits for ACK
 
-Nos PCAPs do software oficial, associei a submissão e a conclusão de cada transferência pelos identificadores de IRP e validei o eco A2 no endpoint IN. Foram 31 comandos de faixa na primeira captura e 6 na segunda, no barramento 1, endereço 2. Tempos em microssegundos, medidos na camada USBPcap do convidado Windows.
+In the PCAPs of the official software, I associated the submission and completion of each transfer by the IRP identifiers and validated the echo A2 in the IN endpoint. 31 track commands were in the first capture and 6 in the second, in the 1 bus, address 2. Microsecond times measured in the USBPcap layer of the Windows guest.
 
-| Fase | Mínimo | Mediana | Máximo |
+| Fase | Minimum | Mediana | Maximum |
 | --- | ---: | ---: | ---: |
-| Submissão OUT até conclusão OUT | 109 | 139 | 234 |
-| Conclusão OUT até submissão da leitura IN | 14 | 27 | 54 |
-| Submissão IN até conclusão com ACK | 213106 | 213136 | 213347 |
-| ACK até a próxima submissão OUT | 76 | 93 | 571 |
+| OUT submission until completion OUT | 109 | 139 | 234 |
+| Conclusion OUT until reading submission IN | 14 | 27 | 54 |
+| IN submission until completion with ACK | 213106 | 213136 | 213347 |
+| ACK until next submission OUT | 76 | 93 | 571 |
 
-Após reiniciar a comparação a cada B0 ou início de arquivo, 3 A2 eram os primeiros observados, 24 repetiam o payload anterior e 10 mudavam pelo menos um byte. A espera IN mediana foi 213,130 ms nas repetições e 213,146 ms nas alterações. As 24 repetições somaram 5,115 s aguardando o ACK. Este total descreve o tráfego observado; a economia depende de a configuração anterior continuar válida na mesma sessão.
+After restarting the comparison with each B0 or file start, 3 A2 were the first observed, 24 repeated the previous payload and 10 changed at least one byte. The median IN wait was 213,130 ms in the repetitions and 213,146 ms in the changes. The 24 repeats added 5,115s waiting for the ACK. This total describes the observed traffic; the economy depends on the previous configuration remaining valid in the same session.
 
-No Ghidra, `HTNTLVDll.dll!dsoSetCHVolt` em `0x10006160` chama a escrita dos nove bytes e, em seguida, a leitura de um byte. A rotina verifica o eco A2. Os timestamps mostram que o aplicativo já solicitou a leitura durante a espera longa. A captura no convidado não separa o tempo do firmware, da pilha USB e do encaminhamento pela VM.
+In Ghidra, `HTNTLVDll.dll!dsoSetCHVolt` in `0x10006160` calls the writing of the nine bytes and then read a byte. The routine checks the echo A2. Timestamps show that the application has already requested reading during the long wait. The capture in the guest does not separate the time from the firmware, the USB stack and the referral by VM.
 
-Para reproduzir cada linha, execute `python tools/usb_trace_analysis/range_timing.py captura1.pcapng` e repita com a segunda captura. A saída CSV identifica o frame OUT e a configuração. Uma transação incompleta ou ambígua encerra a análise com erro. Se o arquivo terminar após o ACK, o intervalo até o próximo OUT fica em branco.
+To play each line, run `python tools/usb_trace_analysis/range_timing.py captura1.pcapng` and repeat with the second capture. The CSV output identifies the OUT frame and the configuration. An incomplete or ambiguous transaction terminates the analysis with error. If the file finishes after ACK, the interval to the next OUT is empty.
 
-A reanálise de `nova_saida.pcapng` encontrou quatro A2 com espera IN de 213,101 a 213,164 ms. Em `captura_tela_gerador.pcapng`, os quatro primeiros ficaram entre 213,116 e 213,134 ms. Oito reaplicações posteriores de `A2 03 03 03 03 03 03 03 03` ficaram entre 227,321 e 227,402 ms, somando 1,819 s de espera IN. Nelas, OUT levou 129–189 µs e a próxima leitura foi submetida 18–42 µs após sua conclusão.
+The reanalysis of `nova_saida.pcapng` found four A2 waiting IN from 213,101 to 213,164 ms. In `captura_tela_gerador.pcapng`, the first four were between 213,116 and 213,134 ms. Eight subsequent `A2 03 03 03 03 03 03 03 03` reapplications were between 227,321 and 227,402 ms, adding 1,819 s of waiting IN. In them, OUT took 129–189 μs and the next reading was submitted 18–42 μs after its completion.
 
-No primeiro caso de 227 ms (frame 326256), a última leitura A6 termina no frame 326247. Em seguida aparecem A0, AA, A2, AC, F3, E4, E6 e uma nova captura A4. O byte de ganho em todos os canais ficou igual ao A2 anterior. A associação estabelece a ordem dos comandos e a mudança na latência observada. A causa da mudança permanece indeterminada.
+In the first case of 227 ms (frame 326256), the last reading A6 ends in the frame 326247. Then appear A0, AA, A2, AC, F3, E4, E6, and a new capture A4. The gain byte in all channels was equal to the previous A2. The association establishes the order of commands and the change in the observed latency. The cause of the change remains undetermined.
 
-Os SHA-256 são `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b` para `nova_saida.pcapng` e `a9ccc9ac9540aeee82604251749473ae60f4c55bdaef0d5b15e96791bd72af35` para `captura_tela_gerador.pcapng`. O script `range_timing.py` produziu os resultados no barramento 1, endereço 2.
+The SHA-256 are `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b` for `nova_saida.pcapng` and `a9ccc9ac9540aeee82604251749473ae60f4c55bdaef0d5b15e96791bd72af35` for `captura_tela_gerador.pcapng`. The `range_timing.py` script produced the results on the 1 bus, address 2.
 
 ---
 
-## 4. Calibração de Fábrica e Estrutura da EEPROM (G07)
+## 4. Factory Calibration and Structure of EEPROM (G07)
 
-A calibração do Hantek 1008C é armazenada diretamente na memória EEPROM interna do microcontrolador e dividida em duas tabelas fundamentais:
-1. **Tabela de Calibração de Zero / Offset (128 bytes / 64 palavras `uint16_t` little-endian)**
-2. **Tabela de Calibração de Amplitude / Ganho (184 bytes / 92 palavras `uint16_t` little-endian)**
+The calibration of the Hantek 1008C is stored directly in the internal EEPROM memory of the microcontroller and divided into two key tables:
+1. **Zero Calibration Table / Offset (128 bytes / 64 words `uint16_t` little-endian)**
+2. **Amplitude Calibration Table / Gain (184 bytes / 92 words `uint16_t` little-endian)**
 
-### 4.1. Tabela de Calibração de Zero (`0xB5` e `0xB6`)
-* **Comandos de Leitura:**
-  * `0xB5`: Requisita o Banco 1 (palavras 0..31, 64 bytes).
-  * `0xB6`: Requisita o Banco 2 (palavras 32..63, 64 bytes).
-* **Comandos de Escrita na EEPROM:**
-  * `0xB1 [32 bytes]`: Grava palavras 0..15 (64 bytes divididos em dois pacotes de 32B).
+### 4.1. Zero Calibration Table (`0xB5` and `0xB6`)
+* **Reading Commands:**
+  * `0xB5`: Requests the Bank 1 (words 0..31, 64 bytes).
+  * `0xB6`: Requests Bank 2 (32..63, 64 bytes).
+* **Writing Commands on EEPROM:**
+  * `0xB1 [32 bytes]`: Saves 0..15 (64 bytes divided into two packages of 32B).
   * `0xB2 [32 bytes]`: Grava palavras 16..31.
   * `0xB3 [32 bytes]`: Grava palavras 32..47.
   * `0xB4 [32 bytes]`: Grava palavras 48..63.
-  * Cada pacote de escrita aguarda um eco de 1 byte com o próprio opcode.
+  * Each writing package awaits an echo of 1 byte with its own option.
 
-#### Disposição das 64 Palavras de Zero (Auditada em `Scope.exe:0x004396D1` e `0x004378D0`):
-As 64 palavras são indexadas como 8 grupos de 8 canais (`palavra = grupo * 8 + canal`):
+#### Layout of 64 Zero Words (Audited in `Scope.exe:0x004396D1` and `0x004378D0`):
+64 words are indexed as 8 8 channel groups (`palavra = grupo * 8 + canal`):
 
-| Grupo | Palavras | Finalidade | Valores Observados no Hardware Real | Comportamento e Interpretação |
+| Grupo | Palavras | Finalidade | Values Observed in Real Hardware | Behavior and Interpretation |
 | :---: | :---: | :--- | :--- | :--- |
-| **0** | `0..7` | Offset Range 0 (GND / 0V) | `[2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048]` | Ponto médio ideal do ADC de 12 bits ($2^{11}$). |
-| **1** | `8..15` | Offset Range 1 ($\pm 400\text{ mV}$) | `[1909, 1894, 1894, 1908, 1923, 1897, 1930, 1919]` | Deslocamento de zero na escala mais sensível. |
-| **2** | `16..23`| Offset Range 2 ($\pm 2.5\text{ V}$) | `[1939, 1935, 1931, 1947, 1954, 1935, 1960, 1955]` | Deslocamento de zero na escala intermediária. |
-| **3** | `24..31`| Offset Range 3 ($\pm 20\text{ V}$) | `[2005, 2011, 1995, 2010, 2014, 2001, 2009, 2014]` | Deslocamento de zero na escala padrão de entrada. |
+| **0** | `0..7` | Offset Range 0 (GND / 0V) | `[2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048]` | Ideal ADC midpoint of 12 bits ($2^{11}$). |
+| **1** | `8..15` | Offset Range 1 ($\pm 400\text{ mV}$) | `[1909, 1894, 1894, 1908, 1923, 1897, 1930, 1919]` | Zero shift on the most sensitive scale. |
+| **2** | `16..23`| Offset Range 2 ($\pm 2.5\text{ V}$) | `[1939, 1935, 1931, 1947, 1954, 1935, 1960, 1955]` | Zero shift on the intermediate scale. |
+| **3** | `24..31`| Offset Range 3 ($\pm 20\text{ V}$) | `[2005, 2011, 1995, 2010, 2014, 2001, 2009, 2014]` | Zero shift on the standard entry scale. |
 | **4** | `32..39`| Divisor Escala Range 0 | `[1028, 1028, 1028, 1028, 1028, 1028, 1028, 1028]` | Base nominal de escala ($1028.0 / 1028 = 1.000$). |
-| **5** | `40..47`| Divisor Escala Range 1 | `[184, 170, 175, 174, 186, 171, 182, 178]` | Coeficientes de ganho analógico da faixa $\pm 400\text{ mV}$. |
-| **6** | `48..55`| Divisor Escala Range 2 | `[139, 143, 144, 148, 144, 144, 147, 147]` | Coeficientes de ganho analógico da faixa $\pm 2.5\text{ V}$. |
-| **7** | `56..63`| Divisor Escala Range 3 | `[505, 505, 505, 507, 506, 507, 504, 505]` | Divisor nominal 513; corrige erro resistivo (+1,1% a +1,8%). |
+| **5** | `40..47`| Divisor Escala Range 1 | `[184, 170, 175, 174, 186, 171, 182, 178]` | Analog gain coefficients of the $\pm 400\text{ mV}$ track. |
+| **6** | `48..55`| Divisor Escala Range 2 | `[139, 143, 144, 148, 144, 144, 147, 147]` | Analog gain coefficients of the $\pm 2.5\text{ V}$ track. |
+| **7** | `56..63`| Divisor Escala Range 3 | `[505, 505, 505, 507, 506, 507, 504, 505]` | Nominal divider 513; corrects resistive error (+1.1% to +1.8%). |
 
-#### Fórmula de Correção de Ganho (`Scope.exe:0x004378D0`):
-Dado o divisor de escala $D = \text{words}[32 + 8 \times r_{\text{idx}} + ch]$:
+#### Winning Correction Formula (`Scope.exe:0x004378D0`):
+Given the scale divider $D = \text{words}[32 + 8 \times r_{\text{idx}}} + ch]$:
 $$G = \begin{cases}
 \frac{1028.0}{D}, & \text{se } r_{\text{idx}} = 0 \text{ (GND)} \\
 \frac{205.2}{D}, & \text{se } r_{\text{idx}} = 2 \text{ (Range 2: } \pm 2.5\text{ V)} \\
 \frac{513.0}{D}, & \text{se } r_{\text{idx}} \in \{1, 3\} \text{ (Range 1 ou 3)}
 \end{cases}$$
-Se $D = 0$ ou se o valor lido violar os limites plausíveis de calibração, o decodificador aplica a salvaguarda de fallback nominal $G = 1.0$.
+If $D = 0$ or the value exceeds the plausible calibration limits, the decoder falls back to the nominal gain $G = 1.0$.
 
-### 4.2. Tabela de Calibração de Amplitude (`0xF7`, `0xF8`, `0xFA`)
-* **Comandos de Leitura:**
-  * `0xF7`: Requisita Banco 1 (palavras 0..31, 64 bytes).
-  * `0xF8`: Requisita Banco 2 (palavras 32..63, 64 bytes).
-  * `0xFA`: Requisita Banco 3 (palavras 64..91, 56 bytes).
-* **Comandos de Escrita na EEPROM:**
-  * `0xF1 [63 bytes]`: Grava bloco 1 (pacote de 64B OUT `[F1, 63B]`).
-  * `0xF2 [63 bytes]`: Grava bloco 2 (pacote de 64B OUT `[F2, 63B]`).
-  * `0xF9 [58 bytes]`: Grava bloco 3 (pacote de 59B OUT `[F9, 58B]`).
-  * Cada pacote de escrita aguarda um eco de 1 byte com o próprio opcode.
+### 4.2. Amplitude Calibration Table (`0xF7`, `0xF8`, `0xFA`)
+* **Reading Commands:**
+  * `0xF7`: Request Bank 1 (words 0..31, 64 bytes).
+  * `0xF8`: Request Bank 2 (words 32..63, 64 bytes).
+  * `0xFA`: Request Bank 3 (words 64..91, 56 bytes).
+* **Writing Commands on EEPROM:**
+  * `0xF1 [63 bytes]`: Save 1 block (64B OUT `[F1, 63B]` package).
+  * `0xF2 [63 bytes]`: Save 2 block (64B OUT `[F2, 63B]` package).
+  * `0xF9 [58 bytes]`: Save 3 block (59B OUT `[F9, 58B]` package).
+  * Each writing package awaits an echo of 1 byte with its own option.
 
-#### Cálculo de Ganho Biponto (`HTNTLVDll.dll:dsoGetAmpCalData @ 0x10003D60`):
+#### Bipoint Gain Calculation (`HTNTLVDll.dll:dsoGetAmpCalData @ 0x10003D60`):
 $$\Delta = \text{words}[ch + 8 \times \text{group} + 32] - \text{words}[ch + 8 \times \text{group}]$$
 $$G_{\text{amp}} = \begin{cases}
 \frac{1028.0}{\Delta}, & \text{se group} = 0 \\
@@ -457,30 +457,30 @@ $$G_{\text{amp}} = \begin{cases}
 \end{cases}$$
 Se $\Delta = 0$, retorna fallback nominal $1.0\text{f}$.
 
-No PE32 `HTNTLVDll.dll` (SHA-256 `c4e15d775b9b8286473fa63cf0650321066825f3b4d1c18c28dda89809ac9117`), a exportação recebe três argumentos de pilha e retorna com `ret 0x0c`. O primeiro é o ponteiro da tabela. A rotina usa os 16 bits inferiores do segundo como canal e os 16 bits inferiores de `terceiro + 3` para selecionar o grupo. Os intervalos desse valor são `0–1 → 0`, `2–4 → 1`, `5–7 → 2`, `8–11 → 3` e `12–65535 → 0`.
+In PE32 `HTNTLVDll.dll` (SHA-256 `c4e15d775b9b8286473fa63cf0650321066825f3b4d1c18c28dda89809ac9117`), the export receives three battery arguments and returns with `ret 0x0c`. The first is the table pointer. The routine uses the 16 lower second bits as the channel and the 16 lower bits of `terceiro + 3` to select the group. The ranges of this value are `0–1 → 0`, `2–4 → 1`, `5–7 → 2`, `8–11 → 3` and `12–65535 → 0`.
 
-As duas leituras em VA `0x10003DA5` e `0x10003DAD` usam `movzx`. A diferença é calculada em 32 bits e convertida como inteira com sinal em `0x10003DB9`. Os numeradores Float32 ficam em `0x10045554` (1028) e `0x10045550` (513). Essa ABI estabelece a interpretação na entrada da rotina. A origem e eventual preparação dos valores passados à DLL ainda precisam ser verificadas no chamador antes de aplicar esta etapa aos bytes lidos por USB.
+The two readings in VA `0x10003DA5` and `0x10003DAD` use `movzx`. The difference is calculated in 32 bits and converted as integer with `0x10003DB9` signal. Float32 numerators are in `0x10045554` (1028) and `0x10045550` (513). This ABI sets the interpretation at the routine input. The origin and eventual preparation of values passed to DLL still need to be checked in the caller before applying this step to the bytes read by USB.
 
-### 4.3. Sensor de Temperatura Interno e Versão ARM
-* **Temperatura de Calibração de Fábrica (`0xE5`):**
-  * Retorna 2 bytes em little-endian representando a palavra bruta do ADC obtida na calibração inicial (ex.: 1764 contagens).
-* **Sensor de Temperatura em Execução (`0xE4 01` seguido de `0xE6 01`):**
-  * `0xE4 01`: Inicia conversão analógica no termistor interno do microcontrolador ARM.
-  * `0xE6 01`: Retorna 10 bytes (5 palavras de 16 bits little-endian).
-  * Rotina de cálculo (`HTNTLVDll.dll:dsoGetNowT @ 0x10004310`):
+### 4.3. Internal Temperature Sensor and ARM Version
+* ** Factory Calibration Temperature (`0xE5`):**
+  * Returns 2 bytes in little-endian representing the raw word of ADC obtained in the initial calibration (e.g. 1764 counts).
+* **Execution Temperature Sensor (`0xE4 01` followed by `0xE6 01`):**
+  * `0xE4 01`: Starts analog conversion in the internal ARM microcontroller.
+  * `0xE6 01`: Returns 10 bytes (5 words of 16 bits little-endian).
+  * Calculation routine (`HTNTLVDll.dll:dsoGetNowT @ 0x10004310`):
     $$\overline{\text{ADC}} = \frac{1}{5} \sum_{i=0}^4 \text{word}_i$$
     $$V_{\text{sense}} = \frac{\overline{\text{ADC}} \times 3.3\text{ V}}{4095.0}$$
     $$T (^\circ\text{C}) = \frac{1.42\text{ V} - V_{\text{sense}}}{0.00435\text{ V/}^\circ\text{C}} + 15.0^\circ\text{C}$$
-* **Versão de Firmware do Microcontrolador (`0xE9`):**
-  * Retorna 2 bytes: `[major, minor]` (ex.: `[1, 9]` para versão 1.9).
+* **Microcontroller Firmware Version (`0xE9`):**
+  * Returns 2 bytes: `[major, minor]` (e.g. `[1, 9]` for 1.9 version).
 
-### 4.4. Equação de Conversão Física Completa
-A transformação de uma amostra bruta do ADC ($0 \le \text{raw} \le 4095$) em tensão física calibrada em Volts é dada por:
+### 4.4. Complete Physical Conversion Equation
+The transformation of a raw sample of ADC ($0 \le \text{raw} \le 4095$) into calibrated physical voltage in Volts is given by:
 $$V = \left( (\text{raw} - \text{offset}_{\text{cal}}(ch, \text{range})) \times \text{volts\_per\_lsb}(\text{range}) \times G_{\text{corr}}(ch, \text{range}) \right) \times \text{atenuação\_ponta}$$
 
 ---
 
-## 5. Mapeamento da Cadeia de Comandos e Aquisição
+## 5. Chain Mapping and Acquisition
 
 ```mermaid
 sequenceDiagram

@@ -1,44 +1,44 @@
-# Formatos de Arquivos de Forma de Onda (.amr)
+# Waveform File Formats (.amr)
 
-A biblioteca de oscilogramas de referência automotiva do Hantek 1008C contém 87 arquivos na pasta `Auto/wfm/` com a extensão `.amr`.
+The manual reference oscillogram library of Hantek 1008C contains 87 files in the `Auto/wfm/` folder with the `.amr` extension.
 
-## 1. Especificação Binária do Formato AMR
+## 1. Binary Specification for Format AMR
 
-A função descompilada em `Scope.exe` (`FUN_00402fa0` em `0x00402fa0`) implementa o leitor e validador completo do formato:
+The decompiled function in `Scope.exe` (`FUN_00402fa0` in `0x00402fa0`) implements the full format reader and validator:
 
-### Layout de Cabeçalho (Header)
+### Header Layout (Header)
 
-| Offset (bytes) | Tamanho | Tipo | Descrição |
+| Offset (bytes) | Tamanho | Type | Description |
 | :--- | :--- | :--- | :--- |
-| `0x00` | 20 bytes | `wchar_t[10]` (UTF-16LE) | Assinatura Mágica: `L"HTK-DSO-AM"` (tipo 0) ou `L"HTK-NEW-AM"` (tipo 1). |
-| `0x14` | 2 bytes | `uint16_t` (little-endian) | Número de Canais gravados no arquivo (`num_channels`, ex: 1, 2, 4, 8). |
-| `0x16` | 4 bytes | `uint32_t` (little-endian) | Número de Pontos por canal (`num_points`, ex: 1.467, 4.000, etc.). |
+| `0x00` | 20 bytes | `wchar_t[10]` (UTF-16LE) | Magic Signature: `L"HTK-DSO-AM"` (type 0) or `L"HTK-NEW-AM"` (type 1). |
+| `0x14` | 2 bytes | `uint16_t` (little-endian) | Number of Channels recorded in the file (`num_channels`, e.g. 1, 2, 4, 8). |
+| `0x16` | 4 bytes | `uint32_t` (little-endian) | Number of Points per channel (`num_points`, e.g. 1.467, 4.000, etc.). |
 
-### Tabela de Metadados de Escala (Channel Scales)
-Imediatamente após o cabeçalho (offset `0x1A` / 26 bytes), existem `num_channels` registros de 16 bytes:
+### Scale Metadata Table (Channel Scales)
+Immediately after the header (offset `0x1A` / 26 bytes), there are `num_channels` records of 16 bytes:
 
-| Campo | Tamanho | Tipo | Descrição |
+| Campo | Tamanho | Type | Description |
 | :--- | :--- | :--- | :--- |
-| `d1` | 8 bytes | `double` (IEEE 754 float64) | Tensão máxima / escala superior do canal (ex: `20.0` para escala de 20V). |
-| `d2` | 8 bytes | `double` (IEEE 754 float64) | Tensão mínima / escala inferior do canal (ex: `-20.0` para escala de -20V). |
+| `d1` | 8 bytes | `double` (IEEE 754 float64) | Maximum channel voltage/top channel scale (e.g. `20.0` for 20V scale). |
+| `d2` | 8 bytes | `double` (IEEE 754 float64) | Minimum voltage / lower channel scale (e.g. `-20.0` for -20V scale). |
 
-### Bloco de Dados das Amostras (Sample Data)
-Após os metadados de escala, vêm os blocos de amostras para cada canal sequencialmente:
+### Sample Data Block (Sample Date)
+After the scaling metadata, the sample blocks for each channel sequentially come:
 
-1. **Formato Padrão (`HTK-DSO-AM` - 86 arquivos do dataset original):**
-   - Cada canal possui `num_points` valores em ponto flutuante de precisão simples: `float32_t` (4 bytes cada).
-   - Tamanho por canal: `num_points * 4` bytes.
-   - Fórmula do tamanho total do arquivo:
+1. **Standard Format (`HTK-DSO-AM` - 86 files from the original dataset):**
+   - Each channel has `num_points` values in simple precision floating point: `float32_t` (4 bytes each).
+   - Channel size: `num_points * 4` bytes.
+   - Total file size formula:
      $$\text{Size} = 26 + (16 \times \text{num\_channels}) + (4 \times \text{num\_channels} \times \text{num\_points})$$
-   - Exemplo verificado em `AM_ACTUATORS_CCSV.amr`:
-     - 1 canal, 1.467 pontos.
-     - Tamanho: $26 + 16 + (1467 \times 4) = 5.910$ bytes (exato!).
+   - Example checked in `AM_ACTUATORS_CCSV.amr`:
+     - 1 channel, 1,467 points.
+     - Size: $26 + 16 + (1467 \times 4) = 5.910$ bytes (exact!).
 
-2. **Formato Compacto / Bruto (`HTK-NEW-AM`):**
-   - Cada canal possui `num_points` valores inteiros de 16 bits (`uint16_t` / `int16_t`, 2 bytes cada) correspondentes às amostras ADC não escalonadas.
-   - Tamanho por canal: `num_points * 2` bytes.
-   - Fórmula do tamanho total:
+2. **Compact / Gross format (`HTK-NEW-AM`):**
+   - Each channel has `num_points` integer values of 16 bits (`uint16_t` / `int16_t`, 2 bytes each) corresponding to unscheduled ADC samples.
+   - Channel size: `num_points * 2` bytes.
+   - Total size formula:
      $$\text{Size} = 26 + (16 \times \text{num\_channels}) + (2 \times \text{num\_channels} \times \text{num\_points})$$
 
-## 2. Casos Especiais Identificados
-- Um único arquivo de backup chinês (`AM_IGNITION_P_P - ¸±±¾.amr`) possui cabeçalho `JWWD` de 32 bytes de formato proprietário legado, identificado e isolado da especificação principal.
+## 2. Special Cases Identified
+- A single Chinese backup file (`AM_IGNITION_P_P - ¸±±¾.amr`) has `JWWD` header of 32 bytes of legacy proprietary format, identified and isolated from the main specification.

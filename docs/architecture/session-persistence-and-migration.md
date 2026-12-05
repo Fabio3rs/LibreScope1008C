@@ -1,14 +1,14 @@
-# Persistência de Sessões, Configurações e Migração (G32)
+# Session and Settings Persistence and Migration (G32)
 
-## 1. Visão Geral e Contexto
+## 1. Overview and Context
 
-No software original do Hantek 1008C (`Scope.exe` v1.0.14), o salvamento de configurações era rudimentar e frequentemente disperso em arquivos `.ini` do Windows ou seções estáticas dentro de arquivos `.amr`, sem suporte a versionamento formal de schema, validação estrutural contra corrupção, ou sincronização com serviços externos.
+In the original software of Hantek 1008C (`Scope.exe` v1.0.14), the configuration save was rudimentary and often dispersed in Windows `.ini` files or static sections within `.amr` files, without support for formal schema versioning, structural validation against corruption, or synchronization with external services.
 
-A tarefa **G32** do LibreScope1008C implementa uma arquitetura robusta, versionada e tolerante a falhas para salvamento e restauração completa de sessões de osciloscópio, ferramentas analíticas, curvas de referência, padrões digitais e preferências de interface, em formato JSON auditável.
+The task **G32** of LibreScope1008C implements a robust, versioned and fault-tolerant architecture for saving and restoring complete oscilloscope sessions, analytical tools, reference curves, digital patterns and interface preferences in format JSON auditable.
 
-## 2. Estrutura do Documento de Sessão (`SessionDocument`)
+## 2. Session Document Structure (`SessionDocument`)
 
-O documento de sessão é representado pela estrutura `hantek::storage::SessionDocument` (`include/hantek/storage/session_document.hpp`), estruturado nas seguintes seções:
+The session document is represented by the structure `hantek::storage::SessionDocument` (`include/hantek/storage/session_document.hpp`), structured in the following sections:
 
 ```
 SessionDocument (schema_version = 1, app_version = "1.0.0")
@@ -30,52 +30,52 @@ SessionDocument (schema_version = 1, app_version = "1.0.0")
 └── preferences: theme ("dark"|"light"), grid_style ("full"|"cross"|"dots"), grid_intensity, language ("pt-BR"|"en-US")
 ```
 
-## 3. Invariante Crítica de Segurança de Bancada: Saída do Gerador
+## 3. Invariant Banking Security Critical: Generator Output
 
-> **Critério Mandatório G32:** *"Evite reativar automaticamente a saída do gerador ao restaurar uma sessão; recupere o padrão e os parâmetros, deixando clara a ação de iniciar."*
+> **G32 Mandate Criteria:** *"Avoid automatically reactivating the output of the generator when restoring a session; recover the default and parameters, making the start action clear."*
 
-Ao restaurar uma sessão gravada ou transferida entre computadores:
-1. `generator.running` é **forçado incondicionalmente a `false`**.
-2. Mesmo que um arquivo JSON adulterado ou externo contenha `"running": true`, a desserialização o desativa e emite um aviso explícito:
+When restoring a saved or transferred session between computers:
+1. The application always sets `generator.running` to `false`.
+2. Even if an adulterated or external JSON file contains `"running": true`, deserialization disables it and sends an explicit warning:
    `"Segurança de bancada: Saída do gerador foi desativada ao restaurar sessão; inicie manualmente."`
-3. O padrão digital (bitmask D0..D7 por ponto, velocidade `step_us`, contagem de pontos e trilhas) é 100% recuperado no modelo local (`DigitalPatternModel`) e preparado no hardware/daemon via `uploadGeneratorPattern()`, mas a saída nos pinos físicos do conector de 12 pinos permanece desligada em alta impedância até que o operador pressione explicitamente "Iniciar Gerador".
+3. The digital standard (bitmask D0..D7 per point, `step_us` speed, score and track) is 100% recovered from the local model (`DigitalPatternModel`) and prepared in hardware/daemon via `uploadGeneratorPattern()`, but the output on the physical pins of the 12 pins remains turned off in high impedance until the operator explicitly press "Start Generator".
 
-## 4. Tolerância a Falhas, Migração e Degradação Graciosa
+## 4. Failure, Migration and Gracious Degradation Tolerance
 
-A função `SessionDocument::from_json_string` foi desenhada para nunca lançar exceções e garantir preservação de estado íntegro:
-1. **Documentos Legados sem `schema_version`:** Migrados automaticamente para `schema_version = 1`, assumindo valores padrão para seções que não existiam em versões prévias e emitindo aviso informativo.
-2. **Documentos de Versões Futuras (`schema_version > kCurrentSchemaVersion`):** Campos conhecidos são restaurados; campos não reconhecidos são ignorados com aviso de versão avançada.
-3. **Seções Incompletas ou Ausentes:** Se um arquivo contiver apenas preferências ou apenas canais, as seções faltantes recebem os valores padrão de fábrica (`SessionDocument::create_default()`) e o vetor `warnings` documenta cada seção ausente.
-4. **Validação e Clamping de Limites Físicos:**
-   - `volt_div <= 0` é corrigido para `1.0 V/div`.
-   - `channel` de trigger fora de `0..7` é corrigido para `0` (CH1).
-   - `pre_trigger_percent` é clampado entre `0%` e `100%`.
-   - `grid_intensity` é clampado entre `0.05` e `1.0`.
-   - `step_us` do gerador é clampado entre `1.0 µs` e `30.0 s`.
-5. **Arquivos Sintaticamente Corrompidos:** Se o arquivo for inválido (JSON quebrado ou raiz não-objeto), a função retorna `success = false` com a mensagem de erro do parser, e o `OscilloscopeController` **não altera nenhuma variável interna**, preservando o instrumento em estado perfeitamente utilizável.
-6. **Gravação Atômica em Disco:** O salvamento é realizado escrevendo primeiro em `${path}.tmp` e efetuando `std::filesystem::rename` atômico, prevenindo arquivos truncados em caso de encerramento abrupto.
+The `SessionDocument::from_json_string` function is designed to never release exceptions and ensure integrity status preservation:
+1. **Legacy Documents without `schema_version`:** Automatically migrated to `schema_version = 1`, assuming default values for sections that did not exist in previous versions and issuing information notice.
+2. **Future Version Documents (`schema_version > kCurrentSchemaVersion`):**Known fields are restored; unrecognized fields are ignored with advanced version warning.
+3. **Incomplete or Absent Sections:**If a file contains only preferences or only channels, missing sections receive the default factory values (`SessionDocument::create_default()`) and the `warnings` vector documents each missing section.
+4. **Validation and Clamping of Physical Limits:**
+   - `volt_div <= 0` is fixed for `1.0 V/div`.
+   - `channel` out of `0..7` is fixed for `0` (CH1).
+   - `pre_trigger_percent` is clamped between `0%` and `100%`.
+   - `grid_intensity` is clamped between `0.05` and `1.0`.
+   - Generator `step_us` is clamped between `1.0 µs` and `30.0 s`.
+5. **Syntically Corrupted Files:** If the file is invalid (JSON broken or non-object root), the function returns `success = false` with parser error message, and `OscilloscopeController`**does not change any internal variables**, preserving the instrument in a perfectly usable state.
+6. **Disk Atomic Recording:** Save is performed by writing first on `${path}.tmp` and performing atomic `std::filesystem::rename`, preventing truncated files in case of abrupt closure.
 
-## 5. Sincronização Bidirecional com o Serviço e Interface
+## 5. Bidirectional Synchronization with Service and Interface
 
-O aplicativo Qt Quick guarda tema, estilo e intensidade da grade, visibilidade da grade e dos painéis e idioma nas preferências do usuário do Qt. Esses valores são carregados antes da janela principal. Configurações de aquisição, referências e gerador continuam no documento de sessão.
+The Qt Quick app stores theme, grid style and intensity, grid and panel visibility and language in Qt user preferences. These values are loaded before the main window. Acquisition settings, references and generator continue in the session document.
 
-Ao chamar `OscilloscopeController::restoreSession(filePath)` ou `OscilloscopeController::resetToDefaults()`:
-1. Todos os membros de apresentação (`channels_`, `timebase_index_`, `trigger_*`, `fft_*`, `math_*`, `xy_*`, `latest_cursors_`, `latest_ref_`, `theme_`, `grid_style_`, `language_`) são atualizados atomicamente.
-2. Sinais Qt Quick são disparados (`channelConfigChanged`, `timebaseIndexChanged`, `triggerConfigChanged`, `fftResultUpdated`, `mathConfigChanged`, `xyConfigChanged`, `cursorConfigChanged`, `referenceChanged`, `generatorPatternChanged`, `generatorStateChanged`, `preferencesChanged`, `sessionFileChanged`, `sessionWarningsChanged`), mantendo a UI em QML sincronizada em tempo real.
-3. Se conectado ao serviço local (`librescope_acqd`), o método despacha uma requisição `configure` via `configureServiceMask` para atualizar máscara de canais, taxa de amostragem e modo de hardware no daemon IPC.
+When calling `OscilloscopeController::restoreSession(filePath)` or `OscilloscopeController::resetToDefaults()`:
+1. All presentation members (`channels_`, `timebase_index_`, `trigger_*`, `fft_*`, `math_*`, `xy_*`, `latest_cursors_`, `latest_ref_`, `theme_`, `grid_style_`, `language_`) are updated atomically.
+2. Qt Quick signals are fired (`channelConfigChanged`, `timebaseIndexChanged`, `triggerConfigChanged`, `fftResultUpdated`, `mathConfigChanged`, `xyConfigChanged`, `cursorConfigChanged`, `referenceChanged`, `generatorPatternChanged`, `generatorStateChanged`, `preferencesChanged`, `sessionFileChanged`, `sessionWarningsChanged`), while maintaining the UI em QML synchronised in real time.
+3. If connected to the local service (`librescope_acqd`), the method dispatches a `configure` request via `configureServiceMask` to update channel mask, sampling rate and hardware mode in the IPC daemon.
 
-## 6. Evidências de Teste e Validação
+## 6. Test and Validation Evidence
 
-A suite `test_session_document` cobre exaustivamente os 8 cenários exigidos:
-- `test_default_session`: Validação de 100% dos parâmetros padrão de fábrica.
-- `test_roundtrip_serialization`: Fidelidade total de serialização e desserialização de todos os subsistemas.
-- `test_generator_safety_never_auto_starts`: Comprovação de bloqueio da ativação automática do gerador.
-- `test_schema_migration_and_compatibility`: Migração de documentos legados e futuros.
-- `test_missing_and_partial_sections`: Clamping e fallback suave de seções parciais.
-- `test_corrupted_json_handling`: Tratamento gracioso de arquivos danificados sem mutação de estado.
-- `test_file_io_atomic_persistence`: Gravação atômica em disco e recuperação bit-a-bit.
-- `test_controller_session_integration`: Integração completa com `OscilloscopeController`, `resetToDefaults()` e `getSessionSummary()`.
+The `test_session_document` suite comprehensively covers the required 8 scenarios:
+- `test_default_session`: 100% validation of the factory standard parameters.
+- `test_roundtrip_serialization`: Total reliability of serialization and deserialization of all subsystems.
+- `test_generator_safety_never_auto_starts`: Automatic generator activation lock proof.
+- `test_schema_migration_and_compatibility`: Migration of legacy and future documents.
+- `test_missing_and_partial_sections`: Clamping and soft fallback of partial sections.
+- `test_corrupted_json_handling`: Gracious processing of damaged files without state mutation.
+- `test_file_io_atomic_persistence`: Atomic disk recording and bit-a-bit recovery.
+- `test_controller_session_integration`: Full integration with `OscilloscopeController`, `resetToDefaults()` and `getSessionSummary()`.
 
-No Windows, `TestSessionDocument` também passou com um processo filho que restaura arquivos por URLs locais com Unicode e caracteres reservados. O teste verifica configurações de aquisição e interface, recuperação dos parâmetros do gerador com a saída desligada, taxa da referência de 2 kHz e a leitura do cursor antes e dentro da lacuna.
+On Windows, `TestSessionDocument` has also passed with a child process that restores files by local URLs with Unicode and reserved characters. The test verifies acquisition and interface settings, recovery of generator parameters with the output off, reference rate of 2 kHz and reading the cursor before and within the gap.
 
-A seção de referência pode conter `acquisition` com ganho, zero, resolução nominal, offset de calibração, inversão e desvio temporal do canal em nanossegundos. Esses campos descrevem a aquisição original. A curva restaurada usa as amostras físicas gravadas, com tempo relativo ao início da referência. Sessões anteriores e referências importadas sem esses metadados continuam legíveis.
+The reference section may contain `acquisition` with gain, zero, nominal resolution, calibration offset, inversion and temporal deviation of the channel in nanoseconds. These fields describe the original acquisition. The restored curve uses the recorded physical samples, with time relative to the beginning of the reference. Previous sessions and imported references without these metadata remain readable.

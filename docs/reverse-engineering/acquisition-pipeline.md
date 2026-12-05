@@ -1,8 +1,8 @@
-# Pipeline de Aquisição e Processamento de Sinal
+# Signal Acquisition and Processing Pipeline
 
-## 1. Visão Geral do Fluxo de Execução
+## 1. Execution Flow Overview
 
-O fluxo rastreado no `Scope.exe` e `HTNTLVDll.dll` obedece à seguinte sequência verificável:
+The flow tracked in `Scope.exe` and `HTNTLVDll.dll` follows the following checkable sequence:
 
 ```mermaid
 sequenceDiagram
@@ -46,21 +46,21 @@ sequenceDiagram
     Thread->>GUI: FUN_0046b400 (Atualização do Framebuffer de Renderização)
 ```
 
-## 2. Detalhes das Etapas
+## 2. Step Details
 
-### 2.1. Alocação de Memória
-- Na função `FUN_0043e3a0` (e `FUN_00435020`), são instanciados 8 buffers de 8.000 bytes (`operator new(8000)`).
-- Cada buffer acomoda até 4.000 amostras de 16 bits para cada um dos canais analógicos.
+### 2.1. Memory Allocation
+- In the `FUN_0043e3a0` function (and `FUN_00435020`), 8 buffers of 8,000 bytes (`operator new(8000)`) are instantiated.
+- Each buffer accommodates up to 4,000 samples of 16 bits for each of the analog channels.
 
-### 2.2. Conversão de Tensão e Calibração (`FUN_00406910`)
-- A função recebe:
-  - Ponteiro para os dados brutos (inteiros de 16 bits).
-  - Número de amostras (típico: 4.000).
-  - Offset de zero calibrado (lido da tabela de calibração em `0x118aa` de acordo com canal e faixa de tensão `dsoGetRealVoltDIV`).
-  - Fator de escala / ganho em ponto flutuante.
-- O valor final convertido em Volts é dado por:
+### 2.2. Voltage and Calibration Conversion (`FUN_00406910`)
+- The function receives:
+  - Pointer for raw data (16 bits)
+  - Number of samples (typical: 4.000).
+  - Zero offset calibrated (read from calibration table in `0x118aa` according to channel and voltage range `dsoGetRealVoltDIV`).
+  - Scale factor / gain in floating point.
+- The final value converted into Volts is given by:
   $$V = (S_{\text{raw}} - \text{Offset}_{\text{ch, range}}) \times \text{Scale}_{\text{ch, range}}$$
 
-### 2.3. Detecção de Trigger por Software (`dsoSoftTrigger`)
-- O Hantek 1008C não possui circuito comparador de trigger analógico comutável por canal em hardware dedicado para todos os 8 canais.
-- A captura de 4.000 pontos é transferida e o algoritmo em software (`dsoSoftTrigger`) escaneia o canal selecionado como fonte de trigger para localizar a transição (subida, descida ou nível) antes de alinhar o display.
+### 2.3. Trigger Detection by Software (`dsoSoftTrigger`)
+- The Hantek 1008C has no channel-comchangeable analog trigger comparator circuit on dedicated hardware for all 8 channels.
+- The capture of 4,000 points is transferred and the software algorithm (`dsoSoftTrigger`) scans the selected channel as a trigger source to locate the transition (up, down, or level) before aligning the display.

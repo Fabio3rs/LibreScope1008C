@@ -1,26 +1,26 @@
-# Arquitetura do Renderizador Qt Quick Scene Graph
+# Qt Quick Scene Graph Renderer Architecture
 
-Este documento detalha o funcionamento interno, o ciclo de vida e a gestão de recursos gráficos da classe `hantek::qml::WaveformSceneGraphItem` e do renderizador digital `hantek::qml::GeneratorSceneGraphItem`.
-
----
-
-## 1. Ciclo de Vida e Threading no Qt Quick Scene Graph
-
-No Qt Quick, a árvore visual do QML reside na thread principal de GUI (`GUI Thread`), enquanto a renderização e submissão de comandos à GPU ocorrem na `Render Thread` (ou na mesma thread quando operando em modo síncrono ou offscreen).
-
-### Fases de Execução:
-1. **Sync Phase (Sincronização):**
-   - Disparada quando o item solicita atualização via `QQuickItem::update()`.
-   - A thread de renderização bloqueia temporariamente a thread de GUI para copiar o estado dos itens QML para a árvore de nós do Scene Graph (`QSGNode`).
-   - O método virtual `QQuickItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)` é executado exclusivamente nesta fase.
-2. **Render Phase (Renderização GPU):**
-   - A thread de renderização percorre os nós `QSGGeometryNode`, associa os materiais (`QSGMaterial`) e envia os comandos de desenho via **Qt RHI** (Rendering Hardware Interface).
+This document details the internal functioning, life cycle and graphical resource management of the `hantek::qml::WaveformSceneGraphItem` class and the digital renderer `hantek::qml::GeneratorSceneGraphItem`.
 
 ---
 
-## 2. Estrutura da Subárvore de Nós (`QSGNode`)
+## 1. Lifecycle and Threading in Qt Quick Scene Graph
 
-O item `WaveformSceneGraphItem` gerencia uma hierarquia fixa e eficiente de 11 nós para evitar constantes alocações e desalocações de nós na memória:
+In Qt Quick, the visual tree of QML lies in the main thread of GUI (`GUI Thread`), while the rendering and submission of commands to GPU occurs in `Render Thread` (or in the same thread when operating in synchronous or offscreen mode).
+
+### Implementation Phases:
+1. **Sync Phase:**
+   - Fired when the item requests update via `QQuickItem::update()`.
+   - The rendering thread temporarily blocks the GUI thread to copy the status of the QML items to the Scene Graph (`QSGNode`) node tree.
+   - The virtual method `QQuickItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)` runs exclusively at this stage.
+2. **Render Phase (Rendering) GPU):**
+   - The rendering thread runs through the `QSGGeometryNode` nodes, associates the materials (`QSGMaterial`) and sends the drawing commands via **Qt RHI** (Rendering Hardware Interface).
+
+---
+
+## 2. Structure of the Nodes Subtree (`QSGNode`)
+
+The `WaveformSceneGraphItem` item manages a fixed and efficient hierarchy of 11 nodes to avoid constant allocations and detachments from nodes in memory:
 
 ```
 QSGNode (Root Container)
@@ -37,18 +37,18 @@ QSGNode (Root Container)
  └── [10] QSGGeometryNode (Canal 8 - DrawLineStrip - Prata #ECEFF1)
 ```
 
-Cada nó possui as flags:
-- `QSGNode::OwnsGeometry`: o nó assume a posse do ponteiro `QSGGeometry*` e gerencia sua liberação automática.
-- `QSGNode::OwnsMaterial`: o nó gerencia o ciclo de vida do material `QSGFlatColorMaterial*`.
+Each node has flags:
+- `QSGNode::OwnsGeometry`: The node takes possession of the `QSGGeometry*` pointer and manages its automatic release.
+- `QSGNode::OwnsMaterial`: The node manages the life cycle of the material `QSGFlatColorMaterial*`.
 
 ---
 
-## 3. Algoritmo de Decimação por Envelope Min/Max (Peak-Detect)
+## 3. Envelope Decimation Algorithm Min/Max (Peak-Detect)
 
-A amostragem direta de milhões de pontos satura o barramento PCIe/RAM-GPU e gera sobrecarga inútil de rasterização. A simples subamostragem por passos fixos ($1$ a cada $K$ amostras) perde picos de ignição de duração inferior a $1\,\mu\text{s}$.
+Direct sampling of millions of points saturates the bus PCIe/RAM-GPU and generates useless overload of rasterization. The simple fixed step subsample ($1$ each $K$ amostras) perde picos de ignição de duração inferior a $1\,\mu\text{s}$.
 
-### Implementação do Envelope:
-Para uma viewport com largura de $W$ pixels e um buffer contendo $N$ amostras ($N > 2W$):
+### Envelope Implementation:
+For a viewport with width of $W$ pixels e um buffer contendo $N$ amostras ($N > 2W$):
 ```cpp
 double samples_per_pixel = static_cast<double>(n_samples) / static_cast<double>(target_pixels);
 
@@ -72,8 +72,8 @@ for (size_t px = 0; px < target_pixels; ++px) {
 }
 ```
 
-### Características Numéricas:
-- **Topologia:** `QSGGeometry::DrawLineStrip` conectando $(x, y_1)$ a $(x, y_2)$ e avançando para $(x+1, y_1')$.
-- **Complexidade de Vértices:** Rigorosamente delimitada a $2W$ vértices por canal ($O(W)$). Em tela 1920x1080, o consumo de memória de vídeo por canal é de apenas:
+### Numerical Features:
+- **Topology:**`QSGGeometry::DrawLineStrip` connecting $(x, y_1)$ to $(x, y_2)$ and advancing to $(x+1, y_1')$.
+- **Complexity of Vertices:** Strictly bounded to $2W$ vertices per channel ($O(W)$). On screen 1920x1080, the video memory consumption per channel is only:
   $$3.840 \text{ vértices} \times 8 \text{ bytes (Point2D: float x, float y)} \approx 30,72 \text{ KB}$$
-- **Integridade de Diagnóstico:** Picos transitórios de queima de vela (p.ex. $15\,\text{kV}$ a $30\,\text{kV}$) e oscilações do primário são integralmente capturados no valor máximo/mínimo da respectiva coluna de pixel.
+- **Diagnostic integrity:** Transient candle burning peaks (e.g. $15\,\text{kV}$ to $30\,\text{kV}$) and primary oscillations are fully captured at the máximo/mínimo value of the respective pixel column.

@@ -1,10 +1,10 @@
-# Arquitetura de Curvas de Referência e Intercâmbio RFC (G25)
+# Reference Trace Architecture and RFC Interchange Format (G25)
 
-## 1. Visão Geral
-A tarefa **G25** implementa a camada de **Curvas de Referência (REF)** estáticas e independentes no LibreScope1008C, permitindo congelar dados de qualquer canal ativo, importar/exportar arquivos binários compatíveis `.rfc` (Hantek Scope.exe) e carregar canais de capturas `.amr` como referência overlay.
+## 1. Overview
+The task **G25** implements the **Reference Curves (REF)** static and independent on LibreScope1008C, allowing to freeze data from any active channel, importar/exportar compatible binary files `.rfc` (Hantek Scope.exe) and load capture channels `.amr` as overlay reference.
 
-## 2. Estrutura do Formato RFC
-O formato `.rfc` (Reference File) do Hantek Scope original armazena um cabeçalho fixo de 8 bytes seguido por um vetor contíguo de amostras de 16 bits (ADC raw counts):
+## 2. Format Structure RFC
+The original Handek Scope `.rfc` (Reference File) format stores a fixed 8 bytes header followed by a contiguous vector of 16 bits (ADC raw accounts):
 
 ```
 +-------------------------------------------------------+
@@ -17,25 +17,25 @@ O formato `.rfc` (Reference File) do Hantek Scope original armazena um cabeçalh
 +-------------------------------------------------------+
 ```
 
-### Conversão de escala e quantização
+### Conversion of scale and quantization
 
-O LibreScope lê o cabeçalho little-endian e calcula a tensão em volts a partir de `(amostra - zero_pos) × V/LSB`, usando a faixa codificada. Para códigos de faixa desconhecidos, a interface usa a faixa nominal de ±20 V. A taxa pode ser informada na importação. Quando fica em branco, o tempo permanece desconhecido.
+LibreScope reads the little-endian header and calculates the voltage in volts from `(amostra - zero_pos) × V/LSB` using the encoded track. For unknown track codes, the interface uses the nominal range of ±20 V. The rate can be reported on import. When it is empty, the time remains unknown.
 
-A exportação converte mV e kV para volts e arredonda os valores para contagens ADC na faixa selecionada. O fator de ponta já está incorporado nas amostras físicas. A exportação recusa valores fora da faixa, lacunas e grandezas diferentes de tensão. Para preservar a unidade original, a taxa, os dados da aquisição e as lacunas, salve a sessão LibreScope com a curva de referência.
+Export converts mV and kV to volts and roundes the values for ADC counts into the selected range. The tip factor is already embedded in the physical samples. Exporting refuses values outside the range, gaps and different voltage quantities. To preserve the original unit, rate, acquisition data and gaps, save the LibreScope session with the reference curve.
 
-A sessão guarda a qualidade temporal da referência capturada, o timestamp original do bloco no domínio do host quando disponível e a indicação de lacuna antes do bloco. A duração da lacuna só é registrada quando conhecida. Os campos em nanossegundos são strings decimais para preservar os 64 bits. O eixo da curva de referência continua relativo ao início da própria curva.
+The session saves the temporal quality of the captured reference, the original block timestamp in the host domain when available and the gap indication before the block. The gap duration is only recorded when known. The nanosecond fields are decimal strings to preserve the 64 bits. The reference curve axis continues relative to the beginning of the curve itself.
 
-## 3. Desacoplamento e Independência da REF
-1. **Independência de Taxa e Base de Tempo:** A captura estática isola o vetor de amostras e metadados (`sample_rate_hz`, `unit`, `statistics`). Mudanças de base de tempo ou taxa na aquisição ao vivo não afetam a curva de referência.
-2. **Apresentação Independente:** O ganho vertical (`refVoltDiv`) e o offset (`refOffsetVolts`) são configuráveis independentemente do canal original da captura.
-3. **Cálculo Completo de 20 Medidas:** Todas as 20 medidas automáticas do LibreScope1008C são calculadas diretamente sobre a curva de referência.
-4. **Integração com o Sistema de Cursores:** O seletor de fonte dos cursores aceita a fonte `9` (REF), permitindo que os cursores de rastreamento (Tracking) interpolem valores sobre a referência congelada.
+## 3. Decoupling and Independence of REF
+1. **Time Rate and Base independence:** Static capture isolates the vector of samples and metadata (`sample_rate_hz`, `unit`, `statistics`). Time base or rate changes in live acquisition do not affect the reference curve.
+2. **Independent Presentation:** Vertical gain (`refVoltDiv`) and offset (`refOffsetVolts`) are configurable regardless of the original capture channel.
+3. **20 Complete Calculation Measurements:**All 20 automatic measurements of LibreScope1008C are calculated directly on the reference curve.
+4. **Integration with Cursor System:** The cursor source selector accepts the source `9` (REF), allowing tracking cursors to interpolate values over the frozen reference.
 
-## 4. Verificação e Testes
-O conjunto de testes `test_reference_trace` valida:
-- Captura de canal com persistência independente frente a alterações de lote ao vivo.
-- Ciclo de vida completo: save/load RFC binário, cálculo de tamanho exato de arquivo (`8 + 2*N` bytes).
-- Tratamento de arquivos corrompidos ou inexistentes com retorno `std::unexpected`.
-- Importação de referências a partir de arquivos `.amr`.
-- Rastreamento por cursores e interpolação contínua sobre a curva REF.
-- Integração reativa com `OscilloscopeController` e QML.
+## 4. Verification and Testing
+The `test_reference_trace` test set validates:
+- Channel capture with independent persistence against live batch changes.
+- Full lifecycle: save/load RFC binary, exact file size calculation (`8 + 2*N` bytes).
+- Treatment of corrupted or missing files with `std::unexpected` return.
+- Importing references from `.amr` files.
+- Cursor tracking and continuous interpolation over the REF curve.
+- Reactive integration with `OscilloscopeController` and QML.

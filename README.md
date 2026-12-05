@@ -2,33 +2,33 @@
 
 [![CI](https://github.com/Fabio3rs/LibreScope1008C/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Fabio3rs/LibreScope1008C/actions/workflows/ci.yml)
 
-Osciloscópio automotivo e gravador de dados open-source em C++23 para o **Hantek 1008C** de oito canais. O serviço headless pode gravar continuamente em um Raspberry Pi. A interface opcional Qt Quick permite observar, analisar e reproduzir as capturas.
+LibreScope1008C is an open-source C++23 automotive oscilloscope and data recorder for the eight-channel **Hantek 1008C**. The headless service can record continuously on a Raspberry Pi. The optional Qt Quick interface lets you view live signals, analyze waveforms, and replay captures.
 
 > [!WARNING]
-> Este é um projeto pessoal e, até o momento, foi pouco testado em condições reais de uso.
+> This is a personal project and has had limited testing under real-world conditions.
 
-![LibreScope em tema escuro com oito canais simulados e medições](docs/screenshots/LibreScope-Live.png)
+![LibreScope in the dark theme with eight simulated channels and measurements](docs/screenshots/LibreScope-Live.png)
 
-## Funcionalidades
+## Features
 
-- Aquisição física em Triggered, Roll, Scan e Single, com máscara de canais e configuração de faixa, ponta e trigger.
-- Gravação Float32 em volts ou Raw16 com as contagens do ADC, rotação por tempo ou tamanho, auditoria por CRC32 e recuperação de arquivos interrompidos.
-- Preview pelo serviço local, aquisição com ou sem gravação, navegação em sessões indexadas e exportação de trechos.
-- Medições, FFT, MATH, X–Y, cursores, referências e presets automotivos.
-- Calibração USB manual de zero e amplitude, com perfis locais afins ou multiponto.
+- Hardware acquisition in Triggered, Roll, Scan, and Single modes, with a channel mask and configurable input range, probe, and trigger.
+- Float32 recording in volts or Raw16 recording of ADC counts, with time- or size-based rotation, CRC32 auditing, and recovery of interrupted recordings.
+- Live preview through the local service, acquisition with or without recording, indexed session navigation, and range export.
+- Measurements, FFT, MATH, X–Y mode, cursors, reference traces, and automotive presets.
+- Manual USB zero and amplitude calibration, with local affine or multipoint profiles.
 
-## Plataformas
+## Platforms
 
-| Plataforma | Estado |
+| Platform | Status |
 |---|---|
-| Raspberry Pi 4 ARM64 | Alvo principal. Validação física no Raspberry Pi OS Bookworm com Clang 22.1.8, Qt 6.4.2, Hantek e tela de 1024×600. Em uma sessão Roll de oito canais por 1 h, o manifesto foi auditado com zero lacunas. A rodada confirmou a interface na tela física. O toque foi exercitado com eventos sintetizados. [Rodada 2](docs/goal/raspberry-pi4-production-validation-round2.md) |
-| Raspberry Pi 3B+ | Alvo secundário. Builds ARM32 com GCC 13.3 e testes em QEMU. Ensaio na placa com o Hantek pendente. [Compatibilidade](docs/architecture/raspberry-pi-compatibility.md) |
-| Linux x86-64 | O CI usa Ubuntu 24.04, GCC 14 e Qt 6.4.2. Há também ensaios em WSL2, incluindo USB/IP. [Workflow](.github/workflows/ci.yml) |
-| Windows x64 | O CI usa MinGW GCC 13.1 e Qt 6.7. A aquisição física usa WinUSB. [Instalação e USB](docs/setup/portable-installation-and-usb-guide.md) |
+| Raspberry Pi 4 ARM64 | Primary target. Tested on hardware with Raspberry Pi OS Bookworm, Clang 22.1.8, Qt 6.4.2, the Hantek, and a 1024×600 display. The manifest audit found zero gaps in a one-hour, eight-channel Roll recording. The GUI ran on the physical display, and touch was exercised with synthesized events. [Round 2](docs/goal/raspberry-pi4-production-validation-round2.md) |
+| Raspberry Pi 3B+ | Secondary target. ARM32 builds use GCC 13.3 and were tested in QEMU. Testing on the board with the Hantek is pending. [Compatibility](docs/architecture/raspberry-pi-compatibility.md) |
+| Linux x86-64 | CI uses Ubuntu 24.04, GCC 14, and Qt 6.4.2. WSL2 testing also covers USB/IP. [Workflow](.github/workflows/ci.yml) |
+| Windows x64 | CI uses MinGW GCC 13.1 and Qt 6.7. Hardware acquisition uses WinUSB. [Installation and USB](docs/setup/portable-installation-and-usb-guide.md) |
 
-## Instalação e primeira captura
+## Installation and first capture
 
-Use CMake ≥ 3.20, Ninja, libusb-1.0 e um compilador C++23 compatível. No Linux, instale as dependências e selecione um compilador disponível na sua distribuição. O exemplo usa o preset headless.
+Use CMake ≥ 3.20, Ninja, libusb-1.0, and a compiler with C++23 support. On Linux, install the dependencies and select a compiler available for your distribution. This example uses the headless preset.
 
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config libusb-1.0-0-dev git
@@ -38,67 +38,66 @@ cmake --preset headless-release
 cmake --build --preset headless-release
 ctest --preset headless-release
 
-mkdir -p "$HOME/gravacoes"
+mkdir -p "$HOME/recordings"
 ./build/headless-release/librescope_acqd --device sim --channels 2 --duration 3 \
-    --rotate-seconds 1 --output "$HOME/gravacoes/teste.lsrec" --verify
+    --rotate-seconds 1 --output "$HOME/recordings/test.lsrec" --verify
 ```
 
-A captura simulada gera segmentos e o manifesto `teste.lsrec.manifest.json`. Para compilar a GUI, instale Qt 6 com Qt Quick, Qml e Quick Controls, execute `cmake --preset qt-release` e `cmake --build --preset qt-release`, e abra `build/qt-release/hantek_quick`. Consulte o guia para a lista de pacotes, instalação no Pi, permissões udev e SDK WinUSB. [Guia de instalação](docs/setup/portable-installation-and-usb-guide.md)
+The simulated capture creates segments and the `test.lsrec.manifest.json` manifest. To build the GUI, install Qt 6 with Qt Quick, Qml, and Quick Controls. Run `cmake --preset qt-release` and `cmake --build --preset qt-release`, then launch `build/qt-release/hantek_quick`. The installation guide covers package requirements, Raspberry Pi installation, udev permissions, and the WinUSB SDK. [Installation guide](docs/setup/portable-installation-and-usb-guide.md)
 
-As suítes usam Google Test e CTest. A distribuição padrão é a incluída em `vendor/googletest`. Para usar Google Test instalado, configure `-DLIBRESCOPE_USE_SYSTEM_GTEST=ON`. No Linux sem tela, use `xvfb-run -a ctest --test-dir build/qt-release --output-on-failure`.
+The test suites use Google Test and CTest. The build uses the bundled copy in `vendor/googletest` by default. Set `-DLIBRESCOPE_USE_SYSTEM_GTEST=ON` to use a system installation of Google Test. On Linux without a display, run `xvfb-run -a ctest --test-dir build/qt-release --output-on-failure`.
 
-## Gravação headless
+## Headless recording
 
-Configure o acesso USB e confira o aparelho com `librescope_doctor`. Com o Hantek livre, este comando inicia uma sessão Roll Raw16 de oito canais e sincroniza segmentos de cinco minutos.
+Set up USB access and check the device with `librescope_doctor`. With the Hantek available, this command starts an eight-channel Raw16 Roll session and synchronizes five-minute segments.
 
 ```sh
 ./build/headless-release/librescope_acqd --device usb --mode roll --channel-mask 255 \
     --storage raw --duration 0 --rotate-seconds 300 --sync-on-close \
-    --output "$HOME/gravacoes/sessao.lsrec"
+    --output "$HOME/recordings/session.lsrec"
 ```
 
-Encerre com **Ctrl+C** ou `SIGTERM` para drenar a fila e publicar o manifesto final. A fila padrão tem 4.096 slots e um teto de RAM calculado para a sessão. Com `--sync-on-close`, a sincronização dos segmentos rotacionados ocorre em segundo plano. O manifesto só recebe `final: true` após a conclusão das sincronizações exigidas. A fila e os segmentos ainda pendentes podem conter dados em caso de queda de energia. [Fila e memória](docs/architecture/queue-and-memory-budget.md) · [Durabilidade](docs/architecture/capture-durability-and-recovery.md)
+Stop with **Ctrl+C** or `SIGTERM` to drain the queue and publish the final manifest. The default queue has 4,096 slots and a RAM limit calculated for the session. With `--sync-on-close`, rotated segments are synchronized in the background. The manifest is marked `final: true` after all required syncs finish. A power loss can affect data still in the queue or in segments awaiting synchronization. [Queue and memory](docs/architecture/queue-and-memory-budget.md) · [Durability](docs/architecture/capture-durability-and-recovery.md)
 
-Os leitores aceitam **LSREC01–06**. A gravação atual usa v3 como base, v4 para transformação afim em Raw16, v5 para identidade de rotação e v6 quando há uma curva multiponto Raw16. Float32 armazena os valores físicos já convertidos. Raw16 preserva os códigos e os metadados de faixa e transformação disponíveis para reconversão. Use `librescope_recovery --audit`, `librescope_acqd --verify-file` ou `librescope_export` para conferir e exportar a gravação. [Formato LSREC](docs/architecture/recording-format.md) · [Exportação](docs/architecture/streaming-export.md)
+Readers support **LSREC01–06**. The current recorder uses v3 as the base format, v4 for Raw16 affine transforms, v5 for rotation identity, and v6 when a Raw16 multipoint curve is present. Float32 stores converted physical values. Raw16 preserves ADC codes and any available range and transform metadata for later conversion. Use `librescope_recovery --audit`, `librescope_acqd --verify-file`, or `librescope_export` to check or export a recording. [LSREC format](docs/architecture/recording-format.md) · [Export](docs/architecture/streaming-export.md)
 
-## Interface, análise e replay
+## Interface, analysis, and replay
 
-No Qt Quick, use **Simulador** para experimentar a interface. Para aquisição física, selecione **Serviço local** e conecte-se a uma instância do daemon. Inicie o serviço pelo botão da interface quando disponível ou rode `librescope_acqd --serve librescope "$HOME/gravacoes"`. O painel de aquisição permite iniciar o preview sem gravar ou selecionar uma pasta de destino para a sessão. O daemon mantém uma gravação ativa se a GUI desconectar. [Serviço local](docs/architecture/local-service.md)
+In Qt Quick, select **Simulador** (Simulator) to try the interface. For hardware acquisition, select **Serviço local** (Local service) and connect to the daemon. Use the start button when available, or run `librescope_acqd --serve librescope "$HOME/recordings"`. In the acquisition panel, start a live preview or choose a destination folder to record the session. The daemon keeps recording if the GUI disconnects. [Local service](docs/architecture/local-service.md)
 
-![Análise de canais simulados com formas de onda, MATH e cursores](docs/screenshots/LibreScope-Analysis.png)
+![Analysis of simulated channels with waveforms, MATH, and cursors](docs/screenshots/LibreScope-Analysis.png)
 
-Abra um LSREC ou manifesto para navegar pela captura e exportar intervalos. Os controles da interface também permitem recuperar segmentos e reconstruir manifestos, preservando os originais. A interface oferece leitura de AMR, CSV e sessões DRC/DFR do Scope.exe. [Interface](docs/architecture/consolidated-instrument-ui.md) · [Replay indexado](docs/architecture/indexed-capture-replay.md)
+Open an LSREC file or manifest to browse the capture and export time ranges. The GUI can also recover segments and rebuild manifests while preserving the original files. It can read AMR, CSV, and DRC/DFR sessions from Scope.exe. [Interface](docs/architecture/consolidated-instrument-ui.md) · [Indexed replay](docs/architecture/indexed-capture-replay.md)
 
-![Replay de uma gravação do simulador na interface de 1024 por 600 pixels](docs/screenshots/LibreScope-Replay-1024x600.png)
+![Replay of a simulator recording in the 1024×600 interface](docs/screenshots/LibreScope-Replay-1024x600.png)
 
-As imagens mostram a interface atual, com dados do simulador e uma gravação sintética em replay.
+The screenshots show the current interface with simulator data and a synthetic recording in replay.
 
-## Calibração
+## Calibration
 
-Em **Funções → Calibração USB**, com o Hantek ocioso e os sinais desconectados, solicite **Ajustar zero**. Para amplitude, conecte uma fonte DC aferida e informe a tensão medida no BNC. Um ponto positivo e um negativo habilitam a curva multiponto para a faixa e o canal escolhidos. A CLI oferece `--calibrate-zero`, `--calibrate-amplitude` e `--calibrate-point`.
+With the Hantek idle and all signals disconnected, open **Funções → Calibração USB** (Functions → USB calibration) and select **Ajustar zero** (Adjust zero). For amplitude calibration, connect a measured DC source and enter the voltage measured at the BNC connector. One positive and one negative point enable a multipoint curve for the selected channel and range. The CLI provides `--calibrate-zero`, `--calibrate-amplitude`, and `--calibrate-point`.
 
-O serviço usa valores nominais ou aplica o perfil selecionado, que pode ter ganho afim e curvas por trechos. Os perfis ficam no host. As tabelas de fábrica podem ser lidas para inspeção e a aplicação direta dessas tabelas permanece em investigação. A calibração de amplitude ainda requer validação metrológica independente. [Procedimento e evidência de calibração](docs/architecture/hantek-calibration-implementation-plan.md)
+The service uses nominal values or applies the selected profile, which can contain an affine gain and piecewise curves. Profiles are stored on the host. The software can read the factory tables for inspection. Direct application of those tables is still under investigation. Amplitude calibration still requires independent metrological validation. [Calibration procedure and evidence](docs/architecture/hantek-calibration-implementation-plan.md)
 
-## Desempenho e compressão
+## Performance and compression
 
-No ensaio físico anterior no Pi 4, a captura Roll de oito canais por uma hora entregou **88,82 Sa/s por canal**, com 117.015 blocos válidos. Essa é a vazão entregue ao host na configuração ensaiada. Em Triggered, a taxa nominal descreve os pontos dentro da janela. [Resultados físicos no Pi 4](docs/goal/raspberry-pi4-production-validation-round2.md)
+In the earlier Pi 4 hardware test, a one-hour, eight-channel Roll capture delivered **88.82 Sa/s per channel**, with 117,015 valid blocks. This is the throughput measured at the host for that configuration. In Triggered mode, the nominal rate describes the spacing of the samples inside each window. [Pi 4 hardware results](docs/goal/raspberry-pi4-production-validation-round2.md)
 
-No benchmark sintético de oito canais Raw16 com sincronização no fechamento, em WSL2 com GCC 14, a mediana de CPU caiu de **1,49 s para 1,38 s** em cinco pares de execuções. Os protótipos de compressão lossless são opcionais e a gravação normal usa LSREC. Para experimentar, habilite `LIBRESCOPE_BUILD_BENCHMARKS` e instale Zstd e LZ4. [Estudo de desempenho](docs/benchmarks/performance-optimization-study.md) · [Compressão e política em tempo real](docs/benchmarks/lsrec-compression-realtime-policy.md)
+In the synthetic eight-channel Raw16 benchmark with sync on close, median CPU time fell from **1.49 s to 1.38 s** across five paired runs on WSL2 with GCC 14. Standard recordings use LSREC. To try the optional lossless compression prototypes, enable `LIBRESCOPE_BUILD_BENCHMARKS` and install Zstd and LZ4. [Performance study](docs/benchmarks/performance-optimization-study.md) · [Compression and real-time policy](docs/benchmarks/lsrec-compression-realtime-policy.md)
 
-## Limitações e documentação
+## Limitations and documentation
 
-- A saída elétrica do gerador digital D0–D7 precisa de medição em bancada. Upload, leitura de volta e comandos foram verificados no protocolo.
-- Os recursos automotivos foram exercitados com sinais de teste. A validação com sensores e veículo permanece pendente.
-- O roteiro do Pi 4 registra os ensaios pendentes de toque real, reconexão por retirada de cabo e operação física de oito horas.
+- The electrical outputs of the D0–D7 digital generator still require bench measurements. Protocol-level upload, readback, and commands have been verified.
+- The automotive features have been exercised with test signals. Validation with real sensors and a vehicle remains pending.
+- The Pi 4 validation plan lists the remaining tests for physical touch, USB cable removal and reconnection, and eight-hour operation with the Hantek.
 
-[Matriz de funcionalidades](docs/parity/feature-matrix.md) · [Guia de toque e kiosk](docs/architecture/raspberry-pi-touch-kiosk.md) · [Protocolo e formatos legados](docs/reverse-engineering/) · [Inventário de licenças](docs/licenses/license-inventory.md)
+[Feature matrix](docs/parity/feature-matrix.md) · [Touch and kiosk guide](docs/architecture/raspberry-pi-touch-kiosk.md) · [Protocol and legacy formats](docs/reverse-engineering/) · [License inventory](docs/licenses/license-inventory.md)
 
 ## TODO
 
-- [ ] Migrar as traduções da interface Qt Quick para o Qt Linguist. Marcar textos com `qsTr()` no QML e `tr()` no C++, atualizar os catálogos `.ts` com `lupdate` e gerar os arquivos `.qm` com `lrelease` no build CMake da GUI.
-- [ ] Carregar os catálogos com `QTranslator` e testar a troca de idioma, os textos sem tradução e a formatação numérica na interface. Preservar as unidades e os formatos de exportação.
-- [ ] Traduzir o README e a documentação do projeto para inglês, começando pelo guia de instalação e uso.
+- [ ] Migrate Qt Quick translations to Qt Linguist. Mark strings with `qsTr()` in QML and `tr()` in C++, update `.ts` catalogs with `lupdate`, and generate `.qm` files with `lrelease` in the GUI's CMake build.
+- [ ] Load catalogs with `QTranslator` and test language switching, fallback strings, and numeric formatting in the UI. Preserve units and export formats.
 
-## Licença
+## License
 
-Código do projeto sob a [licença MIT](LICENSE). Projeto independente, sem vínculo com a Hantek.
+Project code is available under the [MIT License](LICENSE). LibreScope1008C is an independent project and is unaffiliated with Hantek.

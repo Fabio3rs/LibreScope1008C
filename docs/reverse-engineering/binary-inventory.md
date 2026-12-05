@@ -1,36 +1,36 @@
-# Inventário de Binários e Bibliotecas (Hantek 1008C v1.0.14)
+# Binary and Library Inventory (Hantek 1008C v1.0.14)
 
-Os binários originais localizam-se em `C:\Program Files (x86)\Hantek1008C\` e uma cópia local de referência está em `c:\Users\Hantek1008c\Hantek1008C\`.
+The original binaries are located in `C:\Program Files (x86)\Hantek1008C\` and a local reference copy is in `c:\Users\Hantek1008c\Hantek1008C\`.
 
-## 1. Tabela de Módulos Binários
+## 1. Table of Binary Modules
 
-| Binário | Tamanho (bytes) | Arquitetura | Runtime / Dependências Primárias | Responsabilidade Funcional Primária |
+| Binary | Tamanho (bytes) | Arquitetura | Runtime / Primary Dependencies | Primary Functional Responsibility |
 | :--- | :--- | :--- | :--- | :--- |
-| `Scope.exe` | 4.573.696 | PE32 x86 | MFC140U, VCRUNTIME140, Gdiplus | Aplicação GUI MFC principal, gerenciamento de janelas, templates de documento, orquestração de threads. |
-| `HTNTLVDll.dll` | 334.336 | PE32 x86 | KERNEL32, SETUPAPI | **Camada de Hardware Hantek 1008 ("NT Low Voltage" / Mini DSO)**. Realiza enumeração SetupAPI (`VID_0783&PID_5725`), comunicação USB Win32 (`CreateFile`, `ReadFile`, `WriteFile`, overlapped I/O) e gerador de sinais. |
-| `HTHardDll.dll` | 73.728 | PE32 x86 | HTSoftDll, KERNEL32 | Camada de hardware para modelos legados/FPGA (DSO-2000/5000 com SDRAM/FPGA). Apenas 14 símbolos importados pelo Scope.exe (principalmente DDS genérico). |
-| `HTSoftDll.dll` | 57.344 | PE32 x86 | KERNEL32 | Algoritmos de software DSO: interpolação (sinc/linear), tabelas de senos, soft-trigger, decimação, pass/fail. |
-| `HTDisplayDll.dll` | 53.248 | PE32 x86 | GDI32, USER32, KERNEL32 | Renderização gráfica GDI: grids (YT, XY, ARB, Logic Analyzer), cursores, pentágonos de canal, knobs e marcadores de nível. |
-| `MeasDll.dll` | 53.248 | PE32 x86 | KERNEL32 | Algoritmos de medições automáticas (Vpp, Vmax, Vmin, Vtop, Vbase, Vrms, Freq, Period, Duty, Rise/Fall time, AMCalSecondaryIgnitionPlugLead). |
-| `HTFFTDll.dll` | 53.248 | PE32 x86 | KERNEL32 | Algoritmo FFT (`dsoHTFFT`) para análise espectral de canais. |
-| `HTLANDll.dll` | 69.632 | PE32 x86 | HTSoftDll, WS2_32, KERNEL32 | Comunicação com modelos com interface de rede Ethernet/LAN. |
-| `HTETSDll.dll` | 45.056 | PE32 x86 | KERNEL32 | Suporte a amostragem em tempo equivalente (ETS / TDC) - não aplicável ao 1008C. |
-| `CyUSB.dll` | 139.264 | .NET CLR | mscoree.dll | Biblioteca gerenciada Cypress USB (.NET wrapper - mantida no pacote para compatibilidade, não chamada pelo `Scope.exe` nativo). |
-| `QRGenerator.dll` | 57.344 | PE32 x86 | KERNEL32 | Gerador de QR Code (`_DllGenneratorQR@16`). |
+| `Scope.exe` | 4.573.696 | PE32 x86 | MFC140U, VCRUNTIME140, Gdiplus | GUI MFC main application, window management, document templates, thread orchestration. |
+| `HTNTLVDll.dll` | 334.336 | PE32 x86 | KERNEL32, SETUPAPI | **Hantek 1008 Hardware Board ("NT Low Voltage" / Mini DSO)**.It performs enumeration SetupAPI (`VID_0783&PID_5725`), communication USB Win32 (`CreateFile`, `ReadFile`, `WriteFile`, overlapped I/O) and signal generator. |
+| `HTHardDll.dll` | 73.728 | PE32 x86 | HTSoftDll, KERNEL32 | Hardware layer for legados/FPGA models (DSO-2000/5000 with SDRAM/FPGA). Only 14 imported symbols by Scope.exe (mainly generic DDS). |
+| `HTSoftDll.dll` | 57.344 | PE32 x86 | KERNEL32 | DSO software algorithms: interpolation (sinc/linear), sine tables, soft-trigger, decimation, pass/fail. |
+| `HTDisplayDll.dll` | 53.248 | PE32 x86 | GDI32, USER32, KERNEL32 | Graphic rendering GDI: grids (YT, XY, ARB, Logic Analyzer), cursors, channel pentagons, knobs and level markers. |
+| `MeasDll.dll` | 53.248 | PE32 x86 | KERNEL32 | Automatic measurement algorithms (Vpp, Vmax, Vmin, Vtop, Vbase, Vrms, Freq, Period, Duty, Rise/Fall time, AMCalSecondaryIgnitionPlugLead). |
+| `HTFFTDll.dll` | 53.248 | PE32 x86 | KERNEL32 | FFT algorithm (`dsoHTFFT`) for spectral channel analysis. |
+| `HTLANDll.dll` | 69.632 | PE32 x86 | HTSoftDll, WS2_32, KERNEL32 | Communication with models with Ethernet/LAN. network interface |
+| `HTETSDll.dll` | 45.056 | PE32 x86 | KERNEL32 | Support for equivalent time sampling (ETS / TDC) - not applicable to 1008C. |
+| `CyUSB.dll` | 139.264 | .NET CLR | mscoree.dll | Managed library Cypress USB (.NET wrapper - maintained in the package for compatibility, not called by native `Scope.exe`). |
+| `QRGenerator.dll` | 57.344 | PE32 x86 | KERNEL32 | QR Code Generator (`_DllGenneratorQR@16`). |
 
-## 2. Drivers e Identificação USB
-- **Arquivo INF:** `Driver/Win10/HANTEK1008.inf`
-- **Driver Binário:** `Hantek1008AMD64.sys` / `Hantek1008X86.sys` (Cypress CyUSB reempacotado)
+## 2. Drivers and Identification USB
+- **INF file:**`Driver/Win10/HANTEK1008.inf`
+- **Binary driver:** `Hantek1008AMD64.sys` / `Hantek1008X86.sys` (Cypress CyUSB repacked)
 - **Vendor ID (VID):** `0x0783`
 - **Product ID (PID):** `0x5725`
 - **Device Class GUID:** `{36FC9E60-C465-11CF-8056-445566778899}` (USB Devices)
-- **Interface GUID interna:** `{4b6c73b2-015b-4855-8bb1-a7a6c03afa87}` (GUID codificado estaticamente em `HTNTLVDll.dll`)
+- **Inner GUID interface:**`{4b6c73b2-015b-4855-8bb1-a7a6c03afa87}` (GUID statically encoded in `HTNTLVDll.dll`)
 
-## 4. Manifesto de Integridade Criptográfica (SHA-256)
+## 4. Cryptographic Integrity Manifesto (SHA-256)
 
-Os hashes abaixo foram conferidos na cópia local. Os 19 outros arquivos inventariados coincidem com a instalação em Program Files (x86). O Default.set instalado tem o mesmo tamanho, mas SHA-256 C2AA47CB410D847BF88E5670612E5681BBA0F6B9E9D201D11FF50AB45B24F63F.
+The hashes below have been checked in the local copy. The 19 other inventoried files coincide with the installation in Program Files (x86). The Default.set installed is the same size, but SHA-256 C2AA47CB410D847BF88E5670612E5681BBA0F6B9E9D201D11FF50AB45B24F63F.
 
-| Arquivo | Tamanho (bytes) | SHA-256 |
+| File | Tamanho (bytes) | SHA-256 |
 |---|---:|---|
 | `Hantek1008C\Scope.exe` | 4.573.696 | `AADA415A9B864592CE670BCA061E23DD4E2EF46A319B03713A07E63D3903DAB9` |
 | `Hantek1008C\HTNTLVDll.dll` | 334.336 | `C4E15D775B9B8286473FA63CF0650321066825F3B4D1C18C28DDA89809AC9117` |
