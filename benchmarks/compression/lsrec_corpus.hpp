@@ -149,10 +149,10 @@ struct RawLsrecHeaderInfo {
     std::optional<recording::CaptureSegmentIdentity> identity;
     std::vector<uint8_t> raw_header_bytes;
 
-    // Use only when the embedded LSREC has a transform extension.
-    [[nodiscard]] core::ChannelTransform calibrated_transform(size_t channel) const noexcept {
-        auto transform = transforms->channels[channel].to_transform();
-        transform.voltage_curve = transforms->curves[channel];
+    [[nodiscard]] static core::ChannelTransform calibrated_transform(
+        const recording::CaptureTransformExtension& extension, size_t channel) noexcept {
+        auto transform = extension.channels[channel].to_transform();
+        transform.voltage_curve = extension.curves[channel];
         return transform;
     }
 };

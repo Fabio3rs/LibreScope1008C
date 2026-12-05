@@ -55,7 +55,8 @@ void measure(std::string_view profile, std::string_view input, std::string_view 
     for (size_t i = 0; i < trials; ++i) {
         const auto start = Clock::now();
         convert(codes, result);
-        timings[i] = std::chrono::duration<double, std::nano>(Clock::now() - start).count() / codes.size();
+        timings[i] = std::chrono::duration<double, std::nano>(Clock::now() - start).count() /
+            static_cast<double>(codes.size());
         checksum += result[i % result.size()];
     }
     const double cpu_seconds = process_cpu_seconds() - cpu_start;
@@ -134,13 +135,16 @@ bool benchmark_profile(std::string_view profile, const ChannelTransform& transfo
 } // namespace
 
 int main() {
-    constexpr size_t long_block = 16 * 1024;
+    constexpr size_t long_block = size_t{16} * 1024;
     std::array<RawSample, long_block> random{};
     std::array<RawSample, long_block> ramp{};
-    std::mt19937 rng(42);
+    constexpr std::mt19937::result_type benchmark_seed = 42;
+    constexpr auto random_code_mask = static_cast<std::mt19937::result_type>(MAX_RAW_ADC_CODE);
+    constexpr auto ramp_code_mask = static_cast<size_t>(MAX_RAW_ADC_CODE);
+    std::mt19937 rng(benchmark_seed);
     for (size_t i = 0; i < long_block; ++i) {
-        random[i] = static_cast<RawSample>(rng() & MAX_RAW_ADC_CODE);
-        ramp[i] = static_cast<RawSample>(i & MAX_RAW_ADC_CODE);
+        random[i] = static_cast<RawSample>(rng() & random_code_mask);
+        ramp[i] = static_cast<RawSample>(i & ramp_code_mask);
     }
 
     const ChannelTransform nominal;

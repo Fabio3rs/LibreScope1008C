@@ -429,7 +429,7 @@ TEST(LsrecCompressionTest, CalibratedHeadersSurviveCompressionAndWindowReads) {
         auto corrupt = expected_bytes;
         const size_t extension_offset = sizeof(CaptureFileHeader) +
             (layout.multipoint ? CAPTURE_AFFINE_TRANSFORM_BYTES : 0);
-        corrupt[extension_offset] ^= 1;
+        corrupt[extension_offset] ^= uint8_t{1};
         const auto invalid = file("-corrupt.lsrec");
         write_bytes(invalid, corrupt);
         RawLsrecHeaderInfo invalid_header;

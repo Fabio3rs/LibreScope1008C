@@ -868,7 +868,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                         float lo = env.min_val;
                         float hi = env.max_val;
                         if (hdr_.transforms) {
-                            const auto xf = hdr_.calibrated_transform(phys_c);
+                            const auto xf = RawLsrecHeaderInfo::calibrated_transform(*hdr_.transforms, phys_c);
                             for (size_t i = 0; i < pts; ++i) {
                                 const float v = xf.raw_to_physical(src_ptr[i]);
                                 if (v < lo) {
@@ -2362,7 +2362,7 @@ bool ArchEV2Reader::read_chunk_batches(
                     phys_u16[phys_c].data() + sample_cursor,
                     phys_u16[phys_c].data() + sample_cursor + bm.points_per_channel);
                 if (lsrec_header_.transforms) {
-                    batch.transforms[phys_c] = lsrec_header_.calibrated_transform(phys_c);
+                    batch.transforms[phys_c] = RawLsrecHeaderInfo::calibrated_transform(*lsrec_header_.transforms, phys_c);
                 }
             } else {
                 batch.channels[phys_c].resize(bm.points_per_channel);

@@ -583,7 +583,8 @@ bool read_lsrec_raw_header(std::istream& input, RawLsrecHeaderInfo& out) {
     }
     std::vector<uint8_t> bytes(fixed.header_size);
     std::memcpy(bytes.data(), &fixed, sizeof(fixed));
-    if (!input.read(reinterpret_cast<char*>(bytes.data() + sizeof(fixed)), bytes.size() - sizeof(fixed))) {
+    const auto extension_bytes = static_cast<std::streamsize>(bytes.size() - sizeof(fixed));
+    if (!input.read(reinterpret_cast<char*>(bytes.data() + sizeof(fixed)), extension_bytes)) {
         return false;
     }
     return parse_lsrec_raw_header(bytes, out);

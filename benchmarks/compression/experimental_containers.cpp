@@ -132,7 +132,7 @@ core::SampleBatch decode_block_to_batch(
             std::memcpy(batch.raw_channels[ch].data(), payload.data() + offset, ch_bytes);
             if (hdr_info.transforms) {
                 batch.transforms[ch] =
-                    hdr_info.calibrated_transform(ch);
+                    RawLsrecHeaderInfo::calibrated_transform(*hdr_info.transforms, ch);
             }
         } else {
             batch.channels[ch].resize(bh.points_per_channel);
@@ -1984,7 +1984,7 @@ bool ArchEReader::read_chunk_batches(
                     impl_->planar_u16.data() + src_off + bm.points_per_channel);
                 if (lsrec_header_.transforms) {
                     batch.transforms[c] =
-                        lsrec_header_.calibrated_transform(c);
+                        RawLsrecHeaderInfo::calibrated_transform(*lsrec_header_.transforms, c);
                 }
             } else {
                 batch.channels[c].resize(bm.points_per_channel);
