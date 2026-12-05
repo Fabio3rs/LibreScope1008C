@@ -34,11 +34,11 @@ A etapa **G37** implementou intervenções focadas nos gargalos reais identifica
   - **Depois:** Mediana = **291,5 $\mu\text{s}$** | P95 = **425,5 $\mu\text{s}$**
   - **Ganho Líquido:** Redução de 53 $\mu\text{s}$ no P95 (~11% de ganho).
 
-## 3. Conformidade com os SLAs de Plataforma
-Após as otimizações, todos os critérios de desempenho estabelecidos em G36 permanecem com margem folgada:
-- **Desktop (60 FPS):** Tempo de cálculo de geometria do Scene Graph (0,41 ms) + DSP (0,12 ms na janela de preview) somam **< 0,6 ms**, muito abaixo do teto de 10,0 ms.
-- **Gravação em Disco (LSREC v2):** Vazão de **388,1 MB/s** com latência P95 de 74,9 $\mu\text{s}$, sem nenhum descarte de blocos (`dropped_blocks == 0`).
-- **Memória:** Working set contínuo estabilizado em 5,55 MB ($\Delta < 2\,\text{MB}$).
+## 3. Escopo dos resultados históricos
+
+- **CPU**. A preparação de geometria (0,41 ms) e o DSP (0,12 ms na janela de preview) são medições isoladas. FPS exige medir o aplicativo e a apresentação de quadros.
+- **Escrita lógica**. A vazão de 388,1 MB/s e o P95 de 74,9 µs medem a escrita de blocos com cache do sistema. A persistência exige medir a sincronização separadamente.
+- **Memória**. A leitura de working set ao fim do benchmark foi de 5,55 MB. Sessões longas com serviço e GUI têm seu próprio perfil de memória.
 
 ## 4. Verificação de Regressão Funcional
 - Suíte CTest executada na íntegra: **46/46 testes aprovados (100%) em 53,70 segundos**, comprovando a exatidão das 20 medidas, das transformadas FFT e dos formatos de exportação.

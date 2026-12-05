@@ -23,11 +23,14 @@ escrita.
 a mesma sequência de buscas. O JSON registra acertos, erros de cache e bytes
 estimados. O cache do sistema operacional permanece ativo nos dois perfis.
 
-## 1. Visão Geral e Metodologia
-A etapa **G36** estabelece a linha de base quantitativa e reproduzível de desempenho do pipeline completo do **LibreScope1008C**, medindo latências, taxas de transferência, alocações de memória e uso de recursos antes da aplicação de otimizações na etapa **G37**.
+## 1. Escopo das medições históricas
 
-A instrumentação foi construída sem artifícios sintéticos isolados de CPU, avaliando o fluxo contínuo de dados:
-$$\text{Ingestão USB/Simulada} \longrightarrow \text{Gravação LSREC v2} \longrightarrow \text{Acesso Indexado} \longrightarrow \text{Cálculos DSP / 20 Medidas} \longrightarrow \text{FFT} \longrightarrow \text{Renderização Scene Graph}$$
+A rodada G36 mediu etapas separadas do LibreScope1008C com sinais gerados
+em software. O intervalo entre callbacks caracteriza o simulador. Os tempos
+de escrita incluem o cache de páginas do sistema. A decimação mede o
+trabalho de CPU que prepara a geometria. Veja a
+[rodada de desempenho atual](../benchmarks/performance-optimization-study.md)
+e a [matriz USB no Pi 4](../goal/raspberry-pi4-production-validation-round2.md).
 
 ## 2. Ambiente de Ensaio e Hardware
 - **Sistema Operacional:** Windows 10/11 x86_64
@@ -37,12 +40,12 @@ $$\text{Ingestão USB/Simulada} \longrightarrow \text{Gravação LSREC v2} \long
 - **Formato de Dados:** LSREC v2 particionado com CRC32 IEEE 802.3
 
 ## 3. Resultados Quantitativos da Linha de Base (Baseline G36)
-Os dados foram coletados em 500 a 1000 iterações por estágio pelo alvo automatizado `benchmark_pipeline` e exportados para [`docs/benchmarks/baseline_report.json`](file:///c:/Users/Hantek1008c/docs/benchmarks/baseline_report.json):
+Os dados históricos abaixo foram coletados com o alvo `benchmark_pipeline`.
 
 | Estágio do Pipeline | Amostras / Configuração | Mediana | P95 | P99 | Desv. Padrão | Vazão / Taxa |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Ingestão USB e Decodificação** | 8 canais a 200 kSa/s (lotes 4k Sa) | 31.26 ms | 31.42 ms | 31.42 ms | 0.49 ms | 4.32 MB/s (1.13 MSa/s) |
-| **Gravação LSREC v2 com CRC32** | 8 canais $\times$ 500 Sa (4000 Sa/bloco) | 28.10 $\mu\text{s}$ | 94.70 $\mu\text{s}$ | 146.5 $\mu\text{s}$ | 28.55 $\mu\text{s}$ | **377.1 MB/s** |
+| **Intervalo do simulador** | 8 canais, lotes sintéticos | 31.26 ms | 31.42 ms | 31.42 ms | 0.49 ms | 4.32 MB/s (1.13 MSa/s) de dados simulados |
+| **Escrita de blocos LSREC com CRC32** | 8 canais $\times$ 500 Sa (4000 Sa/bloco) | 28.10 $\mu\text{s}$ | 94.70 $\mu\text{s}$ | 146.5 $\mu\text{s}$ | 28.55 $\mu\text{s}$ | **377.1 MB/s** de escrita lógica |
 | **Busca Aleatória e Leitura Indexada** | Janela de 512 px sobre arquivo longo | 384.8 $\mu\text{s}$ | 582.6 $\mu\text{s}$ | 645.9 $\mu\text{s}$ | 107.0 $\mu\text{s}$ | > 1.700 buscas/s |
 | **20 Medidas Automáticas (8 canais)** | Janela Preview (4.000 Sa/canal) | 130.4 $\mu\text{s}$ | 146.9 $\mu\text{s}$ | 159.7 $\mu\text{s}$ | 6.78 $\mu\text{s}$ | 237.9 MSa/s |
 | **20 Medidas Automáticas (8 canais)** | Janela Média (20.000 Sa/canal) | 667.3 $\mu\text{s}$ | 732.7 $\mu\text{s}$ | 960.0 $\mu\text{s}$ | 43.7 $\mu\text{s}$ | 236.1 MSa/s |
@@ -52,12 +55,12 @@ Os dados foram coletados em 500 a 1000 iterações por estágio pelo alvo automa
 | **FFT Radix-2 Hanning (4096 pts)** | 4096 bins espectrais com Hanning | 334.5 $\mu\text{s}$ | 361.4 $\mu\text{s}$ | 376.2 $\mu\text{s}$ | 16.1 $\mu\text{s}$ | > 2.900 FFT/s |
 | **Canal Matemático ($A - B$)** | 50.000 amostras com unidades | 53.50 $\mu\text{s}$ | 185.5 $\mu\text{s}$ | 234.8 $\mu\text{s}$ | 48.7 $\mu\text{s}$ | - |
 | **Plano X-Y Lissajous com Deskew** | 50.000 pares com interpolação | 320.5 $\mu\text{s}$ | 478.3 $\mu\text{s}$ | 563.0 $\mu\text{s}$ | 53.6 $\mu\text{s}$ | - |
-| **Decimação Scene Graph (8 canais)** | 100k Sa/canal $\to$ 1920 vértices GPU | 401.5 $\mu\text{s}$ | 412.5 $\mu\text{s}$ | 415.4 $\mu\text{s}$ | 6.50 $\mu\text{s}$ | **0.4 ms/quadro** |
+| **Decimação Scene Graph (8 canais)** | 100k Sa/canal, viewport de 1920 px | 401.5 $\mu\text{s}$ | 412.5 $\mu\text{s}$ | 415.4 $\mu\text{s}$ | 6.50 $\mu\text{s}$ | **0.4 ms de CPU** |
 
 ## 4. Perfil de Memória (Working Set / RSS)
 - **RSS Inicial (Carga do Processo):** 3.59 MB
 - **RSS Final (após 1000 blocos e 1M de amostras decodificadas e gravadas):** 5.45 MB
-- **Delta de Alocação:** +1.86 MB (estabilizado em regime estacionário, sem vazamento cumulativo de ponteiros ou handles de arquivo).
+- **Diferença entre as leituras de RSS:** +1,86 MB. Duas leituras isoladas não medem alocações ou retenção ao longo de uma sessão.
 
 ## 5. Metas por Plataforma (SLA de Desempenho para G37)
 Conforme exigido pelo critério de aceite de G36, as metas formais de SLA foram estabelecidas:
@@ -74,7 +77,7 @@ Metas planejadas, ainda sem medição no Raspberry Pi. Nenhum ensaio registrado 
 
 - **Taxa de Quadros (Scene Graph):** $\ge 30\,\text{FPS}$ estáveis (orçamento de quadro $\le 33.3\,\text{ms}$; P95 de CPU $\le 20.0\,\text{ms}$).
 - **Latência de DSP (20 medidas em 8 canais):** P95 $\le 15.0\,\text{ms}$ para 100k amostras; P95 $\le 2.0\,\text{ms}$ para 4k amostras.
-- **Ingestão USB:** Taxa de 200 kSa/s ininterrupta com buffer circular lock-free.
+- **Ingestão USB:** A taxa nominal descreve a janela de aquisição. Uma medição física precisa contar as amostras recebidas pelo host por segundo em cada modo.
 - **Uso de Memória RSS:** $\le 100\,\text{MB}$ sob carga máxima de exibição e gravação.
 
 ## 6. Gargalos Identificados para Otimização (G37)

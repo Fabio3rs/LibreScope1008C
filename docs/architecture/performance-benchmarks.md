@@ -36,11 +36,15 @@ O teste compara diretamente o custo computacional por quadro entre:
 
 ## 3. Análise dos Resultados
 
-### 3.1. Complexidade de Renderização Assintótica Bounded $O(W)$
-- Em buffers de aquisição massivos (1 milhão de amostras por canal, totalizando 8 milhões de amostras simultâneas nos 8 canais), o `QPainter` tradicional consome mais de 5,16 ms apenas na CPU por quadro, além de alocar buffers de polilinha proporcionais ao número total de amostras.
-- Com a abordagem **Qt Quick Scene Graph**, a contagem de vértices enviados à GPU é estritamente limitada a $2 \times W$ vértices por canal (30.720 vértices para os 8 canais em resolução 1920x1080).
-- O tempo total de preparação e renderização do Scene Graph permanece em **3,58 ms** (P95 de **4,01 ms**), abaixo do orçamento de 16,6 ms de um quadro a 60 Hz neste PC. O resultado mede apenas a preparação de geometria na CPU, sem tempo de GPU ou apresentação, e não foi repetido em ARM ou no Raspberry Pi.
+### 3.1. Custo de varredura e volume de geometria
 
-### 3.2. Estabilidade de Latência (P95 e P99)
-- A dispersão entre a média e o percentil 95 no Scene Graph é inferior a 0,4 ms, evitando travamentos visuais (*jitter* ou *stuttering*) durante a rolagem contínua de sinais de ignição ou injeção.
-- O pipeline de upload para GPU (`QSGGeometry::vertexDataAsPoint2D`) elimina cópias intermediárias de memória e reuso eficiente de buffers em anel.
+No cenário contínuo do benchmark, a geometria de envelope tem até dois
+vértices por coluna e canal, totalizando 30.720 em oito canais a 1920 px.
+A varredura min/max ainda visita as N amostras visíveis e tem custo linear em N.
+Lacunas também influenciam a geometria que a aplicação precisa representar.
+
+A preparação de geometria para Scene Graph, em oito milhões de amostras,
+levou 3,58 ms em média, com P95 de 4,01 ms. Essa medição isolada caracteriza o
+ensaio no desktop. Upload, GPU, cadência de apresentação e latência de
+interação são medidos pela aplicação com o backend gráfico registrado.
+[Estudo de desempenho](../benchmarks/performance-optimization-study.md)
